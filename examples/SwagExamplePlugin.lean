@@ -133,15 +133,15 @@ def zxPrivilegeNames : List (Nat × String) :=
 
 /-- Digest of the package that was read. -/
 def zxSourceDigest : String :=
-  "81dfb57052678d1a2e15bcc44b3ef0020ebcdc5c726ada9579ccc15f64d56bdc"
+  "c73a82ebf825b2a4de93da7c7cebf6bcd1f181614c342978de3048422c0e567d"
 
 /-- Digest of the package this document compiles to. -/
 def zxOutputDigest : String :=
-  "81dfb57052678d1a2e15bcc44b3ef0020ebcdc5c726ada9579ccc15f64d56bdc"
+  "c73a82ebf825b2a4de93da7c7cebf6bcd1f181614c342978de3048422c0e567d"
 
 /-- The Shopware version whose events, entities and hooks this document was checked against. -/
 def zxShopware : String :=
-  "shopware/shopware@d4111d6908"
+  "shopware/shopware@v6.7.17.0"
 
 /-- Events the target receives as webhooks. -/
 def zxHooked : List Nat :=
@@ -552,17 +552,17 @@ def cap_card_erp : ZxCap :=
 /-- storefront.template, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
 def cap_template_buy_widget_html_twig : ZxCap :=
   { key := 17,
-    ref := "storefront.template:storefront/page/product-detail/buy-widget.html.twig",
+    ref := "storefront.template:storefront/component/buy-widget/buy-widget.html.twig",
     kind := "storefront.template",
     tier := ZxTier.tSandbox,
     verdict := ZxVerdict.vPartial,
     props := [
-      ("template", "storefront/page/product-detail/buy-widget.html.twig"),
-      ("blocks.0", "page_product_detail_buy_container"),
+      ("template", "storefront/component/buy-widget/buy-widget.html.twig"),
+      ("blocks.0", "buy_widget_buy_container"),
       ("area", "storefront"),
-      ("extends", "@Storefront/storefront/page/product-detail/buy-widget.html.twig"),
-      ("overrides.0", "page_product_detail_buy_container"),
-      ("source", "{% sw_extends '@Storefront/storefront/page/product-detail/buy-widget.html.twig' %}\n\n{% block page_product_detail_buy_container %}\n    {{ parent() }}\n    {% if page.extensions.swagBundles %}\n        <div class=\"swag-bundle\">{{ 'swag-bundle.available'|trans }}</div>\n    {% endif %}\n{% endblock %}\n")
+      ("extends", "@Storefront/storefront/component/buy-widget/buy-widget.html.twig"),
+      ("overrides.0", "buy_widget_buy_container"),
+      ("source", "{% sw_extends '@Storefront/storefront/component/buy-widget/buy-widget.html.twig' %}\n\n{% block buy_widget_buy_container %}\n    {{ parent() }}\n    {% if page.extensions.swagBundles %}\n        <div class=\"swag-bundle\">{{ 'swag-bundle.available'|trans }}</div>\n    {% endif %}\n{% endblock %}\n")
     ],
     events := [],
     needs := [],
@@ -786,17 +786,17 @@ def app_card_erp : ZxCap :=
 /-- storefront.template, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
 def app_template_buy_widget_html_twig : ZxCap :=
   { key := 5,
-    ref := "storefront.template:storefront/page/product-detail/buy-widget.html.twig",
+    ref := "storefront.template:storefront/component/buy-widget/buy-widget.html.twig",
     kind := "storefront.template",
     tier := ZxTier.tSandbox,
     verdict := ZxVerdict.vAuto,
     props := [
-      ("template", "storefront/page/product-detail/buy-widget.html.twig"),
-      ("blocks.0", "page_product_detail_buy_container"),
+      ("template", "storefront/component/buy-widget/buy-widget.html.twig"),
+      ("blocks.0", "buy_widget_buy_container"),
       ("area", "storefront"),
-      ("extends", "@Storefront/storefront/page/product-detail/buy-widget.html.twig"),
-      ("overrides.0", "page_product_detail_buy_container"),
-      ("source", "{% sw_extends '@Storefront/storefront/page/product-detail/buy-widget.html.twig' %}\n\n{% block page_product_detail_buy_container %}\n    {{ parent() }}\n    {% if page.extensions.swagBundles %}\n        <div class=\"swag-bundle\">{{ 'swag-bundle.available'|trans }}</div>\n    {% endif %}\n{% endblock %}\n")
+      ("extends", "@Storefront/storefront/component/buy-widget/buy-widget.html.twig"),
+      ("overrides.0", "buy_widget_buy_container"),
+      ("source", "{% sw_extends '@Storefront/storefront/component/buy-widget/buy-widget.html.twig' %}\n\n{% block buy_widget_buy_container %}\n    {{ parent() }}\n    {% if page.extensions.swagBundles %}\n        <div class=\"swag-bundle\">{{ 'swag-bundle.available'|trans }}</div>\n    {% endif %}\n{% endblock %}\n")
     ],
     events := [],
     needs := [],

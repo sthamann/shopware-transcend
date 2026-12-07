@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
 """Read a Shopware checkout and write what ZX needs to know about that version.
 
-    python3 tools/shopware_symbols.py /path/to/shopware [zx/shopware]
+    python3 tools/shopware_symbols.py /path/to/shopware [name]
 
 Copies the XSD files of the app system and writes symbols.json: entities,
 webhook events with the privileges they need, script hooks, flow "aware"
 names, storefront templates with their blocks. Nothing of the checkout is
 executed; PHP and Twig are read as text.
 
-The checkout needs src/Core and src/Storefront (a sparse clone is enough).
+The result goes to zx/shopware/versions/<name>/. Without a name, the
+checkout's release tag is used (v6.7.17.0 -> 6.7.17.0), else "trunk".
+
+A sparse clone is enough. The checkout needs every PHP file under src/ (entities
+and events also live in Storefront and Administration), the schema files, and
+the storefront templates:
+
+    git clone --depth 1 --filter=blob:none --sparse --branch v6.7.17.0 https://github.com/shopware/shopware.git
+    git sparse-checkout set --no-cone '/src/Core/' '/src/Storefront/Resources/views/' '/src/**/*.php' '/LICENSE'
 """
 from __future__ import annotations
 
@@ -20,7 +28,8 @@ import subprocess
 import sys
 
 XSD = {
-    "manifest": "src/Core/Framework/App/Manifest/Schema/manifest-3.0.xsd",
+    "manifest": ("src/Core/Framework/App/Manifest/Schema/manifest-3.0.xsd",
+                 "src/Core/Framework/App/Manifest/Schema/manifest-2.0.xsd"),
     "custom-fields": "src/Core/System/CustomField/Schema/custom-fields-1.0.xsd",
     "entities": "src/Core/System/CustomEntity/Xml/entity-1.0.xsd",
     "admin-ui": "src/Core/System/CustomEntity/Xml/Config/AdminUi/admin-ui-1.0.xsd",
@@ -99,13 +108,23 @@ def entity_name(php):
     return name if name and re.match(r"^[a-z0-9_]+$", name) else None
 
 
+_DERIVED = re.compile(r"const\s+(?:string\s+)?ENTITY_NAME\s*=\s*([\w\\]+)::ENTITY_NAME\s*\.\s*'([a-z0-9_]+)'")
+
+
 def entities(index):
-    out = {}
+    out, derived = {}, []
     for fqcn, php in index.items():
         if php.name.endswith("Definition") or _ENTITY_ATTR.search(php.text):
             name = entity_name(php)
             if name:
                 out[fqcn] = name
+            elif _DERIVED.search(php.text):
+                derived.append(php)
+    for php in derived:          # ENTITY_NAME = ProductFeatureSetDefinition::ENTITY_NAME . '_translation'
+        owner, suffix = _DERIVED.search(php.text).groups()
+        base = out.get(php.resolve(owner))
+        if base:
+            out[php.fqcn] = base + suffix
     return out
 
 
@@ -126,6 +145,18 @@ def hookable_from_di(root, by_class):
                 m = re.search(r"->set\(\s*([\w\\]+)::class", statement)
                 if m and uses.get(m.group(1), m.group(1)) in by_class:
                     found.add(by_class[uses.get(m.group(1), m.group(1))])
+    return found
+
+
+def hookable_from_collector(index, by_class):
+    """Before the DI tag there was a list: HookableEventCollector::HOOKABLE_ENTITIES."""
+    php = index.get("Shopware\\Core\\Framework\\Webhook\\Hookable\\HookableEventCollector")
+    body = re.search(r"HOOKABLE_ENTITIES\s*=\s*\[(.*?)\];", php.text, re.S) if php else None
+    found = set()
+    for cls in re.findall(r"(\w+)::ENTITY_NAME", body.group(1) if body else ""):
+        name = by_class.get(php.resolve(cls)) or const_of(index, php.resolve(cls), "ENTITY_NAME")
+        if name:
+            found.add(name)
     return found
 
 
@@ -203,10 +234,26 @@ def main(argv):
         print(__doc__)
         return 2
     root = argv[1].rstrip("/")
-    dest = argv[2] if len(argv) > 2 else os.path.join(os.path.dirname(__file__), "..", "zx", "shopware")
-    os.makedirs(os.path.join(dest, "xsd"), exist_ok=True)
-    for name, rel in sorted(XSD.items()):
-        shutil.copyfile(os.path.join(root, rel), os.path.join(dest, "xsd", name + ".xsd"))
+
+    def git(*args):
+        try:
+            return subprocess.run(("git", "-C", root) + args, capture_output=True, text=True).stdout.strip()
+        except OSError:
+            return ""
+
+    tag = git("describe", "--tags", "--exact-match")
+    version = argv[2] if len(argv) > 2 else (tag.lstrip("v") if re.match(r"^v\d+(\.\d+)+$", tag) else "trunk")
+    dest = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "zx", "shopware", "versions", version)
+    if os.path.isdir(os.path.join(dest, "xsd")):
+        shutil.rmtree(os.path.join(dest, "xsd"))
+    os.makedirs(os.path.join(dest, "xsd"))
+    schemas = {}
+    for name, candidates in sorted(XSD.items()):
+        for rel in (candidates,) if isinstance(candidates, str) else candidates:
+            if os.path.exists(os.path.join(root, rel)):     # older versions lack the newer file formats
+                shutil.copyfile(os.path.join(root, rel), os.path.join(dest, "xsd", name + ".xsd"))
+                schemas[name] = os.path.basename(rel)
+                break
     shutil.copyfile(os.path.join(root, "LICENSE"), os.path.join(dest, "xsd", "LICENSE"))
 
     index = read_php(root)
@@ -233,17 +280,12 @@ def main(argv):
     loader = index.get("Shopware\\Core\\Framework\\App\\Template\\TemplateLoader")
     view_dirs = re.search(r"ALLOWED_TEMPLATE_DIRS\s*=\s*\[(.*?)\];", loader.text, re.S) if loader else None
 
-    def git(*args):
-        try:
-            return subprocess.run(("git", "-C", root) + args, capture_output=True, text=True).stdout.strip()
-        except OSError:
-            return ""
-
     doc = {
         "source": {"repository": "shopware/shopware", "commit": git("rev-parse", "HEAD"),
-                   "date": git("log", "-1", "--format=%cI")},
+                   "date": git("log", "-1", "--format=%cI"), "tag": tag, "version": version},
+        "schemas": schemas,
         "entities": sorted(set(by_class.values())),
-        "hookableEntities": sorted(hookable_from_di(root, by_class)),
+        "hookableEntities": sorted(hookable_from_di(root, by_class) | hookable_from_collector(index, by_class)),
         "events": dict((k, events[k]) for k in sorted(events)),
         "eventPrefixes": ["state_enter.", "state_leave."],
         "dynamicEventClasses": sorted(dynamic),
@@ -268,8 +310,9 @@ def main(argv):
                 text = json.dumps(value)
             fh.write(" %s: %s%s\n" % (json.dumps(key), text, "," if i < len(keys) - 1 else ""))
         fh.write("}\n")
-    print("entities %d, hookable %d, events %d (+%d dynamic), script hooks %d, aware %d, templates %d, blocks %d"
-          % (len(doc["entities"]), len(doc["hookableEntities"]), len(doc["events"]), len(dynamic),
+    print("%s: schemas %d, entities %d, hookable %d, events %d (+%d dynamic), script hooks %d, aware %d, "
+          "templates %d, blocks %d"
+          % (version, len(schemas), len(doc["entities"]), len(doc["hookableEntities"]), len(doc["events"]), len(dynamic),
              len(doc["scriptHooks"]), len(doc["flowAware"]), len(doc["templates"]),
              sum(len(b) for b in doc["templates"].values())))
     return 0

@@ -38,7 +38,7 @@
       "why": "Configuration fields become app settings."
     },
     {
-      "node": "storefront.template:storefront/page/product-detail/buy-widget.html.twig",
+      "node": "storefront.template:storefront/component/buy-widget/buy-widget.html.twig",
       "kind": "storefront.template",
       "verdict": "manual",
       "into": "",

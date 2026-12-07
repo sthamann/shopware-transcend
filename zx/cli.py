@@ -78,6 +78,9 @@ def _write_backend(base, g, app, plan, contract, force=False):
     return count
 
 
+DEFAULT_BACKEND = "https://app-backend.invalid"
+
+
 def _shopware(app):
     """Shopware's own rules for the app package. -> (xsd results or None, errors, warnings)"""
     xsd = sw.check_xsd(compile_graph(app))
@@ -116,6 +119,11 @@ def cmd_backend(a):
         print("    %-24s %-34s %s" % (ep["type"], ep["path"], ep["fn"]))
     print("  backend       %d endpoint(s), registration %s" % (count, registration or "none"))
     print("  written       %s.backend/ (run: python3 selftest.py)" % base)
+    if app is g and a.backend != DEFAULT_BACKEND:
+        # An app keeps its vendor's URLs. With --backend, also write it pointing at this backend.
+        moved = backend.rehost(app, a.backend)
+        _save(base + ".rehosted-app.zip", zip_bytes(compile_graph(app), app.meta.get("name") or "App"))
+        print("  rehosted      %d URL(s) now point to %s: %s.rehosted-app.zip" % (moved, a.backend, base))
     return 0
 
 
@@ -311,73 +319,94 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="zx", description="ZX - universal extension graph for Shopware")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd")
+    try:
+        sw.default()
+    except ValueError as e:                      # $ZX_SHOPWARE names a version that is not here
+        print("error  %s" % e, file=sys.stderr)
+        return 2
+    target = "the Shopware version to check against: %s (default: %s; also $ZX_SHOPWARE)" % (
+        ", ".join(sw.available()), sw.default())
+    p.add_argument("--shopware", metavar="VERSION", help=target)
 
     s = sub.add_parser("recompile", help="decompile, prove the round trip, project to a cloud app, report")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("source")
     s.add_argument("-o", "--out", default="zx-out")
-    s.add_argument("--backend", default="https://app-backend.invalid", help="base URL of the app backend")
+    s.add_argument("--backend", default=DEFAULT_BACKEND, help="base URL of the app backend")
     s.set_defaults(fn=cmd_recompile)
 
     s = sub.add_parser("decompile", help="package -> .zx bundle")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("source")
     s.add_argument("-o", "--out")
     s.set_defaults(fn=cmd_decompile)
 
     s = sub.add_parser("compile", help=".zx bundle -> package")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("bundle")
     s.add_argument("-o", "--out", required=True, help="a .zip file or a directory")
     s.add_argument("--target", choices=("origin", "cloud", "veyndo"), default="origin")
-    s.add_argument("--backend", default="https://app-backend.invalid")
+    s.add_argument("--backend", default=DEFAULT_BACKEND)
     s.add_argument("--strict", action="store_true", help="fail when the graph has errors")
     s.set_defaults(fn=cmd_compile)
 
     s = sub.add_parser("lean", help="package or bundle -> LeanUI SpecGraph and Lean 4 module")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("source")
     s.add_argument("-o", "--out", default="zx-out")
     s.set_defaults(fn=cmd_lean)
 
     s = sub.add_parser("apply", help="edited Lean document + bundle -> updated bundle and packages")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("bundle")
     s.add_argument("document", help="a .leanui.json or a .lean file")
     s.add_argument("-o", "--out", default="zx-out")
     s.set_defaults(fn=cmd_apply)
 
     s = sub.add_parser("veyndo", help="package or bundle -> Veyndo app package (manifest.json) and its plan")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("source")
     s.add_argument("-o", "--out", default="zx-out")
     s.set_defaults(fn=cmd_veyndo)
 
     s = sub.add_parser("backend", help="package or bundle -> the service its URLs point to (protocol + stubs)")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("source")
     s.add_argument("-o", "--out", default="zx-out")
-    s.add_argument("--backend", default="https://app-backend.invalid", help="base URL of the app backend")
+    s.add_argument("--backend", default=DEFAULT_BACKEND, help="base URL of the app backend")
     s.add_argument("--force", action="store_true", help="overwrite an existing handlers.py")
     s.set_defaults(fn=cmd_backend)
 
     s = sub.add_parser("lint", help="check a package or bundle against Shopware's schemas and install rules")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("source")
-    s.add_argument("--backend", default="https://app-backend.invalid")
+    s.add_argument("--backend", default=DEFAULT_BACKEND)
     s.set_defaults(fn=cmd_lint)
 
     s = sub.add_parser("check", help="let a local Lean 4 check a .lean document (or the document of a package)")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("source")
     s.set_defaults(fn=cmd_check)
 
     s = sub.add_parser("verify", help="prove that a package survives the round trip")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("source")
     s.set_defaults(fn=cmd_verify)
 
     s = sub.add_parser("inspect", help="show the capabilities of a package or bundle")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("source")
     s.add_argument("--effects", action="store_true")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_inspect)
 
     s = sub.add_parser("surface", help="list the platform symbols an extension depends on")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("source")
     s.set_defaults(fn=cmd_surface)
 
     s = sub.add_parser("conflicts", help="find claims two extensions both make")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
     s.add_argument("a")
     s.add_argument("b")
     s.set_defaults(fn=cmd_conflicts)
@@ -386,6 +415,12 @@ def main(argv=None):
     if not a.cmd:
         p.print_help()
         return 2
+    if getattr(a, "shopware", None):
+        try:
+            sw.use(a.shopware)
+        except ValueError as e:
+            print("error  %s" % e, file=sys.stderr)
+            return 2
     return a.fn(a)
 
 

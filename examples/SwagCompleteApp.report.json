@@ -498,7 +498,7 @@
     ]
   },
   "shopware": {
-    "version": "shopware/shopware@d4111d6908",
+    "version": "shopware/shopware@v6.7.17.0",
     "xsd": [
       {
         "file": "Resources/cms.xml",

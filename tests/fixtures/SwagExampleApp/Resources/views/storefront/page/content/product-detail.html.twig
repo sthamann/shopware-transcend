@@ -1,0 +1,10 @@
+{% sw_extends '@Storefront/storefront/page/content/product-detail.html.twig' %}
+
+{% block cms_breadcrumb %}
+    {{ parent() }}
+    <p class="swag-example">{{ 'example.headline'|trans }}</p>
+{% endblock %}
+
+{% block page_content_blocks %}
+    {{ parent() }}
+{% endblock %}

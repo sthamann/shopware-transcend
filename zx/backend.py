@@ -110,6 +110,50 @@ def endpoints(app):
     return registration, out
 
 
+_URL_KINDS = ("app.setup", "app.webhook", "app.action-button", "app.admin-module", "app.main-module",
+              "app.base-app-url", "app.payment-method", "app.tax-provider", "app.gateways", "app.flow-action",
+              "app.mcp-tool", "app.mcp-prompt", "app.mcp-resource")
+
+
+def rehost(app, base):
+    """Point every backend URL of the app at `base`, keeping the paths. -> number of URLs changed
+
+    For trying an app against the generated backend: the shop then calls the
+    address the backend runs at instead of the vendor's. <allowed-hosts> gains
+    the new host."""
+    base = base.rstrip("/")
+    registration, eps = endpoints(app)
+    setup = app.first("app.setup")
+    hosts = set(e["host"] for e in eps)
+    if setup and setup.config.get("registrationUrl"):
+        hosts.add(urlsplit(setup.config["registrationUrl"]).netloc)
+    changed = [0]
+
+    def walk(value):
+        if isinstance(value, dict):
+            return dict((k, walk(v)) for k, v in value.items())
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        if isinstance(value, str) and re.match(r"https?://", value) and urlsplit(value).netloc in hosts:
+            parts = urlsplit(value)
+            moved = base + (parts.path or "") + ("?" + parts.query if parts.query else "")
+            changed[0] += moved != value
+            return moved
+        return value
+
+    for n in app.nodes.values():
+        if n.kind in _URL_KINDS:
+            n.config = walk(n.config)
+    allowed = app.first("app.allowed-hosts")
+    host = urlsplit(base).netloc
+    if allowed is not None and changed[0]:
+        listed = allowed.config.get("host")
+        listed = listed if isinstance(listed, list) else ([listed] if listed else [])
+        if host not in listed:
+            allowed.config["host"] = listed + [host]
+    return changed[0]
+
+
 def _handlers(eps, contract):
     ported = dict((w["event"], w.get("handlers") or []) for w in (contract or {}).get("webhooks") or [])
     lines = ['"""What the app does. One function per endpoint the manifest declares.',

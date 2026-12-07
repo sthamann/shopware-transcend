@@ -213,7 +213,7 @@
       "why": "App scripts are Twig; port cart scripts to commerce hooks (Wasm), others to the service."
     },
     {
-      "node": "storefront.template:storefront/page/product-detail/index.html.twig",
+      "node": "storefront.template:storefront/page/content/product-detail.html.twig",
       "kind": "storefront.template",
       "verdict": "manual",
       "into": "",

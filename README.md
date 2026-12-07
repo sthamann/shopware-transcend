@@ -202,18 +202,27 @@ written from the compiler's source. It is not the compiler: see "Not done".
 
 ## What ZX knows about Shopware
 
-ZX does not carry its own idea of the app system. `zx/shopware/` holds two things taken from a
-Shopware checkout, both pinned to one commit (`shopware/shopware@d4111d6908`, trunk of 2026-12-07):
+ZX does not carry its own idea of the app system. `zx/shopware/versions/<version>/` holds two things
+taken from a Shopware checkout of that version:
 
-- **Shopware's XML schemas** (`zx/shopware/xsd/`, MIT, licence included): `manifest`, `custom-fields`,
-  `entities`, `admin-ui`, `flow`, `cms`, `mcp`, `config`. Where `xmllint` is installed, every package
-  ZX reads or writes is validated against them.
-- **A symbol table** (`zx/shopware/symbols.json`), read from Shopware's PHP and Twig as text: 222
+- **Shopware's XML schemas** (`xsd/`, MIT, licence included): `manifest`, `custom-fields`, `entities`,
+  `admin-ui`, `flow`, `cms`, `mcp`, `config`. Where `xmllint` is installed, every package ZX reads or
+  writes is validated against them.
+- **A symbol table** (`symbols.json`), read from Shopware's PHP and Twig as text. For 6.7.17.0: 225
   entities, the 11 entities Shopware sends webhooks for, 37 business events with the privileges each
   one demands, 51 script hooks, 18 flow `aware` names, the configuration components apps may use, and
-  331 storefront templates with their 2,409 blocks and inheritance.
+  330 storefront templates with their 2,275 blocks and inheritance.
 
-`tools/shopware_symbols.py /path/to/shopware` rebuilds both for another Shopware version.
+Three versions are included: the releases `6.6.10.32` and `6.7.17.0`, and `trunk` (commit
+`d4111d6908`, 2026-12-07). The newest release is the default, because that is what a shop runs.
+`--shopware 6.6` on any command, or `$ZX_SHOPWARE`, selects another; `6.6` means the newest 6.6 held.
+`tools/shopware_symbols.py /path/to/shopware` adds a version from a sparse checkout.
+
+The same app gets different answers per version, as it would from the shops. `SwagCompleteApp` is
+valid for 6.7.17.0 and trunk. Against 6.6.10.32, `zx lint` reports that `<tab>`, `<seo-url>`, `<crud>`,
+`<documents>` and the context gateway are not in that version's schemas, that `mcp.xml` and
+`custom-fields.xml` are not read at all, and that the `document-generation` script hook and the
+`public-access` requirement do not exist there.
 
 The validator applies the rules Shopware's installer applies, before Shopware does:
 
@@ -227,9 +236,11 @@ The validator applies the rules Shopware's installer applies, before Shopware do
 | `ADMIN_UI_ENTITY`, `ADMIN_UI_REFERENCE` | `admin-ui.xml` names an entity or field that `entities.xml` does not define. |
 | `UNKNOWN_EVENT`, `UNKNOWN_ENTITY`, `UNKNOWN_SCRIPT_HOOK`, `UNKNOWN_REQUIREMENT`, `UNKNOWN_AWARE` | A name this Shopware version does not know (warning). |
 | `UNKNOWN_TEMPLATE`, `UNKNOWN_TWIG_BLOCK` | A template extends a storefront template, or overrides a block, that this Shopware version does not have (warning). |
+| `FILE_NOT_READ` | A declarative file in a format this Shopware version does not have, for example `mcp.xml` on 6.6 (warning). |
 
 ```bash
 python3 -m zx lint path/to/Extension.zip
+python3 -m zx lint path/to/Extension.zip --shopware 6.6
 ```
 
 For a plugin, `lint` checks the app the plugin is translated to. The Lean document states the first
@@ -336,6 +347,14 @@ tax). For a plugin, each stub names the PHP method it takes over, `PORTING.md` l
 the PHP sources lie next to it under `legacy/`. `selftest.py` plays Shopware's side against the
 server. A second `zx backend` run keeps a `handlers.py` that was edited, unless `--force` is given.
 
+An app names its vendor's backend. To try it against the generated one, give the address that
+backend is reachable at; ZX then also writes the app with every backend URL moved there
+(`<Name>.rehosted-app.zip`, paths unchanged, `<allowed-hosts>` extended):
+
+```bash
+python3 -m zx backend path/to/App.zip -o zx-out --backend https://my-tunnel.example
+```
+
 ## Commands
 
 | Command | Does |
@@ -346,7 +365,7 @@ server. A second `zx backend` run keeps a `handlers.py` that was edited, unless 
 | `zx decompile <package> [-o file.zx]` | Package to bundle. |
 | `zx compile <file.zx> -o out.zip [--target origin\|cloud\|veyndo]` | Bundle to package. |
 | `zx lint <package\|file.zx>` | Check the app (for a plugin: the app it becomes) against Shopware's schemas and install rules. Exit code 1 on an error. |
-| `zx backend <package\|file.zx> [-o dir] [--force]` | Write the app backend: server, handler stubs, self-test. |
+| `zx backend <package\|file.zx> [-o dir] [--backend url] [--force]` | Write the app backend: server, handler stubs, self-test. With `--backend`, also the app pointed at it. |
 | `zx veyndo <package\|file.zx> [-o dir]` | Write the Veyndo package and its plan. Exit code 1 on a rule violation. |
 | `zx check <file.lean\|package\|file.zx>` | Let a local Lean 4 check the document. Exit code 3 when no Lean is installed. |
 | `zx verify <package>` | Round-trip proof only. Exit code 1 if anything differs. |
@@ -354,13 +373,13 @@ server. A second `zx backend` run keeps a `handlers.py` that was edited, unless 
 | `zx surface <package\|file.zx>` | Platform symbols the extension depends on. |
 | `zx conflicts <a> <b>` | Claims both extensions make. Exit code 1 on a hard conflict. |
 
-A package is a directory or a ZIP. A `.zx` bundle is a ZIP holding `app.zx.json` and the original
+Every command takes `--shopware <version>`. A package is a directory or a ZIP. A `.zx` bundle is a ZIP holding `app.zx.json` and the original
 bytes under `blobs/<sha256>`. Output archives are deterministic. `examples/` holds the output for the
 three fixtures:
 
 | Fixture | What it is |
 |---|---|
-| `SwagCompleteApp` | Uses every declaration of the app system. Valid against all eight schemas, no findings. |
+| `SwagCompleteApp` | Uses every declaration of the app system. Valid against all eight schemas of 6.7.17.0 and trunk, no findings. |
 | `SwagExampleApp` | Wrong on purpose in three places: a webhook without its privilege, a section Shopware does not know, a development secret. `zx lint` names each. |
 | `SwagExamplePlugin` | A plugin with a subscriber, a decorator, an entity, a scheduled task, a controller and an administration module. |
 
@@ -377,7 +396,7 @@ three fixtures:
 | `zx/apply.py`, `zx/patch.py` | Edited document to graph |
 | `zx/veyndo.py` | Graph to Veyndo manifest; mirror of Veyndo's manifest rules |
 | `zx/backend.py` | App graph to an app backend: protocol server, handler stubs, self-test |
-| `zx/shopware/` | Shopware's XML schemas and the symbol table of one Shopware version; schema check |
+| `zx/shopware/` | Shopware's XML schemas and symbol table, one folder per Shopware version; schema check |
 | `tools/shopware_symbols.py` | Rebuilds `zx/shopware/` from a Shopware checkout |
 | `zx/validate.py`, `zx/report.py`, `zx/cli.py` | Findings, reports, command line |
 
@@ -393,7 +412,7 @@ A new declarative capability is one schema entry in `zx/schemas.py`:
 python3 -m unittest discover -s tests
 ```
 
-96 tests, two of which run only where Lean 4 is installed and four only where `xmllint` is. They
+103 tests, two of which run only where Lean 4 is installed and four only where `xmllint` is. They
 cover byte-identical round trips, editing, adding and deleting nodes, PHP role and value extraction,
 the service container readers, the cloud projection, the Lean document in both spellings, every edit
 `apply` supports, the Shopware view and its way back into `config.xml`, `manifest.xml` and
@@ -401,9 +420,9 @@ the service container readers, the cloud projection, the Lean document in both s
 1,800 random documents across the other nine schemas, and 1,600 random PHP files through the
 pipeline, and 500 random strings through the Lean string codec.
 
-**Coverage of the app system.** One test walks Shopware's eight schema files and fails for any
-element or attribute that no ZX `Spec` names (about 140 elements and 44 attributes; a second test
-removes two names and expects exactly those two to be reported). `SwagCompleteApp` uses every
+**Coverage of the app system.** One test walks Shopware's schema files, in each of the three versions,
+and fails for any element or attribute that no ZX `Spec` names (about 140 elements and 44 attributes
+per version; a second test removes two names and expects exactly those two to be reported). `SwagCompleteApp` uses every
 capability kind ZX defines, round-trips with nothing kept outside its schema, is valid against all
 eight schemas, and passes through the Studio view, the Veyndo conversion, the Lean document and the
 backend generator. Thirteen deliberate mistakes, one per rule, are made in that app one at a time;
@@ -414,6 +433,28 @@ byte, with no fragment node. All 226 schema-valid XML files among Shopware's fix
 18 entity files, 13 `admin-ui`, 13 `config`, 9 `flow`, 7 `custom-fields`, 5 `cms`, 1 `mcp`) lift with
 nothing left untyped. The findings ZX raises on those apps are the cases Shopware's tests set up to be
 refused. These fixtures are read from a Shopware checkout and are not part of this repository.
+
+**Published apps.** 29 apps from 29 public repositories were cloned and run through the pipeline,
+read-only: carrier and payment integrations (BitBag DHL, DPD and Poczta Polska, Novalnet, Braintree),
+five Shopware themes, FriendsOfShopware apps, SDK examples, two MCP apps and others. 2,585 files, 873
+capabilities, 61 backend endpoints. All 29 round-trip byte for byte, with no fragment node and no
+file falling back to carried bytes. No app breaks an install rule in any of the three versions.
+
+What `zx lint` reports on them was checked case by case against the Shopware checkouts:
+
+- Two schema violations, both real: a `<placeholder>` inside a `<datetime>` custom field (BitBag DHL),
+  and `<capture-url>`, which 6.7 removed (the example of `app-php-sdk`; valid for 6.6).
+- Four permissions on names that are not Shopware entities (`manufacturer`, `prices`,
+  `order_payment_method`).
+- For 6.7.17.0, 134 templates, all but one of them in the five themes, extend a parent that Shopware
+  no longer has or that another extension provides (the product detail page, the address editor, Customized Products,
+  quick view, B2B), and 58 override blocks that are gone. Against 6.6.10.32 it is 62 and 26.
+
+This corpus also found two mistakes in ZX's own table, now corrected: entity names Shopware builds
+from another constant (`product_feature_set_translation`) and entities defined outside the core
+bundle (`notification` in 6.6) were missing, which produced false `UNKNOWN_ENTITY` warnings. As a
+cross-check, every class in the 6.7.17.0 checkout that extends an entity definition base class now
+has its name in the table, except the abstract and dynamic ones.
 
 **App backend.** The generated self-tests pass for the three fixtures (56, 33 and 19 checks). A
 separate test starts the generated server and performs registration, confirmation, a webhook, an
@@ -433,7 +474,8 @@ install rule; their backends have 30 endpoints. Getting there took three correct
 check forced: `store-api-aware` on every entity field, `parent` on every administration module, and
 entity field names given as PHP constants. What remains are warnings that are true: four permissions
 on entities of other extensions (`subscription`, `swag_language_pack_language`), and four templates
-and two blocks SwagPayPal extends that Shopware trunk no longer has.
+and two blocks SwagPayPal extends that Shopware 6.7 no longer has. Against 6.6.10.32 two of those
+templates exist, and `notification` is reported instead, because SwagPayPal's current code targets 6.7.
 
 **Lean kernel.** The generated Lean was checked with Lean 4.37.0-rc2 on live.lean-lang.org:
 
@@ -483,9 +525,10 @@ the view as in the screenshot above.
 - **The app backend was tested against a stand-in.** The self-test and the protocol test play
   Shopware's side as read from Shopware's source. No real shop has registered with a generated
   backend. Handler bodies are stubs; the PHP behind them is not translated.
-- **Shopware trunk, not a release.** Schemas and symbol table come from one trunk commit. An extension
-  for an older Shopware gets warnings for templates and blocks that existed then; rebuild the table
-  with `tools/shopware_symbols.py` for another version.
+- **Three Shopware versions.** Other versions, and the commercial extensions whose entities and
+  templates apps may refer to, need their own table from `tools/shopware_symbols.py`.
+- **The shop that was meant for the installation test did not answer.** Its server fails the TLS
+  handshake, and the machine this was built on has neither Docker nor PHP to run a shop locally.
 - **Install rules are mirrored, not exhaustive.** The validator covers the rules listed above. Shopware
   checks more at runtime (for example the content of app scripts and Twig templates).
 - **`xmllint` is needed for the schema check.** Without it `zx lint` says "not checked" and applies

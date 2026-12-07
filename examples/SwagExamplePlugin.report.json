@@ -4,7 +4,7 @@
     "name": "SwagExamplePlugin",
     "version": "2.1.0",
     "origin": "shopware-plugin",
-    "sourceDigest": "81dfb57052678d1a2e15bcc44b3ef0020ebcdc5c726ada9579ccc15f64d56bdc",
+    "sourceDigest": "c73a82ebf825b2a4de93da7c7cebf6bcd1f181614c342978de3048422c0e567d",
     "archiveRoot": "",
     "resources": "src/Resources/"
   },
@@ -26,7 +26,7 @@
       },
       "described": {
         "files": 17,
-        "bytes": 12813
+        "bytes": 12805
       },
       "carried": {
         "files": 5,
@@ -60,7 +60,7 @@
       "dev.tests": 1
     },
     "diagnostics": {
-      "warning": 4
+      "warning": 3
     }
   },
   "proof": {
@@ -69,8 +69,8 @@
     "missing": [],
     "extra": [],
     "changed": [],
-    "sourceDigest": "81dfb57052678d1a2e15bcc44b3ef0020ebcdc5c726ada9579ccc15f64d56bdc",
-    "outputDigest": "81dfb57052678d1a2e15bcc44b3ef0020ebcdc5c726ada9579ccc15f64d56bdc",
+    "sourceDigest": "c73a82ebf825b2a4de93da7c7cebf6bcd1f181614c342978de3048422c0e567d",
+    "outputDigest": "c73a82ebf825b2a4de93da7c7cebf6bcd1f181614c342978de3048422c0e567d",
     "lifted": 3,
     "modelComplete": true,
     "modelFailed": []
@@ -201,7 +201,7 @@
       "why": "Same file format in apps and plugins."
     },
     {
-      "node": "storefront.template:storefront/page/product-detail/buy-widget.html.twig",
+      "node": "storefront.template:storefront/component/buy-widget/buy-widget.html.twig",
       "kind": "storefront.template",
       "verdict": "partial",
       "target": "Resources/views/",
@@ -265,12 +265,6 @@
     }
   ],
   "diagnostics": [
-    {
-      "level": "warning",
-      "code": "UNKNOWN_TEMPLATE",
-      "message": "storefront/page/product-detail/buy-widget.html.twig extends @Storefront/storefront/page/product-detail/buy-widget.html.twig, which does not exist in shopware/shopware@d4111d6908.",
-      "node": "storefront.template:storefront/page/product-detail/buy-widget.html.twig"
-    },
     {
       "level": "warning",
       "code": "RISK_SQL_RAW",
@@ -371,12 +365,12 @@
       "swag_bundle_product"
     ],
     "template": [
-      "@Storefront/storefront/page/product-detail/buy-widget.html.twig",
-      "@Storefront/storefront/page/product-detail/buy-widget.html.twig#page_product_detail_buy_container"
+      "@Storefront/storefront/component/buy-widget/buy-widget.html.twig",
+      "@Storefront/storefront/component/buy-widget/buy-widget.html.twig#buy_widget_buy_container"
     ]
   },
   "shopware": {
-    "version": "shopware/shopware@d4111d6908",
+    "version": "shopware/shopware@v6.7.17.0",
     "xsd": [
       {
         "file": "Resources/config/config.xml",
@@ -394,14 +388,7 @@
         "errors": []
       }
     ],
-    "findings": [
-      {
-        "level": "warning",
-        "code": "UNKNOWN_TEMPLATE",
-        "message": "storefront/page/product-detail/buy-widget.html.twig extends @Storefront/storefront/page/product-detail/buy-widget.html.twig, which does not exist in shopware/shopware@d4111d6908.",
-        "node": "storefront.template:storefront/page/product-detail/buy-widget.html.twig"
-      }
-    ]
+    "findings": []
   },
   "backend": [
     {

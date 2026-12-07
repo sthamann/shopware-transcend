@@ -22,7 +22,9 @@ def validate(g):
     _shopware(g)
 
     if g.meta.get("origin") == "shopware-app":
-        remote = [n for n in g.nodes.values() if n.tier == "remote" and n.kind != "app.setup"]
+        # An MCP URL that starts with "/" is answered by the shop itself, not by a backend.
+        remote = [n for n in g.nodes.values() if n.tier == "remote" and n.kind != "app.setup"
+                  and not (n.kind.startswith("app.mcp-") and str(n.config.get("url") or "").startswith("/"))]
         if remote and not (setup and setup.config.get("registrationUrl")):
             g.diag("warning", "REMOTE_WITHOUT_SETUP",
                    "%d capabilities call a backend, but the manifest has no <setup> registration."
@@ -92,6 +94,12 @@ def _shopware(g):
     held = sw.granted(perms.config if perms else {})
     own = set(n.config.get("name") for n in g.by_kind("app.custom-entity"))
     is_app = g.meta.get("origin") == "shopware-app"
+
+    if is_app:
+        for path in sw.unread(g.files):
+            g.diag("warning", "FILE_NOT_READ",
+                   "%s: %s has no such file format and does not read the file; what it declares is missing "
+                   "in that shop." % (path, sw.version()), file=path)
 
     for n in g.by_kind("app.webhook"):
         event = n.config.get("event", "")
@@ -201,8 +209,8 @@ def _shopware(g):
         offered = sw.blocks_of(parent)
         if offered is None:
             g.diag("warning", "UNKNOWN_TEMPLATE",
-                   "%s extends %s, which does not exist in %s." % (n.config.get("template"), parent, sw.version()),
-                   node=n.id)
+                   "%s extends %s, which does not exist in %s. It renders only where another extension "
+                   "provides that template." % (n.config.get("template"), parent, sw.version()), node=n.id)
             continue
         dead = [b for b in n.config.get("overrides") or [] if b not in offered]
         if dead:

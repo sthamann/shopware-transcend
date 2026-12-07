@@ -267,7 +267,7 @@
    "declKind": "def",
    "params": "",
    "returnType": "String",
-   "body": "\"shopware/shopware@d4111d6908\"",
+   "body": "\"shopware/shopware@v6.7.17.0\"",
    "docComment": "The Shopware version whose events, entities and hooks this document was checked against.",
    "id": "zx_e3fa67ae2be4",
    "name": "zxShopware",

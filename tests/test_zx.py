@@ -120,8 +120,8 @@ class Model(unittest.TestCase):
         self.assertIn("dal:read:custom_entity_blog",
                       g.nodes["app.script:product-page-loaded/add-data.twig"].effects)
         tpl = g.by_kind("storefront.template")[0]
-        self.assertIn("twig:block:@Storefront/storefront/page/product-detail/index.html.twig"
-                      "#page_product_detail_headline", tpl.effects)
+        self.assertIn("twig:block:@Storefront/storefront/page/content/product-detail.html.twig"
+                      "#cms_breadcrumb", tpl.effects)
         codes = [d["code"] for d in g.diagnostics]
         self.assertIn("WEBHOOK_PERMISSION", codes)   # customer.written without read on customer
         self.assertIn("SECRET_IN_MANIFEST", codes)
@@ -1116,9 +1116,55 @@ def changed(path, edits, extra=None):
 class ShopwareKnowledge(unittest.TestCase):
     """What ZX knows about Shopware comes from Shopware: its schemas and a table read from its source."""
 
+    def tearDown(self):
+        sw.use(None)
+
     def test_every_element_of_the_shopware_schemas_is_typed(self):
-        for name, schema in XSD_FILES:
-            self.assertEqual(Xsd(name).uncovered(schema), [], name)
+        """In every Shopware version held here, so an element a newer version dropped stays readable."""
+        for version in sw.available():
+            sw.use(version)
+            held = sw.symbols()["schemas"]
+            self.assertTrue({"manifest", "entities", "flow", "cms", "config"} <= set(held), version)
+            for name, schema in XSD_FILES:
+                if name in held:
+                    self.assertEqual(Xsd(name).uncovered(schema), [], "%s in %s" % (name, version))
+
+    def test_versions(self):
+        names = sw.available()
+        self.assertIn("trunk", names)
+        releases = [n for n in names if n[0].isdigit()]
+        self.assertGreaterEqual(len(releases), 2)
+        self.assertEqual(names[-1], "trunk")                            # development versions come last
+        self.assertEqual(sw.current(), releases[-1])                    # a shop runs a release, so that is the default
+        self.assertEqual(sw.use("6.6"), next(n for n in reversed(releases) if n.startswith("6.6.")))
+        self.assertEqual(sw.version(), "shopware/shopware@v" + sw.current())
+        self.assertEqual(sw.use("trunk"), "trunk")
+        self.assertRegex(sw.version(), r"^shopware/shopware@[0-9a-f]{10}$")
+        self.assertEqual(sw.use(None), releases[-1])
+        with self.assertRaises(ValueError):
+            sw.use("5.9")
+        self.assertEqual(sw.current(), releases[-1])                    # a refused version changes nothing
+
+    def test_versions_differ_where_shopware_does(self):
+        sw.use("6.6")
+        old = sw.symbols()
+        self.assertIsNone(sw.xsd("mcp"))
+        self.assertIsNone(sw.xsd("custom-fields"))
+        self.assertFalse(sw.script_hook("document-generation"))
+        self.assertIsNone(sw.hookable("media.uploaded"))
+        self.assertIn("notification", old["entities"])                  # defined in the Administration bundle there
+        self.assertIsNotNone(sw.blocks_of("@Storefront/storefront/page/product-detail/buy-widget.html.twig"))
+        sw.use("6.7")
+        self.assertTrue(sw.xsd("mcp").endswith("mcp.xsd"))
+        self.assertTrue(sw.script_hook("document-generation"))
+        self.assertEqual(sw.hookable("media.uploaded"), ["media:read"])
+        self.assertIsNone(sw.blocks_of("@Storefront/storefront/page/product-detail/buy-widget.html.twig"))
+        self.assertEqual(len(sw.symbols()["hookableEntities"]), len(old["hookableEntities"]))
+
+    def test_entity_names_built_from_other_constants(self):
+        for name in ("product_feature_set_translation", "import_export_profile_translation",
+                     "app_administration_snippet", "theme", "product_category"):
+            self.assertIn(name, sw.symbols()["entities"])
 
     def test_the_coverage_check_notices_a_gap(self):
         meta, hook = schemas.MANIFEST.one["meta"].spec, schemas.MANIFEST.each["webhooks"]["webhook"].spec
@@ -1134,7 +1180,7 @@ class ShopwareKnowledge(unittest.TestCase):
         sym = sw.symbols()
         self.assertGreater(len(sym["entities"]), 200)
         self.assertIn("product", sym["hookableEntities"])
-        self.assertRegex(sw.version(), r"^shopware/shopware@[0-9a-f]{10}$")
+        self.assertRegex(sw.version(), r"^shopware/shopware@v\d+\.\d+\.\d+\.\d+$")      # the newest release held
         self.assertEqual(sw.hookable("product.written"), ["product:read"])
         self.assertEqual(sw.hookable("checkout.order.placed"), ["order:read"])
         self.assertEqual(sw.hookable("app.deleted"), [])
@@ -1211,7 +1257,7 @@ class CompleteApp(unittest.TestCase):
         self.assertEqual(len(bad[0]["errors"]), 1)
         self.assertIn("future-section", bad[0]["errors"][0])                # a section Shopware does not know
         codes = sorted(d["code"] for d in g.diagnostics if d["level"] != "info")
-        self.assertEqual(codes, ["SECRET_IN_MANIFEST", "UNKNOWN_TEMPLATE", "WEBHOOK_PERMISSION"])
+        self.assertEqual(codes, ["SECRET_IN_MANIFEST", "WEBHOOK_PERMISSION"])
 
     def test_the_report_shows_the_shopware_check(self):
         g, files = graph(APP)
@@ -1222,6 +1268,47 @@ class CompleteApp(unittest.TestCase):
         self.assertIn("Generated app backend", page)
         page = html_report(g, shopware=dict(checked, xsd=None)).decode("utf-8")
         self.assertIn("not checked", page)
+
+    def test_an_older_shopware_is_told_apart(self):
+        """The same app against Shopware 6.6: what that version does not have is named."""
+        try:
+            sw.use("6.6")
+            name, files, root = load(COMPLETE)
+            g = decompile(files, name, root)
+            codes = sorted(d["code"] for d in g.diagnostics if d["level"] == "warning")
+            self.assertEqual(codes, ["FILE_NOT_READ", "FILE_NOT_READ", "UNKNOWN_REQUIREMENT", "UNKNOWN_SCRIPT_HOOK"])
+            self.assertEqual(sw.unread(files), ["Resources/config/custom-fields.xml", "Resources/mcp.xml"])
+            if sw.xmllint():
+                result = sw.check_xsd(files)
+                self.assertEqual(len(result), 6)
+                self.assertEqual([r["file"] for r in result if r["errors"]],
+                                 ["Resources/config/config.xml", "manifest.xml"])
+                found = " ".join(e for r in result for e in r["errors"])
+                for element in ("tab", "seo-url", "crud", "documents"):
+                    self.assertIn("'%s'" % element, found)
+        finally:
+            sw.use(None)
+        g, _ = graph(COMPLETE)
+        self.assertEqual(g.diagnostics, [])                             # the default version is back
+
+    def test_cli_takes_the_shopware_version(self):
+        def run(*args):
+            return subprocess.run([sys.executable, "-m", "zx"] + list(args), cwd=ROOT, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE)
+        ok = run("lint", COMPLETE, "--shopware", "trunk")
+        self.assertEqual(ok.returncode, 0)
+        self.assertRegex(ok.stdout.decode("utf-8"), r"shopware/shopware@[0-9a-f]{10}")
+        old = run("--shopware", "6.6", "lint", COMPLETE)                # before or after the command
+        self.assertEqual(old.returncode, 1 if sw.xmllint() else 0)
+        self.assertIn(b"FILE_NOT_READ", old.stdout)
+        self.assertIn(b"v6.6.", old.stdout)
+        bad = run("lint", COMPLETE, "--shopware", "5.9")
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn(b"Available:", bad.stderr)
+        env = dict(os.environ, ZX_SHOPWARE="6.6")
+        via_env = subprocess.run([sys.executable, "-m", "zx", "lint", COMPLETE], cwd=ROOT, env=env,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertIn(b"v6.6.", via_env.stdout)
 
     def test_without_xmllint_the_check_says_so(self):
         saved = os.environ.get("ZX_XMLLINT")
@@ -1321,6 +1408,23 @@ class ShopwareRules(unittest.TestCase):
             files[edit[0]] = files[edit[0]].decode("utf-8").replace(edit[1], edit[2]).encode("utf-8")
             proof, _ = roundtrip(files, name)
             self.assertTrue(proof["identical"] and proof["modelComplete"], code)
+
+    def test_an_mcp_tool_inside_the_shop_needs_no_backend(self):
+        edits = [("manifest.xml", "<registrationUrl>https://brands.example.com/register</registrationUrl>", "")]
+        g = changed(COMPLETE, edits)
+        self.assertIn("REMOTE_WITHOUT_SETUP", [d["code"] for d in g.diagnostics])
+        name, files, root = load(COMPLETE)
+        only_mcp = {"manifest.xml": b"""<?xml version="1.0" encoding="UTF-8"?>
+<manifest><meta><name>InShop</name><label>In shop</label><author>a</author><copyright>c</copyright>
+<version>1.0.0</version><license>MIT</license></meta></manifest>""",
+                    "Resources/mcp.xml": b"""<?xml version="1.0" encoding="UTF-8"?>
+<mcp><mcp-tools><mcp-tool name="t" url="/api/script/t"><label>T</label><description>d</description>
+</mcp-tool></mcp-tools></mcp>"""}
+        g = decompile(only_mcp, "InShop")
+        self.assertEqual([d["code"] for d in g.diagnostics], [])
+        only_mcp["Resources/mcp.xml"] = only_mcp["Resources/mcp.xml"].replace(b'"/api/script/t"', b'"https://x.example/t"')
+        g = decompile(only_mcp, "InShop")
+        self.assertEqual([d["code"] for d in g.diagnostics], ["REMOTE_WITHOUT_SETUP"])
 
     def test_unknown_script_hook(self):
         g = changed(COMPLETE, [], {"Resources/scripts/made-up-hook/x.twig": b"{% set x = 1 %}"})
@@ -1618,6 +1722,33 @@ class Backend(unittest.TestCase):
             listed = json.loads(files["endpoints.json"] if isinstance(files["endpoints.json"], str)
                                 else files["endpoints.json"].decode("utf-8"))
             self.assertTrue(listed)
+
+    def test_an_app_can_be_pointed_at_the_generated_backend(self):
+        g, files = graph(COMPLETE)
+        moved = backend.rehost(g, "https://tunnel.example.net/")
+        out = compile_graph(g)
+        self.assertEqual(moved, len(backend.endpoints(g)[1]) + 1)        # every endpoint and the registration
+        for path in ("manifest.xml", "Resources/mcp.xml", "Resources/flow.xml"):
+            self.assertNotIn(b"https://brands.example.com/webhook", out[path])
+        manifest = out["manifest.xml"].decode("utf-8")
+        self.assertIn("<registrationUrl>https://tunnel.example.net/register</registrationUrl>", manifest)
+        self.assertIn('url="https://tunnel.example.net/webhook/product-written"', manifest)
+        self.assertIn("<host>tunnel.example.net</host>", manifest)
+        self.assertIn("<privacy>https://brands.example.com/privacy</privacy>", manifest)   # not a backend URL
+        self.assertIn("<tracking-url>https://brands.example.com/track/%s</tracking-url>", manifest)
+        self.assertEqual(sorted(p for p in out if out[p] != files[p]),
+                         ["Resources/flow.xml", "Resources/mcp.xml", "manifest.xml"])
+        again = decompile(out, "SwagCompleteApp")
+        self.assertEqual(again.diagnostics, [])
+        self.assertEqual([e["path"] for e in backend.endpoints(again)[1]], [e["path"] for e in backend.endpoints(g)[1]])
+        if sw.xmllint():
+            self.assertEqual([r for r in sw.check_xsd(out) if r["errors"]], [])
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run([sys.executable, "-m", "zx", "backend", COMPLETE, "-o", tmp, "--backend",
+                                "https://tunnel.example.net"], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            name, packed, _ = load(os.path.join(tmp, "SwagCompleteApp.rehosted-app.zip"))
+            self.assertEqual(packed["manifest.xml"], out["manifest.xml"])
 
     def test_cli_keeps_handlers_that_were_edited(self):
         def run(*args):

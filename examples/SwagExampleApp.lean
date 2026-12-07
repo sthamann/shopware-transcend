@@ -126,15 +126,15 @@ def zxPrivilegeNames : List (Nat × String) :=
 
 /-- Digest of the package that was read. -/
 def zxSourceDigest : String :=
-  "9099ffc96774ab7e7502a9a4968f383079232017c4cf15aacf0368cabb4a949a"
+  "6b280ccc3c36380765e0b1e53f2d25d598bd90a30ca26119c5b9fd59b7d38060"
 
 /-- Digest of the package this document compiles to. -/
 def zxOutputDigest : String :=
-  "9099ffc96774ab7e7502a9a4968f383079232017c4cf15aacf0368cabb4a949a"
+  "6b280ccc3c36380765e0b1e53f2d25d598bd90a30ca26119c5b9fd59b7d38060"
 
 /-- The Shopware version whose events, entities and hooks this document was checked against. -/
 def zxShopware : String :=
-  "shopware/shopware@d4111d6908"
+  "shopware/shopware@v6.7.17.0"
 
 /-- Events the target receives as webhooks. -/
 def zxHooked : List Nat :=
@@ -733,21 +733,21 @@ def cap_script_custom_condition_twig : ZxCap :=
     grants := [] }
 
 /-- storefront.template, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
-def cap_template_index_html_twig : ZxCap :=
+def cap_template_product_detail_html_twig : ZxCap :=
   { key := 30,
-    ref := "storefront.template:storefront/page/product-detail/index.html.twig",
+    ref := "storefront.template:storefront/page/content/product-detail.html.twig",
     kind := "storefront.template",
     tier := ZxTier.tSandbox,
     verdict := ZxVerdict.vAuto,
     props := [
-      ("template", "storefront/page/product-detail/index.html.twig"),
-      ("blocks.0", "page_product_detail_headline"),
-      ("blocks.1", "page_product_detail_tabs"),
+      ("template", "storefront/page/content/product-detail.html.twig"),
+      ("blocks.0", "cms_breadcrumb"),
+      ("blocks.1", "page_content_blocks"),
       ("area", "storefront"),
-      ("extends", "@Storefront/storefront/page/product-detail/index.html.twig"),
-      ("overrides.0", "page_product_detail_headline"),
-      ("overrides.1", "page_product_detail_tabs"),
-      ("source", "{% sw_extends '@Storefront/storefront/page/product-detail/index.html.twig' %}\n\n{% block page_product_detail_headline %}\n    {{ parent() }}\n    <p class=\"swag-example\">{{ 'example.headline'|trans }}</p>\n{% endblock %}\n\n{% block page_product_detail_tabs %}\n    {{ parent() }}\n{% endblock %}\n")
+      ("extends", "@Storefront/storefront/page/content/product-detail.html.twig"),
+      ("overrides.0", "cms_breadcrumb"),
+      ("overrides.1", "page_content_blocks"),
+      ("source", "{% sw_extends '@Storefront/storefront/page/content/product-detail.html.twig' %}\n\n{% block cms_breadcrumb %}\n    {{ parent() }}\n    <p class=\"swag-example\">{{ 'example.headline'|trans }}</p>\n{% endblock %}\n\n{% block page_content_blocks %}\n    {{ parent() }}\n{% endblock %}\n")
     ],
     events := [],
     needs := [],
@@ -822,7 +822,7 @@ def zxSource : List ZxCap :=
     cap_rule_condition_swag_first_name, cap_tax_provider_Example_tax, cap_gateways_gateways, cap_fragment_future_section,
     cap_custom_entity_custom_entity_blog, cap_custom_entity_custom_entity_blog_comment, cap_flow_trigger_swag_blog_published, cap_flow_action_slackmessage,
     cap_cms_block_swag_image_text_reversed, cap_card_basic, cap_script_discount_twig, cap_script_add_data_twig,
-    cap_script_custom_condition_twig, cap_template_index_html_twig, cap_snippets_storefront_de_DE_json, cap_bundle_storefront,
+    cap_script_custom_condition_twig, cap_template_product_detail_html_twig, cap_snippets_storefront_de_DE_json, cap_bundle_storefront,
     cap_docs_docs, cap_residual_notes
   ]
 

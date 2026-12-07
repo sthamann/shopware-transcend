@@ -4,7 +4,7 @@
     "name": "SwagExampleApp",
     "version": "1.4.0",
     "origin": "shopware-app",
-    "sourceDigest": "9099ffc96774ab7e7502a9a4968f383079232017c4cf15aacf0368cabb4a949a",
+    "sourceDigest": "6b280ccc3c36380765e0b1e53f2d25d598bd90a30ca26119c5b9fd59b7d38060",
     "archiveRoot": ""
   },
   "stats": {
@@ -25,14 +25,14 @@
       },
       "described": {
         "files": 7,
-        "bytes": 1618
+        "bytes": 1601
       },
       "carried": {
         "files": 2,
         "bytes": 858
       }
     },
-    "understood": 0.9411,
+    "understood": 0.941,
     "kinds": {
       "app.webhook": 3,
       "app.script": 3,
@@ -66,7 +66,7 @@
     },
     "diagnostics": {
       "error": 1,
-      "warning": 2
+      "warning": 1
     }
   },
   "proof": {
@@ -75,8 +75,8 @@
     "missing": [],
     "extra": [],
     "changed": [],
-    "sourceDigest": "9099ffc96774ab7e7502a9a4968f383079232017c4cf15aacf0368cabb4a949a",
-    "outputDigest": "9099ffc96774ab7e7502a9a4968f383079232017c4cf15aacf0368cabb4a949a",
+    "sourceDigest": "6b280ccc3c36380765e0b1e53f2d25d598bd90a30ca26119c5b9fd59b7d38060",
+    "outputDigest": "6b280ccc3c36380765e0b1e53f2d25d598bd90a30ca26119c5b9fd59b7d38060",
     "lifted": 5,
     "modelComplete": true,
     "modelFailed": []
@@ -298,7 +298,7 @@
       "why": "Already an app capability."
     },
     {
-      "node": "storefront.template:storefront/page/product-detail/index.html.twig",
+      "node": "storefront.template:storefront/page/content/product-detail.html.twig",
       "kind": "storefront.template",
       "verdict": "auto",
       "target": "storefront.template",
@@ -339,12 +339,6 @@
       "code": "WEBHOOK_PERMISSION",
       "message": "Webhook 'customer-written' listens to customer.written but the app does not hold customer:read.",
       "node": "app.webhook:customer-written"
-    },
-    {
-      "level": "warning",
-      "code": "UNKNOWN_TEMPLATE",
-      "message": "storefront/page/product-detail/index.html.twig extends @Storefront/storefront/page/product-detail/index.html.twig, which does not exist in shopware/shopware@d4111d6908.",
-      "node": "storefront.template:storefront/page/product-detail/index.html.twig"
     },
     {
       "level": "warning",
@@ -389,13 +383,13 @@
       "swag-example"
     ],
     "template": [
-      "@Storefront/storefront/page/product-detail/index.html.twig",
-      "@Storefront/storefront/page/product-detail/index.html.twig#page_product_detail_headline",
-      "@Storefront/storefront/page/product-detail/index.html.twig#page_product_detail_tabs"
+      "@Storefront/storefront/page/content/product-detail.html.twig",
+      "@Storefront/storefront/page/content/product-detail.html.twig#cms_breadcrumb",
+      "@Storefront/storefront/page/content/product-detail.html.twig#page_content_blocks"
     ]
   },
   "shopware": {
-    "version": "shopware/shopware@d4111d6908",
+    "version": "shopware/shopware@v6.7.17.0",
     "xsd": [
       {
         "file": "Resources/cms.xml",
@@ -431,12 +425,6 @@
         "code": "WEBHOOK_PERMISSION",
         "message": "Webhook 'customer-written' listens to customer.written but the app does not hold customer:read.",
         "node": "app.webhook:customer-written"
-      },
-      {
-        "level": "warning",
-        "code": "UNKNOWN_TEMPLATE",
-        "message": "storefront/page/product-detail/index.html.twig extends @Storefront/storefront/page/product-detail/index.html.twig, which does not exist in shopware/shopware@d4111d6908.",
-        "node": "storefront.template:storefront/page/product-detail/index.html.twig"
       },
       {
         "level": "warning",

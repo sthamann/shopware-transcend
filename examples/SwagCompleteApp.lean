@@ -140,7 +140,7 @@ def zxOutputDigest : String :=
 
 /-- The Shopware version whose events, entities and hooks this document was checked against. -/
 def zxShopware : String :=
-  "shopware/shopware@d4111d6908"
+  "shopware/shopware@v6.7.17.0"
 
 /-- Events the target receives as webhooks. -/
 def zxHooked : List Nat :=
