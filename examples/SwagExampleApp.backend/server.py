@@ -8,7 +8,8 @@ Protocol, as Shopware implements it (src/Core/Framework/App):
                 header shopware-shop-signature = HMAC(body, the new secret)
   requests      POST body with source.shopId, header shopware-shop-signature = HMAC(body, shop secret)
   iframes       GET  ?shop-id&...&shopware-shop-signature = HMAC(query before the signature, shop secret)
-  responses     header shopware-app-signature = HMAC(body, shop secret)
+  responses     header shopware-app-signature = HMAC(body, shop secret) on every answer to such a POST,
+                an empty or failing one included: the shop checks it before it looks at the status
 """
 import hashlib
 import hmac
@@ -213,7 +214,8 @@ class App(object):
         except NotImplementedError as e:
             raise Refused(501, "%s is not implemented." % (e.args[0] if e.args else name))
 
-    def post(self, route, body, headers):
+    def sender(self, route, body, headers):
+        """Who sent a signed POST, and which function it is for. Calls nothing yet."""
         try:
             payload = json.loads(body.decode("utf-8"))
         except ValueError:
@@ -224,7 +226,7 @@ class App(object):
             raise Refused(401, "The request is not signed with the shop's secret.")
         event = (payload.get("data") or {}).get("event") if isinstance(payload.get("data"), dict) else None
         entry = next((r for r in route if r.get("event") and r["event"] == event), route[0])
-        return shop, self.call(entry["fn"], shop, payload)
+        return shop, entry, payload
 
     def iframe(self, route, query):
         marker = "&shopware-shop-signature="
@@ -248,8 +250,8 @@ def make_handler(app):
             self.send_response(status)
             if body:
                 self.send_header("Content-Type", kind)
-                if secret:
-                    self.send_header("shopware-app-signature", sign(body, secret))
+            if secret:      # also for an empty body and for an error: the shop checks this before the status
+                self.send_header("shopware-app-signature", sign(body, secret))
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -257,6 +259,7 @@ def make_handler(app):
         def handle_one(self, method):
             parts = urllib.parse.urlsplit(self.path)
             headers = dict((k.lower(), v) for k, v in self.headers.items())
+            secret = None       # the shop's secret, once the request is known to come from that shop
             try:
                 length = int(headers.get("content-length") or 0)
                 if length > MAX_BODY:
@@ -276,16 +279,18 @@ def make_handler(app):
                     shop, result = app.iframe(route, parts.query)
                     return self.reply(200, str(result or "").encode("utf-8"), "text/html; charset=utf-8")
                 if method == "POST" and route[0]["how"] == "post":
-                    shop, result = app.post(route, body, headers)
+                    shop, entry, payload = app.sender(route, body, headers)
+                    secret = shop.record["secret"]
+                    result = app.call(entry["fn"], shop, payload)
                     if result is None:
-                        return self.reply(204)
-                    return self.reply(200, json.dumps(result).encode("utf-8"), secret=shop.record["secret"])
+                        return self.reply(204, secret=secret)
+                    return self.reply(200, json.dumps(result).encode("utf-8"), secret=secret)
                 raise Refused(405, "%s is not how %s is called." % (method, parts.path))
             except Refused as e:
-                self.reply(e.status, json.dumps({"error": str(e)}).encode("utf-8"))
+                self.reply(e.status, json.dumps({"error": str(e)}).encode("utf-8"), secret=secret)
             except Exception as e:      # a handler failed: say so, do not take the server down
                 sys.stderr.write("handler failed: %r\n" % (e,))
-                self.reply(500, json.dumps({"error": "The handler failed."}).encode("utf-8"))
+                self.reply(500, json.dumps({"error": "The handler failed."}).encode("utf-8"), secret=secret)
 
         def do_GET(self):
             self.handle_one("GET")

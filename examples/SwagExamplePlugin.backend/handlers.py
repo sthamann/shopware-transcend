@@ -3,8 +3,11 @@
 server.py has already checked the signature when a function is called.
 shop.id and shop.url identify the shop; shop.api calls its Admin API, for example
     shop.api.post("/api/search/product", {"limit": 1})
-Raise NotImplementedError for an endpoint that is not written yet: the shop gets a 501
-and falls back to its own behaviour where it has one."""
+
+Each function starts with the answer that changes nothing in the shop, where Shopware has one
+(taxes, gateways, payment validation). A payment starts with a message, which the shop shows as a
+failed payment. Raise NotImplementedError to answer 501 instead: a shop in production then logs it
+and goes on where it can, a shop in development mode stops with the error."""
 
 
 def module_swag_bundle(shop, query):

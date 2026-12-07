@@ -594,12 +594,14 @@ def routes_of(cls):
 
 
 def fields_of(method):
-    """`new XyzField(...)` calls in defineFields(), with their flags."""
+    """`new XyzField(...)` calls in defineFields(), with their flags. `new CustomFields()` is one of them:
+    the only field class of Shopware whose name does not end in Field."""
     toks, out, i, n = method.body, [], 0, len(method.body)
     while i < n:
         t, v = toks[i]
         if (t == "id" and v.lower() == "new" and i + 2 < n and toks[i + 1][0] == "id"
-                and toks[i + 1][1].split("\\")[-1].endswith("Field") and _is(toks[i + 2], "op", "(")):
+                and toks[i + 1][1].split("\\")[-1].endswith(("Field", "CustomFields"))
+                and _is(toks[i + 2], "op", "(")):
             args, j = parse_array(toks, i + 3, ")", named=True)
             field = {"type": toks[i + 1][1].split("\\")[-1],
                      "args": [a if isinstance(a, (str, int, float, bool)) else const_name(a) for a in args.values()],

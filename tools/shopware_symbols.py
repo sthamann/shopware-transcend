@@ -229,6 +229,25 @@ def templates(root):
     return out, parents
 
 
+_ROUTE = re.compile(r"#\[Route\((.*?)\)\]", re.S)
+
+
+def routes(index):
+    """The names of Shopware's own routes: all a template can build a URL for, since an app cannot add any."""
+    out = set()
+    for php in index.values():
+        for m in _ROUTE.finditer(php.text):
+            name = re.search(r"\bname:\s*(?:'([^']+)'|([A-Za-z_\\]+)::([A-Za-z_0-9]+))", m.group(1))
+            if name and name.group(1):
+                out.add(name.group(1))
+            elif name:                              # name: ProductPageSeoUrlRoute::ROUTE_NAME
+                owner = php.fqcn if name.group(2) in ("self", "static") else php.resolve(name.group(2))
+                value = const_of(index, owner, name.group(3))
+                if isinstance(value, str):
+                    out.add(value)
+    return sorted(out)
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__)
@@ -295,6 +314,9 @@ def main(argv):
         "configComponents": re.findall(r"'([^']+)'", components.group(1)) if components else [],
         "requirements": sorted(requirements),
         "appViewDirs": re.findall(r"'([^']+)'", view_dirs.group(1)) if view_dirs else [],
+        # labels in theme.json are deprecated where Shopware converts them into administration snippets
+        "themeSnippets": os.path.exists(os.path.join(root, "src/Storefront/Theme/Snippet/ThemeSnippetFileWriter.php")),
+        "routes": routes(index),
         "templateExtends": templates(root)[1],
         "templates": templates(root)[0],
     }

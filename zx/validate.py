@@ -1,6 +1,7 @@
 """Static checks on a graph. Findings are appended to graph.diagnostics."""
 from __future__ import annotations
 
+import json
 import re
 
 from . import shopware as sw
@@ -91,8 +92,12 @@ def _shopware(g):
     exist in the Shopware version ZX was built against (zx/shopware)."""
     sym = sw.symbols()
     perms = g.first("app.permissions")
-    held = sw.granted(perms.config if perms else {})
     own = set(n.config.get("name") for n in g.by_kind("app.custom-entity"))
+    # Shopware gives an app all four privileges on the custom entities it defines; only what belongs to
+    # the shop or to others has to be asked for. (Seen in the role a 6.7 shop creates for the app.)
+    held = list(sw.granted(perms.config if perms else {})) + [
+        "%s:%s" % (entity, op) for entity in sorted(e for e in own if e)
+        for op in ("read", "create", "update", "delete")]
     is_app = g.meta.get("origin") == "shopware-app"
 
     if is_app:
@@ -160,6 +165,47 @@ def _shopware(g):
                 g.diag("warning", "UNKNOWN_SCRIPT_HOOK",
                        "Script %s is in '%s', which is not a script hook of %s. Shopware never runs it."
                        % (n.config.get("file"), hook, sw.version()), node=n.id)
+        _custom_entities(g, sym, own)
+        _scripts(g, held, own)
+        _seo_urls(g)
+        _theme(g, sym)
+        for n in g.by_kind("app.shipping-method"):
+            g.diag("info", "SHIPPING_WITHOUT_PRICE",
+                   "Shipping method '%s' has no price: a manifest cannot declare one. Shopware blocks the method "
+                   "in checkout ('no shipping costs found') until the merchant adds a price."
+                   % n.config.get("identifier"), node=n.id)
+        for n in g.by_kind("storefront.template"):
+            # Outside of every condition the template fails wherever the other extension is missing; under one
+            # it may have asked first, so that is a warning.
+            guarded = set(n.config.get("guarded") or [])
+            foreign = sorted(name for name in (n.config.get("constants") or {})
+                             if not name.startswith(("Shopware\\", "Symfony\\", "Twig\\", "Doctrine\\")))
+            for level, names in (("error", [x for x in foreign if x not in guarded]),
+                                 ("warning", [x for x in foreign if x in guarded])):
+                if names:
+                    g.diag(level, "TEMPLATE_PHP_CONSTANT",
+                           "%s reads PHP constants of classes an app does not have: %s. %s"
+                           % (n.config.get("template"), ", ".join(names),
+                              "Shopware answers every page that contains the template with HTTP 500 ('Constant ... "
+                              "is undefined')." if level == "error" else
+                              "They stand under a condition; where that holds and the extension they belong to is "
+                              "not installed, the page fails with HTTP 500 ('Constant ... is undefined')."), node=n.id)
+        known = set(sym.get("routes") or [])
+        for n in g.by_kind("storefront.template"):
+            guarded = set(n.config.get("guarded") or [])
+            foreign = [r for r in n.config.get("links") or [] if known and r not in known]
+            for level, names in (("error", [r for r in foreign if r not in guarded]),
+                                 ("warning", [r for r in foreign if r in guarded])):
+                if names:
+                    g.diag(level, "TEMPLATE_UNKNOWN_ROUTE",
+                           "%s builds a URL for %s, which Shopware %s does not have and an app cannot add. %s An app's "
+                           "own endpoints are scripts: path('frontend.script_endpoint', {hook: ...})."
+                           % (n.config.get("template"), ", ".join(names), sw.version(),
+                              "Shopware answers the page with HTTP 500 ('Unable to generate a URL for the named "
+                              "route')." if level == "error" else
+                              "The link stands under a condition; where that holds and no other extension adds the "
+                              "route, the page fails with HTTP 500 ('Unable to generate a URL for the named route')."),
+                           node=n.id)
         for n in g.by_kind("storefront.template"):
             if n.config.get("area") not in sym["appViewDirs"]:
                 g.diag("info", "TEMPLATE_NOT_LOADED",
@@ -217,6 +263,175 @@ def _shopware(g):
             g.diag("warning", "UNKNOWN_TWIG_BLOCK",
                    "%s overrides blocks that %s does not have in %s, so they never render: %s."
                    % (n.config.get("template"), parent, sw.version(), ", ".join(dead)), node=n.id)
+
+
+_ASSOCIATIONS = ("many-to-one", "one-to-one", "one-to-many", "many-to-many")
+_SQL_NAME = re.compile(r"^[a-zA-Z0-9_$\x7f-\xff]+$")
+
+
+def _custom_entities(g, sym, own):
+    """What Shopware checks when it installs custom entities, and what it does not check but dies of."""
+    leads, order = {}, []
+    for n in g.by_kind("app.custom-entity"):
+        name, fields = n.config.get("name") or "", n.config.get("fields")
+        fields = fields if isinstance(fields, dict) else {}
+        order.append((name, n))
+        names = dict((item["@name"], tag) for tag, items in fields.items() if tag[:1] not in "@#_"
+                     for item in aslist(items) if isinstance(item, dict) and item.get("@name"))
+        bad = [x for x in [name] + sorted(names) if not _SQL_NAME.match(x)]
+        if bad:
+            g.diag("error", "CUSTOM_ENTITY_NAME",
+                   "Entity '%s' uses names that are not SQL identifiers: %s. Shopware refuses the installation."
+                   % (name, ", ".join(bad)), node=n.id)
+        if str(n.config.get("custom-fields-aware")) == "true":
+            label = n.config.get("label-property")
+            if names.get(label) != "string":
+                g.diag("error", "CUSTOM_ENTITY_LABEL",
+                       "Entity '%s' is custom-fields-aware, so label-property has to name one of its string fields; "
+                       "it is %s. Shopware refuses the installation."
+                       % (name, "'%s'" % label if label else "missing"), node=n.id)
+        for tag in _ASSOCIATIONS:
+            for item in aslist(fields.get(tag)):
+                if not isinstance(item, dict):
+                    continue
+                ref, field = item.get("@reference") or "", item.get("@name")
+                custom = ref.startswith(("custom_entity_", "ce_"))
+                if ref in own:
+                    leads.setdefault(name, []).append(ref)
+                elif ref not in sym["entities"]:
+                    g.diag("warning" if custom else "error", "CUSTOM_ENTITY_REFERENCE",
+                           "Field '%s' of '%s' refers to %s, which is not an entity of %s or of this app. Shopware "
+                           "refuses the installation ('Association reference table \"%s\" not found') and, until "
+                           "the leftover is removed, the installation of every other app as well."
+                           % (field, name, ref, sw.version(), ref), node=n.id)
+                if tag == "one-to-many" and not custom and (item.get("@on-delete") == "cascade"
+                                                            or str(item.get("@reverse-required")) == "true"):
+                    g.diag("error", "CUSTOM_ENTITY_CASCADE",
+                           "Field '%s' of '%s' is a one-to-many to %s with on-delete=\"cascade\" or reverse-required. "
+                           "Shopware allows neither towards its own tables and refuses the installation."
+                           % (field, name, ref), node=n.id)
+
+    def path(start, goal, seen):
+        for nxt in leads.get(start, ()):
+            if nxt == goal:
+                return [start, nxt]
+            if nxt not in seen:
+                seen.add(nxt)
+                rest = path(nxt, goal, seen)
+                if rest:
+                    return [start] + rest
+        return None
+
+    reported = set()
+    for name, n in order:
+        circle = path(name, name, set())
+        if circle and not reported & set(circle):
+            reported |= set(circle)
+            g.diag("error", "CUSTOM_ENTITY_CYCLE",
+                   "Custom entities refer to each other in a circle: %s. Shopware adds the reverse side of every "
+                   "association itself, so one direction is enough. It accepts this app as valid and installs it; "
+                   "from then on every request of the shop crashes (segmentation fault, HTTP 503)."
+                   % " -> ".join(circle), node=n.id)
+
+
+_STORE_CALL = re.compile(r"services\.store\.\w+\(\s*['\"]([A-Za-z0-9_]+)['\"]")
+_REPOSITORY_CALL = re.compile(r"services\.repository\.\w+\(\s*['\"]([A-Za-z0-9_]+)['\"]")
+_RESPONSE_BLOCK = re.compile(r"\{%-?\s*block\s+response\b")
+_TWIG_ROOT = re.compile(r"\{\{-?\s*([A-Za-z_]\w*)")
+
+
+def _bytes(g, path):
+    """A package file as it was read, or None for a file ZX holds in typed form only."""
+    blob = (g.files.get(path) or {}).get("blob")
+    return g.blobs.get(blob) if blob else None
+
+
+def _scripts(g, held, own):
+    """What an app script may do. Each rule is what a Shopware 6.7 shop answered when a script broke it."""
+    for n in g.by_kind("app.script"):
+        name, hook = n.config.get("file"), n.config.get("hook", "")
+        raw = _bytes(g, "Resources/scripts/%s" % name)
+        if raw is None:
+            continue
+        text = raw.decode("utf-8", "replace")
+        for entity in sorted(set(_STORE_CALL.findall(text))):
+            if entity in own or entity.startswith(("custom_entity_", "ce_")):
+                g.diag("error", "SCRIPT_STORE_CUSTOM_ENTITY",
+                       "Script %s reads %s through services.store. Shopware offers custom entities only through "
+                       "services.repository; the script fails with 'Definition for entity \"%s\" does not exist'."
+                       % (name, entity, entity), node=n.id)
+        for entity in sorted(set(_REPOSITORY_CALL.findall(text))):
+            if "%s:read" % entity not in held:
+                g.diag("error", "SCRIPT_PERMISSION",
+                       "Script %s reads %s through services.repository, but the app does not hold %s:read. "
+                       "Shopware answers with 403 'Missing privilege'." % (name, entity, entity), node=n.id)
+        if hook.startswith("store-api-") and not _RESPONSE_BLOCK.search(text):
+            g.diag("error", "SCRIPT_WITHOUT_RESPONSE",
+                   "Script %s is a Store API endpoint but has no {%% block response %%}. Shopware answers every "
+                   "call with 'Required function \"response\" missing in script'." % name, node=n.id)
+
+
+def _camel(name):
+    parts = [p for p in re.split(r"[_\-\s]+", name or "") if p]
+    return "".join(p if i == 0 else p[:1].upper() + p[1:] for i, p in enumerate(parts))
+
+
+def _seo_urls(g):
+    hooks = set(n.config.get("hook") for n in g.by_kind("app.script"))
+    for n in g.by_kind("app.storefront"):
+        entity_urls = [u for u in aslist(n.config.get("entity-seo-url")) if isinstance(u, dict)]
+        for url in [u for u in aslist(n.config.get("seo-url")) if isinstance(u, dict)] + entity_urls:
+            hook = "storefront-%s" % (url.get("hook") or url.get("name"))
+            if hook not in hooks:
+                g.diag("warning", "SEO_URL_WITHOUT_SCRIPT",
+                       "SEO URL '%s' leads to the script hook %s, but the app has no script in Resources/scripts/%s/. "
+                       "The URL answers with an empty page (HTTP 204)." % (url.get("name"), hook, hook), node=n.id)
+        for url in entity_urls:
+            variable = _camel(url.get("entity"))
+            wrong = sorted(set(r for r in _TWIG_ROOT.findall(str(url.get("default-template") or "")) if r != variable))
+            if wrong:
+                g.diag("error", "SEO_URL_VARIABLE",
+                       "The SEO URL template of '%s' uses %s. Shopware gives the template one variable, the entity "
+                       "as '%s' (its name in camel case); with any other the path is not generated."
+                       % (url.get("name"), ", ".join(wrong), variable), node=n.id)
+
+
+def _theme(g, sym):
+    """An app with a theme.json is a theme, and Shopware treats it as one."""
+    raw = _bytes(g, "Resources/theme.json")
+    node = g.first("theme.config")
+    if raw is None or node is None:
+        return
+    try:
+        theme = json.loads(raw.decode("utf-8", "replace"))
+    except ValueError:
+        g.diag("error", "THEME_JSON", "Resources/theme.json is not JSON; Shopware cannot read the theme.", node=node.id)
+        return
+    if not isinstance(theme, dict):
+        return
+    g.diag("info", "THEME_APP",
+           "The app has a theme.json, so Shopware treats it as a theme: its styles, scripts, storefront snippets "
+           "and template overrides apply only in sales channels the merchant assigns this theme to.", node=node.id)
+    missing = []
+    for key in ("style", "script"):
+        for entry in aslist(theme.get(key)):
+            path = entry if isinstance(entry, str) else (list(entry)[0] if isinstance(entry, dict) and entry else "")
+            if path and not path.startswith("@") and "Resources/" + path not in g.files:
+                missing.append(path)
+    if missing:
+        g.diag("error", "THEME_FILE_MISSING",
+               "theme.json lists files the package does not contain: %s. Shopware cannot compile the theme "
+               "('Unable to resolve file')." % ", ".join(missing), node=node.id)
+    if sym.get("themeSnippets"):
+        fields = ((theme.get("config") or {}) if isinstance(theme.get("config"), dict) else {})
+        old = sorted(name for group in ("fields", "blocks", "sections", "tabs")
+                     for name, item in (fields.get(group) or {}).items()
+                     if isinstance(item, dict) and ("label" in item or "helpText" in item))
+        if old:
+            g.diag("info", "THEME_LABELS_DEPRECATED",
+                   "theme.json still carries label or helpText for: %s. %s converts them on every install and "
+                   "logs a warning; they belong in Resources/app/administration/snippet/<locale>.json under "
+                   "sw-theme.<theme name>." % (", ".join(old), sw.version()), node=node.id)
 
 
 def _refs(value):

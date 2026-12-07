@@ -1,2 +1,4 @@
-{% set brands = services.store.search('custom_entity_brand', hook.request) %}
-{% do hook.setResponse(services.response.json({ 'brands': brands })) %}
+{% block response %}
+    {% set brands = services.repository.search('custom_entity_brand', hook.request) %}
+    {% do hook.setResponse(services.response.json({ 'brands': brands })) %}
+{% endblock %}

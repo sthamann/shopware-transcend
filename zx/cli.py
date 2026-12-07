@@ -121,9 +121,15 @@ def cmd_backend(a):
     print("  written       %s.backend/ (run: python3 selftest.py)" % base)
     if app is g and a.backend != DEFAULT_BACKEND:
         # An app keeps its vendor's URLs. With --backend, also write it pointing at this backend.
-        moved = backend.rehost(app, a.backend)
+        moved = backend.rehost(app, a.backend, a.dev_secret)
         _save(base + ".rehosted-app.zip", zip_bytes(compile_graph(app), app.meta.get("name") or "App"))
         print("  rehosted      %d URL(s) now point to %s: %s.rehosted-app.zip" % (moved, a.backend, base))
+    elif a.backend != DEFAULT_BACKEND:
+        # A plugin's app is built for the backend it is given. Write it too: the two belong together.
+        if a.dev_secret:
+            backend.rehost(app, a.backend, a.dev_secret)
+        _save(base + ".cloud-app.zip", zip_bytes(compile_graph(app), app.meta["name"]))
+        print("  app           built for %s: %s.cloud-app.zip" % (a.backend, base))
     return 0
 
 
@@ -375,6 +381,8 @@ def main(argv=None):
     s.add_argument("-o", "--out", default="zx-out")
     s.add_argument("--backend", default=DEFAULT_BACKEND, help="base URL of the app backend")
     s.add_argument("--force", action="store_true", help="overwrite an existing handlers.py")
+    s.add_argument("--dev-secret", metavar="SECRET", help="with --backend: write <secret> into the re-hosted "
+                   "app, for installing it in a development shop")
     s.set_defaults(fn=cmd_backend)
 
     s = sub.add_parser("lint", help="check a package or bundle against Shopware's schemas and install rules")

@@ -39,7 +39,7 @@
             <path lang="de-DE">marken</path>
         </seo-url>
         <entity-seo-url name="brand-detail" entity="custom_entity_brand">
-            <default-template>brand/{{ custom_entity_brand.name }}</default-template>
+            <default-template>brand/{{ customEntityBrand.translated.name }}</default-template>
         </entity-seo-url>
     </storefront>
     <permissions>

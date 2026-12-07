@@ -3,7 +3,7 @@
   "summary": {
     "auto": 4,
     "dropped": 6,
-    "manual": 5,
+    "manual": 6,
     "remote": 8,
     "blocked": 3
   },
@@ -71,6 +71,13 @@
       "verdict": "dropped",
       "into": "",
       "why": "Assets are not packaged; icons and covers are referenced from presentation."
+    },
+    {
+      "node": "app.script:storefront-swag-bundle-detail/swag-bundle-detail.twig",
+      "kind": "app.script",
+      "verdict": "manual",
+      "into": "",
+      "why": "App scripts are Twig; port cart scripts to commerce hooks (Wasm), others to the service."
     },
     {
       "node": "app.admin-module:swag-bundle",
@@ -147,7 +154,7 @@
       "kind": "php.controller",
       "verdict": "manual",
       "into": "",
-      "why": "From the plugin: 2 route(s) in scope storefront. Port to app script endpoints (storefront-*, store-api-*, api-*) or serve them from the app backend."
+      "why": "From the plugin: 2 route(s) in scope storefront. Port to app script endpoints (storefront-*, store-api-*, api-*) or serve them from the app backend. The templates link to 1 of them; a script that answers 501 stands in for each: storefront-swag-bundle-detail."
     },
     {
       "node": "php:Swag\\ExamplePlugin\\ScheduledTask\\SyncTask",

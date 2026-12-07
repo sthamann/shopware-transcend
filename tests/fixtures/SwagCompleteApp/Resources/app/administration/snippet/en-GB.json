@@ -1,0 +1,15 @@
+{
+    "sw-theme": {
+        "SwagCompleteApp": {
+            "default": {
+                "default": {
+                    "default": {
+                        "swag-brand-accent": {
+                            "label": "Brand accent"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

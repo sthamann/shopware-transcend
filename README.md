@@ -210,8 +210,8 @@ taken from a Shopware checkout of that version:
   writes is validated against them.
 - **A symbol table** (`symbols.json`), read from Shopware's PHP and Twig as text. For 6.7.17.0: 225
   entities, the 11 entities Shopware sends webhooks for, 37 business events with the privileges each
-  one demands, 51 script hooks, 18 flow `aware` names, the configuration components apps may use, and
-  330 storefront templates with their 2,275 blocks and inheritance.
+  one demands, 51 script hooks, 18 flow `aware` names, the configuration components apps may use,
+  330 storefront templates with their 2,275 blocks and inheritance, and the names of its 522 routes.
 
 Three versions are included: the releases `6.6.10.32` and `6.7.17.0`, and `trunk` (commit
 `d4111d6908`, 2026-12-07). The newest release is the default, because that is what a shop runs.
@@ -237,6 +237,29 @@ The validator applies the rules Shopware's installer applies, before Shopware do
 | `UNKNOWN_EVENT`, `UNKNOWN_ENTITY`, `UNKNOWN_SCRIPT_HOOK`, `UNKNOWN_REQUIREMENT`, `UNKNOWN_AWARE` | A name this Shopware version does not know (warning). |
 | `UNKNOWN_TEMPLATE`, `UNKNOWN_TWIG_BLOCK` | A template extends a storefront template, or overrides a block, that this Shopware version does not have (warning). |
 | `FILE_NOT_READ` | A declarative file in a format this Shopware version does not have, for example `mcp.xml` on 6.6 (warning). |
+
+A second group of rules is in no schema and no validator of Shopware. Each one is what a running
+Shopware 6.7 shop did when an app broke it (see "A real shop" below), and the finding quotes the
+error that shop gives:
+
+| Finding | What the shop does |
+|---|---|
+| `CUSTOM_ENTITY_CYCLE` | Custom entities that refer to each other in a circle, or to themselves. Shopware adds the reverse side of every association itself. It accepts the app as valid, installs it, and from then on every request of the shop ends in a segmentation fault (HTTP 503). |
+| `CUSTOM_ENTITY_REFERENCE` | An association to a table that does not exist. The installation is refused, and the leftover blocks the installation of every other app until it is removed. A warning if the name looks like another app's entity. |
+| `CUSTOM_ENTITY_LABEL`, `CUSTOM_ENTITY_CASCADE`, `CUSTOM_ENTITY_NAME` | `custom-fields-aware` without a string `label-property`; a cascading or required one-to-many into Shopware's own tables; names that are not SQL identifiers. Refused at installation. |
+| `SCRIPT_PERMISSION` | A script reads an entity through `services.repository` without the privilege: 403 'Missing privilege'. An app's own custom entities need none; the shop grants all four. |
+| `SCRIPT_STORE_CUSTOM_ENTITY` | A script reads a custom entity through `services.store`: 'Definition for entity ... does not exist'. |
+| `SCRIPT_WITHOUT_RESPONSE` | A Store API script without `{% block response %}`. |
+| `SEO_URL_VARIABLE`, `SEO_URL_WITHOUT_SCRIPT` | An entity SEO URL template gets one variable, the entity name in camel case; a SEO URL to a script hook nobody answers gives HTTP 204. |
+| `THEME_JSON`, `THEME_FILE_MISSING` | `theme.json` that cannot be read, or names a file the package does not hold ('Unable to resolve file'). |
+| `TEMPLATE_PHP_CONSTANT` | A template reads `constant('Class::NAME')` of a class an app does not have: HTTP 500 on every page with that template. |
+| `TEMPLATE_UNKNOWN_ROUTE` | A template builds a URL for a route Shopware does not have: HTTP 500 as soon as that part is rendered. |
+| `THEME_APP`, `THEME_LABELS_DEPRECATED`, `SHIPPING_WITHOUT_PRICE` | Notes: an app with `theme.json` shows its templates and styles only where the theme is assigned; labels in `theme.json` are read from snippets since 6.7; an app's shipping method stays blocked until the merchant gives it a price. |
+
+The two template rules are errors where nothing stands between the template and the page, and
+warnings inside an `{% if %}`: themes link to other extensions under a condition
+(`{% if b2bSuite %}`), and that can be right. `constant(...) is defined` is Twig's own question and
+no finding.
 
 ```bash
 python3 -m zx lint path/to/Extension.zip
@@ -323,6 +346,18 @@ Webhooks are declared only for events Shopware offers, together with the privile
 demand. An entity event Shopware does not send is `blocked`, with the list of entities it does send.
 A repository whose entity cannot be read from the code is reported, not guessed from a variable name.
 
+A plugin leans on its PHP in places an app cannot follow. The projection resolves each of them, so
+that the app it writes can be installed without taking the shop down, and says so in the plan:
+
+| In the plugin | In the app |
+|---|---|
+| Entities that declare both sides of an association, or themselves as parent | The parent's one-to-many stays. The reverse side and the self-reference are left out: Shopware adds the reverse side itself, and declaring it crashes the shop. |
+| An association to a table of another extension | Left out; Shopware would refuse the installation. |
+| A one-to-many into Shopware's tables | `on-delete="set-null"`; a cascade is refused. |
+| `new CustomFields()` | `custom-fields-aware` with the entity's name, label or title field as `label-property`; without a string field it is left out. |
+| `constant('Plugin\\Class::NAME')` in a template | The value, read from the plugin's PHP. A constant that cannot be read makes the template `manual`. |
+| `path('plugin.route', {...})` in a template | `path('frontend.script_endpoint', ({...})\|merge({'hook': ...}))`: the one route an app can add to. A script in `Resources/scripts/storefront-<hook>/` stands in for the controller. It names the route, the PHP method it was, and answers 501 until it is written. |
+
 ## App backend
 
 ```bash
@@ -336,14 +371,18 @@ Shopware's app protocol around them (`server.py`, Python standard library only):
 
 - registration with proof, confirmation, and secret rotation when a shop registers again;
 - HMAC-SHA256 checks on every request (`shopware-shop-signature`, as header or as the last query
-  parameter of an iframe URL) and signed answers (`shopware-app-signature`);
+  parameter of an iframe URL), and a signature on every answer to a verified request
+  (`shopware-app-signature`), whatever its status and also when the body is empty: Shopware checks
+  it before it looks at the status;
 - an Admin API client per shop, with the credentials from the confirmation;
 - endpoint types: webhooks, action buttons, administration modules, payment (pay, finalize, validate,
   capture, refund, recurring), tax, checkout, context and in-app-purchase gateways, flow actions, MCP
   tools, prompts and resources; scheduled tasks of a plugin become jobs.
 
-Stubs answer with the smallest valid response, or `501` where no honest default exists (payments,
-tax). For a plugin, each stub names the PHP method it takes over, `PORTING.md` lists the work, and
+Stubs answer with the response that leaves the shop as it is: `{}` for tax (the shop keeps its own
+taxes), an empty list for gateways, `{"preOrderPayment": {}}` for payment validation. A payment
+that is not written answers `{"message": ...}`, which Shopware turns into a failed transaction and
+its payment error page; nothing is reported as paid. For a plugin, each stub names the PHP method it takes over, `PORTING.md` lists the work, and
 the PHP sources lie next to it under `legacy/`. `selftest.py` plays Shopware's side against the
 server. A second `zx backend` run keeps a `handlers.py` that was edited, unless `--force` is given.
 
@@ -355,6 +394,11 @@ backend is reachable at; ZX then also writes the app with every backend URL move
 python3 -m zx backend path/to/App.zip -o zx-out --backend https://my-tunnel.example
 ```
 
+For a plugin the same command writes the app it is translated to, built for that backend
+(`<Name>.cloud-app.zip`). A shop on the same machine cannot ask the store for the app's secret;
+`--dev-secret <secret>` writes one into the manifest, as Shopware allows for development. The host
+goes into `<allowed-hosts>` without its port, which is how Shopware compares it.
+
 ## Commands
 
 | Command | Does |
@@ -365,7 +409,7 @@ python3 -m zx backend path/to/App.zip -o zx-out --backend https://my-tunnel.exam
 | `zx decompile <package> [-o file.zx]` | Package to bundle. |
 | `zx compile <file.zx> -o out.zip [--target origin\|cloud\|veyndo]` | Bundle to package. |
 | `zx lint <package\|file.zx>` | Check the app (for a plugin: the app it becomes) against Shopware's schemas and install rules. Exit code 1 on an error. |
-| `zx backend <package\|file.zx> [-o dir] [--backend url] [--force]` | Write the app backend: server, handler stubs, self-test. With `--backend`, also the app pointed at it. |
+| `zx backend <package\|file.zx> [-o dir] [--backend url] [--dev-secret s] [--force]` | Write the app backend: server, handler stubs, self-test. With `--backend`, also the app pointed at it. |
 | `zx veyndo <package\|file.zx> [-o dir]` | Write the Veyndo package and its plan. Exit code 1 on a rule violation. |
 | `zx check <file.lean\|package\|file.zx>` | Let a local Lean 4 check the document. Exit code 3 when no Lean is installed. |
 | `zx verify <package>` | Round-trip proof only. Exit code 1 if anything differs. |
@@ -379,9 +423,9 @@ three fixtures:
 
 | Fixture | What it is |
 |---|---|
-| `SwagCompleteApp` | Uses every declaration of the app system. Valid against all eight schemas of 6.7.17.0 and trunk, no findings. |
+| `SwagCompleteApp` | Uses every declaration of the app system. Valid against all eight schemas of 6.7.17.0 and trunk; no errors or warnings, two notes. Installed and exercised in a Shopware 6.7 shop. |
 | `SwagExampleApp` | Wrong on purpose in three places: a webhook without its privilege, a section Shopware does not know, a development secret. `zx lint` names each. |
-| `SwagExamplePlugin` | A plugin with a subscriber, a decorator, an entity, a scheduled task, a controller and an administration module. |
+| `SwagExamplePlugin` | A plugin with a subscriber, a decorator, an entity, a scheduled task, a controller, an administration module, and a template that reads a PHP constant and links to the controller. |
 
 ## Layout
 
@@ -412,7 +456,7 @@ A new declarative capability is one schema entry in `zx/schemas.py`:
 python3 -m unittest discover -s tests
 ```
 
-103 tests, two of which run only where Lean 4 is installed and four only where `xmllint` is. They
+122 tests, two of which run only where Lean 4 is installed and four only where `xmllint` is. They
 cover byte-identical round trips, editing, adding and deleting nodes, PHP role and value extraction,
 the service container readers, the cloud projection, the Lean document in both spellings, every edit
 `apply` supports, the Shopware view and its way back into `config.xml`, `manifest.xml` and
@@ -425,7 +469,7 @@ and fails for any element or attribute that no ZX `Spec` names (about 140 elemen
 per version; a second test removes two names and expects exactly those two to be reported). `SwagCompleteApp` uses every
 capability kind ZX defines, round-trips with nothing kept outside its schema, is valid against all
 eight schemas, and passes through the Studio view, the Veyndo conversion, the Lean document and the
-backend generator. Thirteen deliberate mistakes, one per rule, are made in that app one at a time;
+backend generator. 27 deliberate mistakes, one per rule, are made in that app one at a time;
 each has to produce exactly one finding, and the app still has to round-trip.
 
 **Shopware's own test apps.** The 113 fixture apps in Shopware's test suite round-trip byte for
@@ -438,7 +482,7 @@ refused. These fixtures are read from a Shopware checkout and are not part of th
 read-only: carrier and payment integrations (BitBag DHL, DPD and Poczta Polska, Novalnet, Braintree),
 five Shopware themes, FriendsOfShopware apps, SDK examples, two MCP apps and others. 2,585 files, 873
 capabilities, 61 backend endpoints. All 29 round-trip byte for byte, with no fragment node and no
-file falling back to carried bytes. No app breaks an install rule in any of the three versions.
+file falling back to carried bytes. 22 of the 29 are without an error for 6.7.17.0 (23 for 6.6.10.32).
 
 What `zx lint` reports on them was checked case by case against the Shopware checkouts:
 
@@ -449,6 +493,11 @@ What `zx lint` reports on them was checked case by case against the Shopware che
 - For 6.7.17.0, 134 templates, all but one of them in the five themes, extend a parent that Shopware
   no longer has or that another extension provides (the product detail page, the address editor, Customized Products,
   quick view, B2B), and 58 override blocks that are gone. Against 6.6.10.32 it is 62 and 26.
+- The rules a running shop taught find more in the same themes. 14 templates read a PHP constant of
+  SwagPayPal or Customized Products outside of any condition, for example in the footer; in a shop
+  without that plugin the page fails. Four templates link to `frontend.account.payment.page`, a
+  route 6.7 removed. In seven templates, links to routes of B2B and other extensions stand under a
+  condition and are warnings. One script reads `payment_method` without the privilege (BitBag DHL).
 
 This corpus also found two mistakes in ZX's own table, now corrected: entity names Shopware builds
 from another constant (`product_feature_set_translation`) and entities defined outside the core
@@ -456,7 +505,7 @@ bundle (`notification` in 6.6) were missing, which produced false `UNKNOWN_ENTIT
 cross-check, every class in the 6.7.17.0 checkout that extends an entity definition base class now
 has its name in the table, except the abstract and dynamic ones.
 
-**App backend.** The generated self-tests pass for the three fixtures (56, 33 and 19 checks). A
+**App backend.** The generated self-tests pass for the three fixtures (67, 40 and 24 checks). A
 separate test starts the generated server and performs registration, confirmation, a webhook, an
 action button, an MCP tool call, an iframe request and a re-registration with signatures it computes
 itself, including the refusals: wrong signature, unconfirmed shop, another shop's id.
@@ -472,10 +521,55 @@ passes the rule mirror. Each step takes about a second or less.
 The apps these seven plugins are translated to are valid against Shopware's schemas and break no
 install rule; their backends have 30 endpoints. Getting there took three corrections the schema
 check forced: `store-api-aware` on every entity field, `parent` on every administration module, and
-entity field names given as PHP constants. What remains are warnings that are true: four permissions
+entity field names given as PHP constants; and four more that only a shop could force (see "A real
+shop"). What remains are warnings that are true: four permissions
 on entities of other extensions (`subscription`, `swag_language_pack_language`), and four templates
 and two blocks SwagPayPal extends that Shopware 6.7 no longer has. Against 6.6.10.32 two of those
 templates exist, and `notification` is reported instead, because SwagPayPal's current code targets 6.7.
+
+**A real shop.** Shopware 6.7.16.2 runs in a local container (`dockware/shopware`, development
+mode). Three kinds of package were installed in it with `bin/console app:install`, after
+`app:validate` accepted each, with the generated backends running next to it unmodified.
+
+*The complete app.* The shop registered with the generated backend and confirmed. A script then
+drove the shop and checked 18 things, all of which hold: the backend reads and writes through the
+Admin API with what it was granted and is refused what it was not; both administration frames
+load; the action button answers; `/brands` and the entity SEO URL `/brand/Acme` render through
+script and template; the Store API script answers; a flow with the app's action runs; context and
+checkout gateway are asked; an order goes through the app's tax provider and the shop keeps its own
+taxes; the unwritten payment ends as a failed transaction on Shopware's payment error page; MCP
+tool and resource reach the backend. MCP prompts of apps fail inside Shopware 6.7.16.2 itself. The
+backend's log shows every endpoint type called by the shop. An update of the app in place
+(`app:update`) went through as well.
+
+*The app of the plugin fixture.* Valid, installed, registered; `app.installed` and
+`product.written` arrive, the backend reads the custom entity, the administration frame and the
+configuration form load, the stand-in script answers 501.
+
+*The apps of the seven published plugins.* All seven install. The shop then runs with nine active
+apps, 24 custom entities, 30 webhooks, 39 app templates and 14 app scripts. A walk through the
+storefront as a customer answers 200 on every page: home, product, category, search, a filled
+cart, guest registration, checkout, the placed order's finish page, account pages; the order
+reaches the backends as webhooks. The six stand-in scripts answer 501.
+
+That last result took four corrections, each found by the shop and none by a schema:
+
+- The first installation crashed the shop for good. FroshPlatformShareBasket declares both sides of
+  an association, as every plugin does; as custom entities that is a circle Shopware never comes
+  out of. Shopware's own `app:validate` accepts it.
+- A self-reference with a cascade was refused at installation. An association to a table that does
+  not exist is refused too, and its leftover blocks every later installation until it is removed.
+- The product page answered HTTP 500: SwagPayPal's templates read PHP constants of the plugin in 83
+  places.
+- The filled cart answered HTTP 500: a template linked to a route of the plugin's controller.
+
+Each is now a rule of `zx lint` and a step of the projection (see "Cloud projection"). The shop
+also corrected ZX in the other direction: it grants an app the privileges on its own custom
+entities, so a rule that demanded them was wrong, and two findings on a published app with it.
+
+The container setup is not part of this repository. Any Shopware 6.7 with `bin/console` will do:
+`zx backend <package> -o out --backend http://<host>:<port> --dev-secret <secret>`, copy the app
+into `custom/apps/`, start `server.py`, `app:install --activate`.
 
 **Lean kernel.** The generated Lean was checked with Lean 4.37.0-rc2 on live.lean-lang.org:
 
@@ -519,18 +613,23 @@ the view as in the screenshot above.
 - **PHP is shown, not edited.** The service graph of a plugin is a view. Its logic moves to a backend
   or service by hand or by an agent; no theorem says that ported code does what the PHP did.
 - **LeanUI's pinned Lean version (4.14)** was not tested separately; the kernel check used 4.37.
-- **Published apps.** The corpus holds plugins only.
-- **Installation.** No package has been installed in a shop. Schema-valid and rule-clean is what
-  Shopware checks at installation; whether the app then behaves like the plugin is untested.
-- **The app backend was tested against a stand-in.** The self-test and the protocol test play
-  Shopware's side as read from Shopware's source. No real shop has registered with a generated
-  backend. Handler bodies are stubs; the PHP behind them is not translated.
-- **Three Shopware versions.** Other versions, and the commercial extensions whose entities and
-  templates apps may refer to, need their own table from `tools/shopware_symbols.py`.
-- **The shop that was meant for the installation test did not answer.** Its server fails the TLS
-  handshake, and the machine this was built on has neither Docker nor PHP to run a shop locally.
-- **Install rules are mirrored, not exhaustive.** The validator covers the rules listed above. Shopware
-  checks more at runtime (for example the content of app scripts and Twig templates).
+- **An installed app of a plugin does not do what the plugin did.** It installs, the shop works
+  around it, and every declaration reaches the backend. The handlers and the stand-in scripts are
+  stubs; the PHP behind them is not translated.
+- **One shop, one version.** The installation test ran on Shopware 6.7.16.2 in development mode,
+  checked with the table of 6.7.17.0, the nearest release held. No 6.6 shop and no production
+  mode were tried.
+- **Not exercised in the shop:** payment finalize, capture, refund and recurring; the in-app-purchase
+  gateway; document templates, CMS blocks and the theme's compiled styles as a customer sees them.
+  The administration was not clicked through in a browser; its frames and API were requested.
+- **The remote shop that was first meant for the test did not answer** (TLS handshake fails).
+  Nothing was installed anywhere but in the local container.
+- **Three Shopware versions.** Other versions, and the commercial extensions whose entities,
+  templates and routes apps may refer to, need their own table from `tools/shopware_symbols.py`.
+- **Rules from a shop are the ones that shop showed.** Templates are checked for PHP constants and
+  routes. A Twig function or filter that a plugin's PHP added, a route name in a hidden
+  `redirectTo` field, or a variable a controller passed are not detected; the last is in the plan
+  as a note on every carried template.
 - **`xmllint` is needed for the schema check.** Without it `zx lint` says "not checked" and applies
   the rules only.
 - **Other systems.** Reading extensions of other shop systems needs a decompiler front end per

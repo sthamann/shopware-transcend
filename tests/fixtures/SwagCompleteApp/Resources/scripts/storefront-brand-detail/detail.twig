@@ -1,0 +1,2 @@
+{% set brands = services.repository.search('custom_entity_brand', { 'ids': [hook.query.id] }) %}
+{% do hook.setResponse(services.response.render('@SwagCompleteApp/storefront/page/content/brands.html.twig', { 'brands': brands })) %}

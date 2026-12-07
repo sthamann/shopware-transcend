@@ -3,11 +3,10 @@
     "author": "shopware AG",
     "views": ["@Storefront", "@Plugins", "@SwagCompleteApp"],
     "style": ["app/storefront/src/scss/overrides.scss", "@Storefront"],
-    "script": ["@Storefront", "app/storefront/dist/storefront/js/swag-complete-app.js"],
+    "script": ["@Storefront", "app/storefront/dist/storefront/js/swag-complete-app/swag-complete-app.js"],
     "config": {
         "fields": {
             "swag-brand-accent": {
-                "label": { "en-GB": "Brand accent", "de-DE": "Markenakzent" },
                 "type": "color",
                 "value": "#189eff",
                 "editable": true

@@ -3,6 +3,9 @@
 {% block buy_widget_buy_container %}
     {{ parent() }}
     {% if page.extensions.swagBundles %}
-        <div class="swag-bundle">{{ 'swag-bundle.available'|trans }}</div>
+        {# What real plugins do in templates: read a PHP constant and link to one of their controllers. #}
+        <div class="swag-bundle" data-entity="{{ constant('Swag\\ExamplePlugin\\Core\\Content\\Bundle\\BundleDefinition::ENTITY_NAME') }}">
+            <a href="{{ path('frontend.swag.bundle.detail', { id: page.product.id }) }}">{{ 'swag-bundle.available'|trans }}</a>
+        </div>
     {% endif %}
 {% endblock %}

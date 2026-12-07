@@ -132,11 +132,11 @@ def zxPrivilegeNames : List (Nat × String) :=
 
 /-- Digest of the package that was read. -/
 def zxSourceDigest : String :=
-  "f9a4b4a2fb3e009227253dcc7d7f0c4d061ad9e93c7632a2d96bd895f9b34be9"
+  "6146734578729465ecee9e08d633e48c3087b244a1e2fe96fd1d3d37f10ace5f"
 
 /-- Digest of the package this document compiles to. -/
 def zxOutputDigest : String :=
-  "f9a4b4a2fb3e009227253dcc7d7f0c4d061ad9e93c7632a2d96bd895f9b34be9"
+  "6146734578729465ecee9e08d633e48c3087b244a1e2fe96fd1d3d37f10ace5f"
 
 /-- The Shopware version whose events, entities and hooks this document was checked against. -/
 def zxShopware : String :=
@@ -280,7 +280,7 @@ def cap_storefront_storefront : ZxCap :=
       ("seo-url.0.path.de-DE", "marken"),
       ("entity-seo-url.0.name", "brand-detail"),
       ("entity-seo-url.0.entity", "custom_entity_brand"),
-      ("entity-seo-url.0.default-template", "brand/{{ custom_entity_brand.name }}")
+      ("entity-seo-url.0.default-template", "brand/{{ customEntityBrand.translated.name }}")
     ],
     events := [],
     needs := [],
@@ -998,9 +998,27 @@ def cap_script_list_twig : ZxCap :=
     props := [
       ("hook", "store-api-brands"),
       ("file", "store-api-brands/list.twig"),
-      ("services.0", "response"),
-      ("services.1", "store"),
-      ("source", "{% set brands = services.store.search('custom_entity_brand', hook.request) %}\n{% do hook.setResponse(services.response.json({ 'brands': brands })) %}\n")
+      ("services.0", "repository"),
+      ("services.1", "response"),
+      ("source", "{% block response %}\n    {% set brands = services.repository.search('custom_entity_brand', hook.request) %}\n    {% do hook.setResponse(services.response.json({ 'brands': brands })) %}\n{% endblock %}\n")
+    ],
+    events := [],
+    needs := [],
+    grants := [] }
+
+/-- app.script, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
+def cap_script_detail_twig : ZxCap :=
+  { key := 42,
+    ref := "app.script:storefront-brand-detail/detail.twig",
+    kind := "app.script",
+    tier := ZxTier.tSandbox,
+    verdict := ZxVerdict.vAuto,
+    props := [
+      ("hook", "storefront-brand-detail"),
+      ("file", "storefront-brand-detail/detail.twig"),
+      ("services.0", "repository"),
+      ("services.1", "response"),
+      ("source", "{% set brands = services.repository.search('custom_entity_brand', { 'ids': [hook.query.id] }) %}\n{% do hook.setResponse(services.response.render('@SwagCompleteApp/storefront/page/content/brands.html.twig', { 'brands': brands })) %}\n")
     ],
     events := [],
     needs := [],
@@ -1008,7 +1026,7 @@ def cap_script_list_twig : ZxCap :=
 
 /-- app.script, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
 def cap_script_list_twig_2 : ZxCap :=
-  { key := 42,
+  { key := 43,
     ref := "app.script:storefront-brand/list.twig",
     kind := "app.script",
     tier := ZxTier.tSandbox,
@@ -1016,9 +1034,9 @@ def cap_script_list_twig_2 : ZxCap :=
     props := [
       ("hook", "storefront-brand"),
       ("file", "storefront-brand/list.twig"),
-      ("services.0", "response"),
-      ("services.1", "store"),
-      ("source", "{% set brands = services.store.search('custom_entity_brand', { 'limit': 24 }) %}\n{% do hook.setResponse(services.response.render('@SwagCompleteApp/storefront/page/content/brands.html.twig', { 'brands': brands })) %}\n")
+      ("services.0", "repository"),
+      ("services.1", "response"),
+      ("source", "{% set brands = services.repository.search('custom_entity_brand', { 'limit': 24 }) %}\n{% do hook.setResponse(services.response.render('@SwagCompleteApp/storefront/page/content/brands.html.twig', { 'brands': brands })) %}\n")
     ],
     events := [],
     needs := [],
@@ -1026,7 +1044,7 @@ def cap_script_list_twig_2 : ZxCap :=
 
 /-- storefront.template, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
 def cap_template_Badge_html_twig : ZxCap :=
-  { key := 43,
+  { key := 44,
     ref := "storefront.template:components/Brand/Badge.html.twig",
     kind := "storefront.template",
     tier := ZxTier.tSandbox,
@@ -1043,7 +1061,7 @@ def cap_template_Badge_html_twig : ZxCap :=
 
 /-- storefront.template, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
 def cap_template_brand_certificate_html_twig : ZxCap :=
-  { key := 44,
+  { key := 45,
     ref := "storefront.template:documents/brand_certificate.html.twig",
     kind := "storefront.template",
     tier := ZxTier.tSandbox,
@@ -1062,7 +1080,7 @@ def cap_template_brand_certificate_html_twig : ZxCap :=
 
 /-- storefront.template, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
 def cap_template_brands_html_twig : ZxCap :=
-  { key := 45,
+  { key := 46,
     ref := "storefront.template:storefront/page/content/brands.html.twig",
     kind := "storefront.template",
     tier := ZxTier.tSandbox,
@@ -1072,9 +1090,10 @@ def cap_template_brands_html_twig : ZxCap :=
       ("blocks.0", "base_main_inner"),
       ("blocks.1", "swag_brand_list"),
       ("area", "storefront"),
+      ("links.0", "frontend.script_endpoint"),
       ("extends", "@Storefront/storefront/base.html.twig"),
       ("overrides.0", "base_main_inner"),
-      ("source", "{% sw_extends '@Storefront/storefront/base.html.twig' %}\n\n{% block base_main_inner %}\n    <h1>{{ 'swagBrand.title'|trans }}</h1>\n    {% block swag_brand_list %}\n        <ul>\n            {% for brand in brands %}\n                <li>{{ brand.name }}</li>\n            {% endfor %}\n        </ul>\n    {% endblock %}\n{% endblock %}\n")
+      ("source", "{% sw_extends '@Storefront/storefront/base.html.twig' %}\n\n{% block base_main_inner %}\n    <h1>{{ 'swagBrand.title'|trans }}</h1>\n    {% block swag_brand_list %}\n        <ul>\n            {% for brand in brands %}\n                <li><a href=\"{{ path('frontend.script_endpoint', { hook: 'brand-detail', id: brand.id }) }}\">{{ brand.name }}</a></li>\n            {% endfor %}\n        </ul>\n    {% endblock %}\n{% endblock %}\n")
     ],
     events := [],
     needs := [],
@@ -1082,7 +1101,7 @@ def cap_template_brands_html_twig : ZxCap :=
 
 /-- storefront.component-assets, sandbox. Derived from code: props are read-only -/
 def cap_component_assets_components : ZxCap :=
-  { key := 46,
+  { key := 47,
     ref := "storefront.component-assets:components",
     kind := "storefront.component-assets",
     tier := ZxTier.tSandbox,
@@ -1097,7 +1116,7 @@ def cap_component_assets_components : ZxCap :=
 
 /-- i18n.snippets, declarative. Derived from code: props are read-only -/
 def cap_snippets_storefront_de_DE_json : ZxCap :=
-  { key := 47,
+  { key := 48,
     ref := "i18n.snippets:storefront.de-DE.json",
     kind := "i18n.snippets",
     tier := ZxTier.tDeclarative,
@@ -1113,7 +1132,7 @@ def cap_snippets_storefront_de_DE_json : ZxCap :=
 
 /-- i18n.snippets, declarative. Derived from code: props are read-only -/
 def cap_snippets_storefront_en_GB_json : ZxCap :=
-  { key := 48,
+  { key := 49,
     ref := "i18n.snippets:storefront.en-GB.json",
     kind := "i18n.snippets",
     tier := ZxTier.tDeclarative,
@@ -1127,9 +1146,43 @@ def cap_snippets_storefront_en_GB_json : ZxCap :=
     needs := [],
     grants := [] }
 
+/-- i18n.snippets, declarative. Derived from code: props are read-only -/
+def cap_snippets_de_DE_json : ZxCap :=
+  { key := 50,
+    ref := "i18n.snippets:administration/snippet/de-DE.json",
+    kind := "i18n.snippets",
+    tier := ZxTier.tDeclarative,
+    verdict := ZxVerdict.vAuto,
+    props := [
+      ("file", "administration/snippet/de-DE.json"),
+      ("scope", "administration"),
+      ("locale", "de-DE"),
+      ("keys", "1")
+    ],
+    events := [],
+    needs := [],
+    grants := [] }
+
+/-- i18n.snippets, declarative. Derived from code: props are read-only -/
+def cap_snippets_en_GB_json : ZxCap :=
+  { key := 51,
+    ref := "i18n.snippets:administration/snippet/en-GB.json",
+    kind := "i18n.snippets",
+    tier := ZxTier.tDeclarative,
+    verdict := ZxVerdict.vAuto,
+    props := [
+      ("file", "administration/snippet/en-GB.json"),
+      ("scope", "administration"),
+      ("locale", "en-GB"),
+      ("keys", "1")
+    ],
+    events := [],
+    needs := [],
+    grants := [] }
+
 /-- theme.config, declarative. Derived from code: props are read-only -/
 def cap_config_theme : ZxCap :=
-  { key := 49,
+  { key := 52,
     ref := "theme.config:theme",
     kind := "theme.config",
     tier := ZxTier.tDeclarative,
@@ -1147,14 +1200,14 @@ def cap_config_theme : ZxCap :=
 
 /-- storefront.bundle, sandbox. Derived from code: props are read-only -/
 def cap_bundle_storefront : ZxCap :=
-  { key := 50,
+  { key := 53,
     ref := "storefront.bundle:storefront",
     kind := "storefront.bundle",
     tier := ZxTier.tSandbox,
     verdict := ZxVerdict.vAuto,
     props := [
       ("root", "Resources/app/storefront/"),
-      ("files", "2")
+      ("files", "4")
     ],
     events := [],
     needs := [],
@@ -1173,9 +1226,10 @@ def zxSource : List ZxCap :=
     cap_mcp_tool_find_brand, cap_mcp_prompt_brand_voice, cap_mcp_resource_brand_stats, cap_tab_general,
     cap_card_service, cap_tab_display, cap_card_storefront, cap_script_brand_discount_twig,
     cap_script_certificate_twig, cap_script_brand_helpers_twig, cap_script_brand_twig, cap_script_brand_fan_twig,
-    cap_script_list_twig, cap_script_list_twig_2, cap_template_Badge_html_twig, cap_template_brand_certificate_html_twig,
-    cap_template_brands_html_twig, cap_component_assets_components, cap_snippets_storefront_de_DE_json, cap_snippets_storefront_en_GB_json,
-    cap_config_theme, cap_bundle_storefront
+    cap_script_list_twig, cap_script_detail_twig, cap_script_list_twig_2, cap_template_Badge_html_twig,
+    cap_template_brand_certificate_html_twig, cap_template_brands_html_twig, cap_component_assets_components, cap_snippets_storefront_de_DE_json,
+    cap_snippets_storefront_en_GB_json, cap_snippets_de_DE_json, cap_snippets_en_GB_json, cap_config_theme,
+    cap_bundle_storefront
   ]
 
 /-- The extension is an app already: source and target are the same. -/

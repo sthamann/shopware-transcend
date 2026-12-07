@@ -90,9 +90,8 @@ def main():
                 status, headers, raw = http("POST", base + path, body,
                                             {"shopware-shop-signature": server.sign(body, secret)})
                 check(what + " answers", status in (200, 204, 501))
-                if status == 200:
-                    check(what + " signs its answer",
-                          headers.get("shopware-app-signature") == server.sign(raw, secret))
+                check(what + " signs its answer, whatever the status",
+                      headers.get("shopware-app-signature") == server.sign(raw, secret))
         status, _, _ = http("POST", base + "/not-declared", b"{}")
         check("an undeclared path is 404", status == 404)
     finally:

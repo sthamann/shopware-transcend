@@ -1,4 +1,6 @@
 """Run with:  python3 -m unittest discover -s tests -v"""
+import contextlib
+import io
 import json
 import os
 import random
@@ -587,7 +589,7 @@ class LeanBridge(unittest.TestCase):
             json.dumps(doc)
 
     def test_both_spellings_read_back_the_same(self):
-        for path, source, target in ((APP, 34, 34), (PLUGIN, 25, 16)):
+        for path, source, target in ((APP, 34, 34), (PLUGIN, 25, 17)):
             g, _, doc, m, text = self.export(path)
             a, b = lean.read(doc), lean.read(text)
             self.assertEqual(a, b)
@@ -1221,7 +1223,7 @@ class CompleteApp(unittest.TestCase):
         for n in self.g.nodes.values():
             untyped = set(keys_in(n.config)) & {"_more", "_attrs"}
             self.assertFalse(untyped, "%s keeps %s outside its schema" % (n.id, untyped))
-        self.assertEqual(self.g.diagnostics, [])
+        self.assertEqual([(d["level"], d["code"]) for d in self.g.diagnostics], NOTES)
 
     def test_it_uses_everything(self):
         kinds = set(n.kind for n in self.g.nodes.values())
@@ -1289,7 +1291,7 @@ class CompleteApp(unittest.TestCase):
         finally:
             sw.use(None)
         g, _ = graph(COMPLETE)
-        self.assertEqual(g.diagnostics, [])                             # the default version is back
+        self.assertEqual(findings(g), [])                               # the default version is back
 
     def test_cli_takes_the_shopware_version(self):
         def run(*args):
@@ -1377,6 +1379,9 @@ class ShopwareRules(unittest.TestCase):
 
     M, C, A, T = ("manifest.xml", "Resources/config/config.xml", "Resources/config/admin-ui.xml",
                   "Resources/views/storefront/page/content/brands.html.twig")
+    S = "Resources/scripts/"
+    E = "Resources/entities.xml"
+    LAST = '<many-to-many name="products" reference="product" store-api-aware="true"/>'
     CASES = {
         "NOT_HOOKABLE": ("error", (M, 'event="product.written"', 'event="tax.written"')),
         "WEBHOOK_PERMISSION": ("error", (M, "<crud>order</crud>", "")),
@@ -1394,12 +1399,35 @@ class ShopwareRules(unittest.TestCase):
         "UNKNOWN_TEMPLATE": ("warning", (T, "@Storefront/storefront/base.html.twig",
                                          "@Storefront/storefront/gone.html.twig")),
         "UNKNOWN_TWIG_BLOCK": ("warning", (T, "block base_main_inner", "block base_main_outer_space")),
+        # Found by installing the app in a Shopware 6.7 shop; no schema says any of this.
+        "SEO_URL_VARIABLE": ("error", (M, "customEntityBrand.translated.name", "custom_entity_brand.name")),
+        "SEO_URL_WITHOUT_SCRIPT": ("warning", (M, 'name="brand-list" hook="brand"', 'name="brand-list" hook="brands"')),
+        "SCRIPT_STORE_CUSTOM_ENTITY": ("error", (S + "storefront-brand/list.twig", "services.repository.search(",
+                                                 "services.store.search(")),
+        "SCRIPT_PERMISSION": ("error", (S + "product-page-loaded/brand.twig", "search('custom_entity_brand'",
+                                        "search('category'")),
+        "SCRIPT_WITHOUT_RESPONSE": ("error", (S + "store-api-brands/list.twig", "block response", "block answer")),
+        "THEME_FILE_MISSING": ("error", ("Resources/theme.json", "scss/overrides.scss", "scss/gone.scss")),
+        "THEME_LABELS_DEPRECATED": ("info", ("Resources/theme.json", '"type": "color",',
+                                             '"label": {"en-GB": "Brand accent"}, "type": "color",')),
+        # Custom entities: Shopware's own validator, and what passes it and takes the shop down.
+        "CUSTOM_ENTITY_NAME": ("error", (E, '<many-to-one name="logo"', '<many-to-one name="logo-image"')),
+        "CUSTOM_ENTITY_LABEL": ("error", (E, 'label-property="name"', 'label-property="founded"')),
+        "CUSTOM_ENTITY_REFERENCE": ("error", (E, 'reference="media"', 'reference="medium"')),
+        "CUSTOM_ENTITY_CASCADE": ("error", (E, LAST, LAST + '<one-to-many name="orders" reference="order" '
+                                            'store-api-aware="false" on-delete="cascade"/>')),
+        "CUSTOM_ENTITY_CYCLE": ("error", (E, LAST, LAST + '<many-to-one name="parent" reference="custom_entity_brand" '
+                                          'store-api-aware="true" on-delete="set-null"/>')),
+        # Templates lean on PHP in two ways an app cannot follow.
+        "TEMPLATE_PHP_CONSTANT": ("error", (T, "{{ brand.name }}", "{{ brand[constant('Acme\\\\Brand::LABEL')] }}")),
+        "TEMPLATE_UNKNOWN_ROUTE": ("error", (T, "path('frontend.script_endpoint', { hook: 'brand-detail',",
+                                             "path('frontend.brand.detail', {")),
     }
 
     def test_one_mistake_one_finding(self):
         for code, (level, edit) in sorted(self.CASES.items()):
             g = changed(COMPLETE, [edit])
-            self.assertEqual([(d["level"], d["code"]) for d in g.diagnostics], [(level, code)], code)
+            self.assertEqual([(d["level"], d["code"]) for d in findings(g)], [(level, code)], code)
 
     def test_a_wrong_app_still_round_trips(self):
         for code, (level, edit) in sorted(self.CASES.items()):
@@ -1428,13 +1456,118 @@ class ShopwareRules(unittest.TestCase):
 
     def test_unknown_script_hook(self):
         g = changed(COMPLETE, [], {"Resources/scripts/made-up-hook/x.twig": b"{% set x = 1 %}"})
-        self.assertEqual([d["code"] for d in g.diagnostics], ["UNKNOWN_SCRIPT_HOOK"])
+        self.assertEqual([d["code"] for d in findings(g)], ["UNKNOWN_SCRIPT_HOOK"])
+
+    def test_what_the_shop_says_is_in_the_message(self):
+        """The findings a running shop taught quote the error that shop gives."""
+        for code, phrase in (("SEO_URL_VARIABLE", "'customEntityBrand'"), ("SCRIPT_PERMISSION", "category:read"),
+                             ("SCRIPT_STORE_CUSTOM_ENTITY", "does not exist"), ("SEO_URL_WITHOUT_SCRIPT", "204"),
+                             ("SCRIPT_WITHOUT_RESPONSE", "Required function"), ("THEME_FILE_MISSING", "gone.scss"),
+                             ("CUSTOM_ENTITY_CYCLE", "segmentation fault"), ("CUSTOM_ENTITY_REFERENCE", "not found"),
+                             ("CUSTOM_ENTITY_CASCADE", "order"), ("CUSTOM_ENTITY_LABEL", "'founded'"),
+                             ("TEMPLATE_PHP_CONSTANT", "is undefined"),
+                             ("TEMPLATE_UNKNOWN_ROUTE", "Unable to generate a URL")):
+            g = changed(COMPLETE, [self.CASES[code][1]])
+            self.assertIn(phrase, findings(g)[0]["message"], code)
+
+    def entities(self, *more):
+        """The complete app with further custom entities; each is (name, [(field name, kind, reference)])."""
+        text = "".join(
+            '<entity name="%s"><fields><string name="name" store-api-aware="true"/>%s</fields></entity>' % (
+                name, "".join('<%s name="%s" reference="%s" store-api-aware="true"%s/>' % (
+                    kind, field, ref, ' on-delete="set-null"' if kind != "many-to-many" else "")
+                    for field, kind, ref in fields)) for name, fields in more)
+        return changed(COMPLETE, [(self.E, "</entities>", text + "</entities>")])
+
+    def test_a_circle_of_custom_entities_is_found_at_any_length(self):
+        """One direction is fine; the way back, however long, is what crashes the shop."""
+        a, b, c = "custom_entity_a", "custom_entity_b", "custom_entity_c"
+        one_way = self.entities((a, [("b", "many-to-one", b)]), (b, [("c", "many-to-one", c)]), (c, []))
+        self.assertEqual(findings(one_way), [])
+        both = self.entities((a, [("b", "many-to-one", b)]), (b, [("many", "one-to-many", a)]))
+        three = self.entities((a, [("b", "many-to-one", b)]), (b, [("c", "many-to-many", c)]),
+                              (c, [("a", "one-to-one", a)]))
+        for g, circle in ((both, "%s -> %s -> %s" % (a, b, a)), (three, "%s -> %s -> %s -> %s" % (a, b, c, a))):
+            self.assertEqual([d["code"] for d in findings(g)], ["CUSTOM_ENTITY_CYCLE"])
+            self.assertIn(circle, findings(g)[0]["message"])
+
+    def test_a_reference_to_another_apps_entity_is_a_warning(self):
+        """It may exist in the shop; a table of Shopware's that does not exist cannot."""
+        g = self.entities(("custom_entity_a", [("other", "many-to-one", "custom_entity_of_another_app")]))
+        self.assertEqual([(d["level"], d["code"]) for d in findings(g)], [("warning", "CUSTOM_ENTITY_REFERENCE")])
+
+    def test_templates_may_use_what_shopware_has(self):
+        """Shopware's own constants and routes exist in every shop; only the extension's own are gone."""
+        g = changed(COMPLETE, [(self.T, "{{ brand.name }}",
+                                "{{ brand.name }}{{ constant('Shopware\\\\Core\\\\Defaults::LANGUAGE_SYSTEM') }}"
+                                "<a href=\"{{ path('frontend.home.page') }}\" style=\"background: url('logo.png')\">"
+                                "{# path('frontend.brand.gone') #}</a>")])
+        self.assertEqual(findings(g), [])
+        template = next(n for n in g.by_kind("storefront.template") if n.config["template"].endswith("brands.html.twig"))
+        self.assertEqual(template.config["links"], ["frontend.script_endpoint", "frontend.home.page"])
+
+    def test_an_app_may_use_its_own_entities_without_asking(self):
+        """A shop grants an app read, create, update and delete on the custom entities it defines."""
+        g = changed(COMPLETE, [("manifest.xml", "<crud>custom_entity_brand</crud>", "")])
+        self.assertEqual(findings(g), [])
+        other = changed(COMPLETE, [("manifest.xml", "<crud>custom_entity_brand</crud>", ""),
+                                   self.CASES["SCRIPT_PERMISSION"][1]])
+        self.assertEqual([d["code"] for d in findings(other)], ["SCRIPT_PERMISSION"])      # category is the shop's
+
+    def test_a_template_that_asks_first_is_warned_not_refused(self):
+        """Themes link to other extensions under a condition ({% if b2bSuite %}). That can be right, so it is a
+        warning; `constant(...) is defined` is Twig's own question and no finding at all."""
+        def found(twig):
+            g = changed(COMPLETE, [(self.T, "{{ brand.name }}", "{{ brand.name }}" + twig)])
+            return [(d["level"], d["code"]) for d in findings(g)]
+        self.assertEqual(found("{% if b2bSuite %}{{ path('frontend.b2b.account') }}{% else %}-{% endif %}"),
+                         [("warning", "TEMPLATE_UNKNOWN_ROUTE")])
+        self.assertEqual(found("{% if b2bSuite %}{% endif %}{{ path('frontend.b2b.account') }}"),
+                         [("error", "TEMPLATE_UNKNOWN_ROUTE")])
+        self.assertEqual(found("{% if a %}{% if b %}{% endif %}{{ brand[constant('Acme\\\\Pay::KEY')] }}{% endif %}"),
+                         [("warning", "TEMPLATE_PHP_CONSTANT")])
+        self.assertEqual(found("{% if brand[constant('Acme\\\\Pay::KEY')] %}x{% endif %}"),
+                         [("error", "TEMPLATE_PHP_CONSTANT")])             # the question itself reads it
+        self.assertEqual(found("{% if constant('Acme\\\\Pay::KEY') is defined %}x{% endif %}"), [])
+        self.assertEqual(found("{% if b2bSuite %}{{ path('frontend.b2b.account') }}{% endif %}"
+                               "{{ path('frontend.b2b.account') }}"), [("error", "TEMPLATE_UNKNOWN_ROUTE")])
+
+    def test_shopware_routes_are_read_from_its_source(self):
+        try:
+            for version in ("6.6", "6.7", "trunk"):
+                sw.use(version)
+                routes = sw.symbols()["routes"]
+                for name in ("frontend.script_endpoint", "frontend.detail.page", "frontend.checkout.cart.page"):
+                    self.assertIn(name, routes, version)       # the second is named by a class constant
+                self.assertNotIn("frontend.frosh.share-basket.save", routes)
+        finally:
+            sw.use(None)
+
+    def test_theme_labels_are_fine_where_shopware_still_reads_them(self):
+        edit = self.CASES["THEME_LABELS_DEPRECATED"][1]
+        try:
+            sw.use("6.6")
+            g = changed(COMPLETE, [edit])
+            self.assertNotIn("THEME_LABELS_DEPRECATED", [d["code"] for d in g.diagnostics])
+        finally:
+            sw.use(None)
+        self.assertEqual([sw.use(v) and sw.symbols()["themeSnippets"] for v in ("6.6", "6.7", "trunk")],
+                         [False, True, True])
+        sw.use(None)
+
+    def test_administration_snippets_are_translations_not_code(self):
+        g, files = graph(COMPLETE)
+        admin = [n for n in g.nodes.values() if n.kind == "i18n.snippets" and n.config.get("scope") == "administration"]
+        self.assertEqual(sorted(n.config["locale"] for n in admin), ["de-DE", "en-GB"])
+        self.assertEqual([n.tier for n in admin], ["declarative", "declarative"])
+        self.assertEqual([n.id for n in g.nodes.values() if n.kind == "admin.bundle"], [])
+        self.assertEqual([n.id for n in g.nodes.values() if n.tier == "native"], [])
 
     def test_findings_name_the_rule(self):
         g = changed(COMPLETE, [self.CASES["WEBHOOK_PERMISSION"][1]])
-        self.assertIn("order:read", g.diagnostics[0]["message"])
+        self.assertIn("order:read", findings(g)[0]["message"])
         g = changed(COMPLETE, [self.CASES["NOT_HOOKABLE"][1]])
-        self.assertIn("product", g.diagnostics[0]["message"])           # lists what Shopware does send
+        self.assertIn("product", findings(g)[0]["message"])             # lists what Shopware does send
 
     def test_cli_lint(self):
         def run(*args):
@@ -1547,6 +1680,143 @@ class PluginAsShopwareApp(unittest.TestCase):
         self.assertEqual(step["verdict"], "partial")
         self.assertIn("name not readable", step["why"])
 
+    TEMPLATE = "Resources/views/storefront/component/buy-widget/buy-widget.html.twig"
+    DEFINITION = "src/Core/Content/Bundle/BundleDefinition.php"
+
+    def changed_plugin(self, path, old, new, extra=None):
+        text = self.files[path].decode("utf-8")
+        self.assertIn(old, text)
+        files = dict(self.files, **{path: text.replace(old, new).encode("utf-8")})
+        files.update(extra or {})
+        g = decompile(files, "SwagExamplePlugin")
+        app, plan, _ = project(g, "https://b.example.com")
+        return app, plan, compile_graph(app)
+
+    def test_a_php_constant_in_a_template_becomes_its_value(self):
+        """An app has no PHP classes; the template of the plugin reads one. Its value is known, so it is written."""
+        self.assertIn("constant('Swag\\\\ExamplePlugin", self.files["src/" + self.TEMPLATE].decode("utf-8"))
+        text = self.out[self.TEMPLATE].decode("utf-8")
+        self.assertIn("data-entity=\"{{ 'swag_bundle' }}\"", text)
+        self.assertNotIn("constant(", text)
+        step = next(p for p in self.plan if p["kind"] == "storefront.template")
+        self.assertEqual(step["verdict"], "partial")
+        self.assertIn("1 PHP constant(s) replaced by their values", step["why"])
+
+    def test_a_constant_that_cannot_be_read_is_said(self):
+        app, plan, out = self.changed_plugin("src/" + self.TEMPLATE, "Core\\\\Content\\\\Bundle\\\\BundleDefinition::ENTITY_NAME",
+                                             "Gone\\\\Elsewhere::NAME")
+        self.assertIn("constant('Swag\\\\ExamplePlugin\\\\Gone\\\\Elsewhere::NAME')", out[self.TEMPLATE].decode("utf-8"))
+        step = next(p for p in plan if p["kind"] == "storefront.template")
+        self.assertEqual(step["verdict"], "manual")
+        self.assertIn("Swag\\ExamplePlugin\\Gone\\Elsewhere::NAME", step["why"])
+        found = [d for d in app.diagnostics if d["level"] in ("error", "warning")]
+        self.assertEqual([(d["level"], d["code"]) for d in found], [("warning", "TEMPLATE_PHP_CONSTANT")])
+        self.assertIn("under a condition", found[0]["message"])           # {% if page.extensions.swagBundles %}
+        app, plan, out = self.changed_plugin("src/" + self.TEMPLATE, "    {{ parent() }}",
+                                             "    {{ parent() }}{{ constant('Not\\\\There::AT_ALL') }}")
+        self.assertEqual([(d["level"], d["code"]) for d in app.diagnostics if d["level"] in ("error", "warning")],
+                         [("error", "TEMPLATE_PHP_CONSTANT")])
+
+    def test_a_link_to_a_route_of_the_plugin_reaches_a_script(self):
+        """Nor has an app routes. The link goes to the one route an app can add to, and a script stands in."""
+        text = self.out[self.TEMPLATE].decode("utf-8")
+        self.assertIn("path('frontend.script_endpoint', ({ id: page.product.id })|merge({'hook': 'swag-bundle-detail'}))",
+                      text)
+        self.assertNotIn("frontend.swag.bundle", text)
+        scripts = sorted(p for p in self.out if p.startswith("Resources/scripts/"))
+        self.assertEqual(scripts, ["Resources/scripts/storefront-swag-bundle-detail/swag-bundle-detail.twig"])
+        stub = self.out[scripts[0]].decode("utf-8")           # only the route a template links to gets one
+        for part in ("frontend.swag.bundle.detail   GET /bundle/{id}", "BundleController::detail", ", 501)",
+                     "hook.setResponse(services.response.json("):
+            self.assertIn(part, stub)
+        node = next(n for n in self.app.by_kind("app.script"))
+        self.assertEqual((node.config["hook"], node.tier), ("storefront-swag-bundle-detail", "sandbox"))
+        self.assertIn("script:hook:storefront-swag-bundle-detail", node.effects)
+        template = next(p for p in self.plan if p["kind"] == "storefront.template")
+        self.assertIn("1 link(s) to the plugin's routes pointed at script endpoints", template["why"])
+        controller = next(p for p in self.plan if p["kind"] == "php.controller")
+        self.assertEqual(controller["verdict"], "manual")
+        self.assertIn("The templates link to 1 of them", controller["why"])
+        self.assertIn("storefront-swag-bundle-detail", controller["why"])
+
+    def test_the_projected_app_reads_back_as_written(self):
+        again = decompile(self.out, self.app.meta["name"])
+        self.assertEqual(compile_graph(again), self.out)
+        self.assertEqual([d["code"] for d in again.diagnostics if d["level"] in ("error", "warning")], [])
+        template = next(n for n in again.by_kind("storefront.template"))
+        self.assertEqual(template.config["links"], ["frontend.script_endpoint"])
+        self.assertNotIn("constants", template.config)
+
+    def test_rerouting_keeps_what_the_call_carried(self):
+        from zx.decompile import inline_constants, reroute, twig_constants, twig_routes
+        text = ("<i style=\"background: url('x.png')\">{# path('a.gone') #}</i>"
+                "{{ path('a.b') }} {{ url('a.b', {x: {y: [1, f(2)]}, s: ')'}, true) }} {{ seoUrl('a.c', p) }} "
+                "{{ path(name) }} {% set u = path('frontend.home.page') %}")
+        self.assertEqual(twig_routes(text), ["a.b", "a.c", "frontend.home.page"])
+        out, count = reroute(text, {"a.b": "a-b", "a.c": "a-c"})
+        self.assertEqual(count, 3)
+        self.assertIn("{{ path('frontend.script_endpoint', {'hook': 'a-b'}) }}", out)
+        self.assertIn("{{ url('frontend.script_endpoint', ({x: {y: [1, f(2)]}, s: ')'})|merge({'hook': 'a-b'}), true) }}", out)
+        self.assertIn("{{ seoUrl('frontend.script_endpoint', (p)|merge({'hook': 'a-c'})) }}", out)
+        for kept in ("url('x.png')", "{# path('a.gone') #}", "{{ path(name) }}", "path('frontend.home.page')"):
+            self.assertIn(kept, out)
+        self.assertEqual(twig_routes(out), ["frontend.script_endpoint", "frontend.home.page"])
+        text = "{{ constant('A\\\\B::C') }} {{ constant(\"\\\\A\\\\B::D\") }} {{ constant('A\\\\B::E') }}"
+        self.assertEqual(twig_constants(text), ["A\\B::C", "A\\B::D", "A\\B::E"])
+        self.assertEqual(inline_constants(text, {"A\\B::C": "it's", "A\\B::D": "d", "A\\B::E": None}),
+                         ("{{ 'it\\'s' }} {{ 'd' }} {{ constant('A\\\\B::E') }}", 2))
+
+    def test_entities_that_point_back_are_left_to_shopware(self):
+        """Shopware adds the reverse side of every association itself. A plugin declares both sides, and itself
+        as parent; an app that did the same would install and then crash every request of the shop."""
+        more = """            new BoolField('active', 'active'),
+            new ManyToOneAssociationField('parent', 'parent_id', self::class, 'id', false),
+            new OneToManyAssociationField('items', BundleItemDefinition::class, 'bundle_id'),
+            new ManyToOneAssociationField('erp', 'erp_id', \\Other\\Vendor\\ErpRecordDefinition::class, 'id', false),"""
+        text = self.files[self.DEFINITION].decode("utf-8").replace("            new BoolField('active', 'active'),", more)
+        item = text.replace("class BundleDefinition", "class BundleItemDefinition").replace(
+            "'swag_bundle'", "'swag_bundle_item'").replace(
+            "new OneToManyAssociationField('items', BundleItemDefinition::class, 'bundle_id'),",
+            "new ManyToOneAssociationField('bundle', 'bundle_id', BundleDefinition::class, 'id', false),")
+        app, plan, out = self.changed_plugin(
+            self.DEFINITION, "            new BoolField('active', 'active'),", more,
+            {self.DEFINITION.replace("BundleDefinition", "BundleItemDefinition"): item.encode("utf-8")})
+        entities = out["Resources/entities.xml"].decode("utf-8")
+        self.assertIn('<one-to-many name="items" reference="custom_entity_swag_bundle_item" store-api-aware="false" '
+                      'on-delete="cascade"/>', entities)                 # the parent's side stays
+        for gone in ('name="parent"', 'name="bundle"', 'name="erp"', "erp_record"):
+            self.assertNotIn(gone, entities)
+        self.assertEqual([d["code"] for d in app.diagnostics if d["level"] in ("error", "warning")], [])
+        why = " ".join(p["why"] for p in plan if p["kind"] == "php.entity-definition")
+        for reason in ("parent (refers to its own entity", "bundle (is the reverse side of an association",
+                       "erp (refers to erp_record, which is not an entity of"):
+            self.assertIn(reason, why)
+        if sw.xmllint():
+            self.assertEqual([r for r in sw.check_xsd(out) if r["errors"]], [])
+
+    def test_custom_fields_need_a_label(self):
+        """Shopware installs a custom-fields-aware entity only if it names a string field as its label."""
+        flag = "            new BoolField('active', 'active'),"
+        app, plan, out = self.changed_plugin(self.DEFINITION, flag, flag + "\n            new CustomFields(),")
+        self.assertIn('<entity name="custom_entity_swag_bundle" custom-fields-aware="true" label-property="name">',
+                      out["Resources/entities.xml"].decode("utf-8"))
+        self.assertEqual([d["code"] for d in app.diagnostics if d["level"] == "error"], [])
+        name = "(new StringField('name', 'name'))->addFlags(new Required(), new ApiAware()),"
+        app, plan, out = self.changed_plugin(self.DEFINITION, name, "new CustomFields(),")
+        self.assertNotIn("custom-fields-aware", out["Resources/entities.xml"].decode("utf-8"))
+        self.assertIn("CustomFields (Shopware needs a string field", next(
+            p["why"] for p in plan if p["kind"] == "php.entity-definition"))
+
+    def test_a_cascade_into_shopwares_tables_is_not_written(self):
+        """From a custom entity to a table of Shopware's, one-to-many may only set null."""
+        flag = "            new BoolField('active', 'active'),"
+        app, plan, out = self.changed_plugin(
+            self.DEFINITION, flag, flag + "\n            new OneToManyAssociationField('orders', "
+            "\\Shopware\\Core\\Checkout\\Order\\OrderDefinition::class, 'bundle_id'),")
+        self.assertIn('<one-to-many name="orders" reference="order" store-api-aware="false" on-delete="set-null"/>',
+                      out["Resources/entities.xml"].decode("utf-8"))
+        self.assertEqual([d["code"] for d in app.diagnostics if d["level"] == "error"], [])
+
     def test_a_repository_is_not_guessed_from_a_variable_name(self):
         path = "src/Service/ErpClient.php"
         text = self.files[path].decode("utf-8")
@@ -1558,6 +1828,15 @@ class PluginAsShopwareApp(unittest.TestCase):
                 parts = e.split(":", 2)
                 if parts[0] == "dal" and parts[1] in ("read", "write", "delete"):
                     self.assertIn(parts[2], known, e)
+
+
+# What a real shop does with the complete app although nothing is wrong with it: said, not counted.
+NOTES = [("info", "THEME_APP"), ("info", "SHIPPING_WITHOUT_PRICE")]
+
+
+def findings(g):
+    """The diagnostics without the notes every correct version of the complete app carries."""
+    return [d for d in g.diagnostics if (d["level"], d["code"]) not in NOTES]
 
 
 def signed(data, secret):
@@ -1688,6 +1967,35 @@ class Backend(unittest.TestCase):
                 self.assertEqual((answer["success"], "find-brand" in answer["error"]), (False, True), answer)
                 self.assertEqual(headers["shopware-app-signature"], signed(raw, secret))
 
+                # Shopware checks the signature of an answer before its status: an empty answer and a
+                # failing one are signed too (an unsigned 501 breaks a checkout with "could not verify").
+                def ask(path, more=None):
+                    body = {"source": {"url": "https://shop.example.com", "shopId": "shopA"}}
+                    body.update(more or {})
+                    data = json.dumps(body).encode("utf-8")
+                    status, headers, raw = http("POST", base + path, data, {"shopware-shop-signature": signed(data, secret)})
+                    self.assertEqual(headers.get("shopware-app-signature"), signed(raw, secret), path)
+                    return status, json.loads(raw.decode("utf-8")) if raw else None
+
+                self.assertEqual(ask("/webhook/order-placed", {"data": {"event": "checkout.order.placed"}}), (204, None))
+                self.assertEqual(ask("/tax/process"), (200, {}))                    # the shop keeps its own taxes
+                self.assertEqual(ask("/payment/validate"), (200, {"preOrderPayment": {}}))
+                status, answer = ask("/payment/pay")
+                self.assertEqual((status, "brandPay" in answer["message"]), (200, True))    # a failed payment, not a crash
+                self.assertEqual(ask("/gateway/checkout"), (200, []))
+
+                def unwritten(shop, payload):
+                    raise NotImplementedError("tax_brand_tax")
+                kept, mods["handlers"].tax_brand_tax = mods["handlers"].tax_brand_tax, unwritten
+                status, answer = ask("/tax/process")
+                self.assertEqual((status, "not implemented" in answer["error"]), (501, True))
+                mods["handlers"].tax_brand_tax = lambda shop, payload: 1 // 0
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):                              # the server reports the failure
+                    self.assertEqual(ask("/tax/process")[0], 500)
+                self.assertIn("ZeroDivisionError", said.getvalue())
+                mods["handlers"].tax_brand_tax = kept
+
                 frame = "shop-id=shopA&shop-url=https%3A%2F%2Fshop.example.com&timestamp=1700000002&sw-version=6.7.0.0"
                 self.assertEqual(http("GET", "%s/admin/dashboard?%s&shopware-shop-signature=%s"
                                       % (base, frame, signed(frame, "x")))[0], 401)
@@ -1734,12 +2042,13 @@ class Backend(unittest.TestCase):
         self.assertIn("<registrationUrl>https://tunnel.example.net/register</registrationUrl>", manifest)
         self.assertIn('url="https://tunnel.example.net/webhook/product-written"', manifest)
         self.assertIn("<host>tunnel.example.net</host>", manifest)
+        self.assertNotIn("<secret>", manifest)
         self.assertIn("<privacy>https://brands.example.com/privacy</privacy>", manifest)   # not a backend URL
         self.assertIn("<tracking-url>https://brands.example.com/track/%s</tracking-url>", manifest)
         self.assertEqual(sorted(p for p in out if out[p] != files[p]),
                          ["Resources/flow.xml", "Resources/mcp.xml", "manifest.xml"])
         again = decompile(out, "SwagCompleteApp")
-        self.assertEqual(again.diagnostics, [])
+        self.assertEqual(findings(again), [])
         self.assertEqual([e["path"] for e in backend.endpoints(again)[1]], [e["path"] for e in backend.endpoints(g)[1]])
         if sw.xmllint():
             self.assertEqual([r for r in sw.check_xsd(out) if r["errors"]], [])
@@ -1749,6 +2058,44 @@ class Backend(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             name, packed, _ = load(os.path.join(tmp, "SwagCompleteApp.rehosted-app.zip"))
             self.assertEqual(packed["manifest.xml"], out["manifest.xml"])
+
+    def test_a_local_shop_gets_a_development_secret_and_a_plain_host(self):
+        """A shop on this machine cannot ask the store for the secret, and it compares hosts without the port."""
+        g, _ = graph(COMPLETE)
+        backend.rehost(g, "http://host.docker.internal:8000", "dev-secret-of-this-test")
+        manifest = compile_graph(g)["manifest.xml"].decode("utf-8")
+        self.assertIn("<registrationUrl>http://host.docker.internal:8000/register</registrationUrl>", manifest)
+        self.assertIn("<secret>dev-secret-of-this-test</secret>", manifest)
+        self.assertIn("<host>host.docker.internal</host>", manifest)
+        self.assertNotIn("<host>host.docker.internal:8000</host>", manifest)
+        again = decompile(compile_graph(g), "SwagCompleteApp")
+        self.assertEqual([d["code"] for d in findings(again)], ["SECRET_IN_MANIFEST"])
+        if sw.xmllint():
+            self.assertEqual([r for r in sw.check_xsd(compile_graph(g)) if r["errors"]], [])
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run([sys.executable, "-m", "zx", "backend", COMPLETE, "-o", tmp, "--backend",
+                                "http://host.docker.internal:8000", "--dev-secret", "dev-secret-of-this-test"],
+                               cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            packed = load(os.path.join(tmp, "SwagCompleteApp.rehosted-app.zip"))[1]
+            self.assertEqual(packed["manifest.xml"].decode("utf-8"), manifest)
+
+    def test_a_plugin_gets_its_app_built_for_the_backend(self):
+        """`zx backend <plugin> --backend URL` writes the app next to the backend: one command to a shop test."""
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run([sys.executable, "-m", "zx", "backend", PLUGIN, "-o", tmp, "--backend",
+                                "http://host.docker.internal:8001", "--dev-secret", "dev-secret-of-this-test"],
+                               cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "SwagExamplePlugin.backend", "server.py")))
+            name, packed, _ = load(os.path.join(tmp, "SwagExamplePlugin.cloud-app.zip"))
+            manifest = packed["manifest.xml"].decode("utf-8")
+            self.assertIn("<registrationUrl>http://host.docker.internal:8001/register</registrationUrl>", manifest)
+            self.assertIn("<secret>dev-secret-of-this-test</secret>", manifest)
+            self.assertIn("http://host.docker.internal:8001/webhook/", manifest)
+            self.assertIn("Resources/scripts/storefront-swag-bundle-detail/swag-bundle-detail.twig", packed)
+            app = decompile(packed, name)
+            self.assertEqual([d["code"] for d in app.diagnostics if d["level"] == "error"], [])
 
     def test_cli_keeps_handlers_that_were_edited(self):
         def run(*args):

@@ -3,9 +3,9 @@
   "summary": {
     "partial": 5,
     "auto": 3,
-    "dropped": 13,
+    "dropped": 15,
     "remote": 7,
-    "manual": 22
+    "manual": 23
   },
   "ruleViolations": [],
   "steps": [
@@ -297,6 +297,13 @@
       "why": "App scripts are Twig; port cart scripts to commerce hooks (Wasm), others to the service."
     },
     {
+      "node": "app.script:storefront-brand-detail/detail.twig",
+      "kind": "app.script",
+      "verdict": "manual",
+      "into": "",
+      "why": "App scripts are Twig; port cart scripts to commerce hooks (Wasm), others to the service."
+    },
+    {
       "node": "app.script:storefront-brand/list.twig",
       "kind": "app.script",
       "verdict": "manual",
@@ -340,6 +347,20 @@
     },
     {
       "node": "i18n.snippets:storefront.en-GB.json",
+      "kind": "i18n.snippets",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Labels are part of the manifest; storefront snippets belong to native views."
+    },
+    {
+      "node": "i18n.snippets:administration/snippet/de-DE.json",
+      "kind": "i18n.snippets",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Labels are part of the manifest; storefront snippets belong to native views."
+    },
+    {
+      "node": "i18n.snippets:administration/snippet/en-GB.json",
       "kind": "i18n.snippets",
       "verdict": "dropped",
       "into": "",

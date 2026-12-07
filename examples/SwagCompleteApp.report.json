@@ -4,15 +4,15 @@
     "name": "SwagCompleteApp",
     "version": "2.0.0",
     "origin": "shopware-app",
-    "sourceDigest": "f9a4b4a2fb3e009227253dcc7d7f0c4d061ad9e93c7632a2d96bd895f9b34be9",
+    "sourceDigest": "6146734578729465ecee9e08d633e48c3087b244a1e2fe96fd1d3d37f10ace5f",
     "archiveRoot": ""
   },
   "stats": {
-    "nodes": 50,
-    "files": 27,
+    "nodes": 53,
+    "files": 32,
     "tiers": {
-      "declarative": 21,
-      "sandbox": 13,
+      "declarative": 23,
+      "sandbox": 14,
       "remote": 16,
       "native": 0,
       "inert": 0,
@@ -21,11 +21,11 @@
     "modes": {
       "lifted": {
         "files": 8,
-        "bytes": 17015
+        "bytes": 17024
       },
       "described": {
-        "files": 19,
-        "bytes": 3527
+        "files": 24,
+        "bytes": 4703
       },
       "carried": {
         "files": 0,
@@ -34,12 +34,12 @@
     },
     "understood": 1.0,
     "kinds": {
-      "app.script": 7,
+      "app.script": 8,
       "app.webhook": 4,
+      "i18n.snippets": 4,
       "storefront.template": 3,
       "config.tab": 2,
       "config.card": 2,
-      "i18n.snippets": 2,
       "app.meta": 1,
       "app.setup": 1,
       "app.action-button": 1,
@@ -71,30 +71,32 @@
       "theme.config": 1,
       "storefront.bundle": 1
     },
-    "diagnostics": {}
+    "diagnostics": {
+      "info": 2
+    }
   },
   "proof": {
     "identical": true,
-    "files": 27,
+    "files": 32,
     "missing": [],
     "extra": [],
     "changed": [],
-    "sourceDigest": "f9a4b4a2fb3e009227253dcc7d7f0c4d061ad9e93c7632a2d96bd895f9b34be9",
-    "outputDigest": "f9a4b4a2fb3e009227253dcc7d7f0c4d061ad9e93c7632a2d96bd895f9b34be9",
+    "sourceDigest": "6146734578729465ecee9e08d633e48c3087b244a1e2fe96fd1d3d37f10ace5f",
+    "outputDigest": "6146734578729465ecee9e08d633e48c3087b244a1e2fe96fd1d3d37f10ace5f",
     "lifted": 8,
     "modelComplete": true,
     "modelFailed": []
   },
   "placement": {
     "counts": {
-      "auto": 50,
+      "auto": 53,
       "partial": 0,
       "remote": 0,
       "manual": 0,
       "blocked": 0,
       "dropped": 0
     },
-    "runtime": 50,
+    "runtime": 53,
     "cloudReady": true
   },
   "plan": [
@@ -386,6 +388,13 @@
       "why": "Already an app capability."
     },
     {
+      "node": "app.script:storefront-brand-detail/detail.twig",
+      "kind": "app.script",
+      "verdict": "auto",
+      "target": "app.script",
+      "why": "Already an app capability."
+    },
+    {
       "node": "app.script:storefront-brand/list.twig",
       "kind": "app.script",
       "verdict": "auto",
@@ -435,6 +444,20 @@
       "why": "Already an app capability."
     },
     {
+      "node": "i18n.snippets:administration/snippet/de-DE.json",
+      "kind": "i18n.snippets",
+      "verdict": "auto",
+      "target": "i18n.snippets",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "i18n.snippets:administration/snippet/en-GB.json",
+      "kind": "i18n.snippets",
+      "verdict": "auto",
+      "target": "i18n.snippets",
+      "why": "Already an app capability."
+    },
+    {
       "node": "theme.config:theme",
       "kind": "theme.config",
       "verdict": "auto",
@@ -449,7 +472,20 @@
       "why": "Already an app capability."
     }
   ],
-  "diagnostics": [],
+  "diagnostics": [
+    {
+      "level": "info",
+      "code": "THEME_APP",
+      "message": "The app has a theme.json, so Shopware treats it as a theme: its styles, scripts, storefront snippets and template overrides apply only in sales channels the merchant assigns this theme to.",
+      "node": "theme.config:theme"
+    },
+    {
+      "level": "info",
+      "code": "SHIPPING_WITHOUT_PRICE",
+      "message": "Shipping method 'brandExpress' has no price: a manifest cannot declare one. Shopware blocks the method in checkout ('no shipping costs found') until the merchant adds a price.",
+      "node": "app.shipping-method:brandExpress"
+    }
+  ],
   "surface": {
     "admin": [
       "brandDashboard",
@@ -480,7 +516,8 @@
       "product-page-loaded",
       "rule-conditions",
       "store-api-brands",
-      "storefront-brand"
+      "storefront-brand",
+      "storefront-brand-detail"
     ],
     "storefront-plugin": [
       "BrandFollow",

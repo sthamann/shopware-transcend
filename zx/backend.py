@@ -23,32 +23,38 @@ from .xmlcodec import aslist
 
 PAYMENT_URLS = ("pay-url", "finalize-url", "validate-url", "capture-url", "refund-url", "recurring-url")
 # endpoint type -> (how the request arrives, what the stub answers)
+_UNPAID = '{"message": "%(name)s is not implemented"}'
 TYPES = {
     "webhook": ("post", "None", "An event of the shop. Return nothing."),
     "action": ("post", '{"actionType": "notification", "payload": {"status": "success", "message": %(label)r}}',
                "A button in the Administration. Return a notification, openModal, openNewTab or reload action."),
     "module": ("iframe", '"<!doctype html><title>%(name)s</title><h1>%(name)s</h1>"',
                "A page shown inside the Administration. Return its HTML."),
-    "payment-pay": ("post", "NotImplemented",
-                    'Start a payment. Return {"redirectUrl": ...} or {"status": "paid"}.'),
-    "payment-finalize": ("post", "NotImplemented", 'The customer came back. Return {"status": "paid"}.'),
-    "payment-validate": ("post", "NotImplemented", 'Validate before the order exists. Return {"preOrderPayment": {...}}.'),
-    "payment-capture": ("post", "NotImplemented", 'Capture a prepared payment. Return {"status": "paid"}.'),
-    "payment-refund": ("post", "NotImplemented", 'Refund. Return {"status": "completed"}.'),
-    "payment-recurring": ("post", "NotImplemented", 'Charge a subscription. Return {"status": "paid"}.'),
-    "tax": ("post", "NotImplemented",
-            'Calculate taxes. Return {"lineItemTaxes": {...}, "deliveryTaxes": {...}, "cartPriceTaxes": [...]}.'),
+    # The answers below are what a Shopware 6.7 shop was seen to accept. `status` is a transition of the
+    # transaction (paid, authorize, process, ...); `message` makes the shop treat the payment as failed.
+    "payment-pay": ("post", _UNPAID,
+                    'Start a payment. Return {"status": "paid"} or {"redirectUrl": ...}; {"message": ...} fails it.'),
+    "payment-finalize": ("post", _UNPAID, 'The customer came back. Return {"status": "paid"}; {"message": ...} fails it.'),
+    "payment-validate": ("post", '{"preOrderPayment": {}}',
+                         'Validate before the order exists. Return {"preOrderPayment": {...}}, which the shop hands '
+                         'to pay; {"message": ...} refuses the order.'),
+    "payment-capture": ("post", _UNPAID, 'Capture a prepared payment. Return {"status": "paid"}; {"message": ...} fails it.'),
+    "payment-refund": ("post", _UNPAID, 'Refund. Return {"status": "complete"}; {"message": ...} fails it.'),
+    "payment-recurring": ("post", _UNPAID, 'Charge a subscription. Return {"status": "paid"}; {"message": ...} fails it.'),
+    "tax": ("post", "{}",
+            'Calculate taxes. Return {"lineItemTaxes": {...}, "deliveryTaxes": {...}, "cartPriceTaxes": [...]}; '
+            "{} keeps the shop's own taxes."),
     "gateway-checkout": ("post", "[]", "Change what checkout offers. Return a list of commands; [] changes nothing."),
     "gateway-context": ("post", "[]", "Change the customer's context. Return a list of commands; [] changes nothing."),
     "gateway-inAppPurchases": ("post", '{"purchases": payload.get("purchases", [])}',
                                "Filter the in-app purchases the shop may use. Return the ones that stay."),
     "flow-action": ("post", "None", "An action of the Flow Builder. Return nothing."),
     "mcp-tool": ("post", '{"success": False, "error": "%(name)s is not implemented"}',
-                 'A tool call of an AI agent. Return {"success": True, "data": {...}}.'),
+                 'A tool call of an AI agent. Return {"success": True, "data": {...}}; the agent gets the JSON as text.'),
     "mcp-prompt": ("post", '{"success": False, "error": "%(name)s is not implemented"}',
-                   'A prompt requested by an AI agent. Return {"success": True, "data": {...}}.'),
+                   'A prompt requested by an AI agent. Return a list of messages: [{"role": "user", "content": "..."}].'),
     "mcp-resource": ("post", '{"success": False, "error": "%(name)s is not implemented"}',
-                     'A resource read by an AI agent. Return {"success": True, "data": {...}}.'),
+                     'A resource read by an AI agent. Return {"success": True, "data": {...}}; the agent gets the JSON.'),
 }
 
 
@@ -115,12 +121,13 @@ _URL_KINDS = ("app.setup", "app.webhook", "app.action-button", "app.admin-module
               "app.mcp-tool", "app.mcp-prompt", "app.mcp-resource")
 
 
-def rehost(app, base):
+def rehost(app, base, secret=None):
     """Point every backend URL of the app at `base`, keeping the paths. -> number of URLs changed
 
     For trying an app against the generated backend: the shop then calls the
     address the backend runs at instead of the vendor's. <allowed-hosts> gains
-    the new host."""
+    the new host. `secret` is written as <setup><secret>: a shop that did not
+    get the app from the store signs the registration with it (development only)."""
     base = base.rstrip("/")
     registration, eps = endpoints(app)
     setup = app.first("app.setup")
@@ -144,8 +151,10 @@ def rehost(app, base):
     for n in app.nodes.values():
         if n.kind in _URL_KINDS:
             n.config = walk(n.config)
+    if secret and setup is not None:
+        setup.config["secret"] = secret
     allowed = app.first("app.allowed-hosts")
-    host = urlsplit(base).netloc
+    host = urlsplit(base).hostname or ""          # a host name, as Shopware compares it: no port
     if allowed is not None and changed[0]:
         listed = allowed.config.get("host")
         listed = listed if isinstance(listed, list) else ([listed] if listed else [])
@@ -161,8 +170,11 @@ def _handlers(eps, contract):
              "server.py has already checked the signature when a function is called.",
              "shop.id and shop.url identify the shop; shop.api calls its Admin API, for example",
              '    shop.api.post("/api/search/product", {"limit": 1})',
-             "Raise NotImplementedError for an endpoint that is not written yet: the shop gets a 501",
-             'and falls back to its own behaviour where it has one."""', "", ""]
+             "",
+             "Each function starts with the answer that changes nothing in the shop, where Shopware has one",
+             "(taxes, gateways, payment validation). A payment starts with a message, which the shop shows as a",
+             "failed payment. Raise NotImplementedError to answer 501 instead: a shop in production then logs it",
+             'and goes on where it can, a shop in development mode stops with the error."""', "", ""]
     for ep in eps:
         how, answer, doc = TYPES[ep["type"]]
         args = "shop, query" if how == "iframe" else "shop, payload"
@@ -291,7 +303,8 @@ Protocol, as Shopware implements it (src/Core/Framework/App):
                 header shopware-shop-signature = HMAC(body, the new secret)
   requests      POST body with source.shopId, header shopware-shop-signature = HMAC(body, shop secret)
   iframes       GET  ?shop-id&...&shopware-shop-signature = HMAC(query before the signature, shop secret)
-  responses     header shopware-app-signature = HMAC(body, shop secret)
+  responses     header shopware-app-signature = HMAC(body, shop secret) on every answer to such a POST,
+                an empty or failing one included: the shop checks it before it looks at the status
 """
 import hashlib
 import hmac
@@ -467,7 +480,8 @@ class App(object):
         except NotImplementedError as e:
             raise Refused(501, "%s is not implemented." % (e.args[0] if e.args else name))
 
-    def post(self, route, body, headers):
+    def sender(self, route, body, headers):
+        """Who sent a signed POST, and which function it is for. Calls nothing yet."""
         try:
             payload = json.loads(body.decode("utf-8"))
         except ValueError:
@@ -478,7 +492,7 @@ class App(object):
             raise Refused(401, "The request is not signed with the shop's secret.")
         event = (payload.get("data") or {}).get("event") if isinstance(payload.get("data"), dict) else None
         entry = next((r for r in route if r.get("event") and r["event"] == event), route[0])
-        return shop, self.call(entry["fn"], shop, payload)
+        return shop, entry, payload
 
     def iframe(self, route, query):
         marker = "&shopware-shop-signature="
@@ -502,8 +516,8 @@ def make_handler(app):
             self.send_response(status)
             if body:
                 self.send_header("Content-Type", kind)
-                if secret:
-                    self.send_header("shopware-app-signature", sign(body, secret))
+            if secret:      # also for an empty body and for an error: the shop checks this before the status
+                self.send_header("shopware-app-signature", sign(body, secret))
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -511,6 +525,7 @@ def make_handler(app):
         def handle_one(self, method):
             parts = urllib.parse.urlsplit(self.path)
             headers = dict((k.lower(), v) for k, v in self.headers.items())
+            secret = None       # the shop's secret, once the request is known to come from that shop
             try:
                 length = int(headers.get("content-length") or 0)
                 if length > MAX_BODY:
@@ -530,16 +545,18 @@ def make_handler(app):
                     shop, result = app.iframe(route, parts.query)
                     return self.reply(200, str(result or "").encode("utf-8"), "text/html; charset=utf-8")
                 if method == "POST" and route[0]["how"] == "post":
-                    shop, result = app.post(route, body, headers)
+                    shop, entry, payload = app.sender(route, body, headers)
+                    secret = shop.record["secret"]
+                    result = app.call(entry["fn"], shop, payload)
                     if result is None:
-                        return self.reply(204)
-                    return self.reply(200, json.dumps(result).encode("utf-8"), secret=shop.record["secret"])
+                        return self.reply(204, secret=secret)
+                    return self.reply(200, json.dumps(result).encode("utf-8"), secret=secret)
                 raise Refused(405, "%s is not how %s is called." % (method, parts.path))
             except Refused as e:
-                self.reply(e.status, json.dumps({"error": str(e)}).encode("utf-8"))
+                self.reply(e.status, json.dumps({"error": str(e)}).encode("utf-8"), secret=secret)
             except Exception as e:      # a handler failed: say so, do not take the server down
                 sys.stderr.write("handler failed: %r\n" % (e,))
-                self.reply(500, json.dumps({"error": "The handler failed."}).encode("utf-8"))
+                self.reply(500, json.dumps({"error": "The handler failed."}).encode("utf-8"), secret=secret)
 
         def do_GET(self):
             self.handle_one("GET")
@@ -686,9 +703,8 @@ def main():
                 status, headers, raw = http("POST", base + path, body,
                                             {"shopware-shop-signature": server.sign(body, secret)})
                 check(what + " answers", status in (200, 204, 501))
-                if status == 200:
-                    check(what + " signs its answer",
-                          headers.get("shopware-app-signature") == server.sign(raw, secret))
+                check(what + " signs its answer, whatever the status",
+                      headers.get("shopware-app-signature") == server.sign(raw, secret))
         status, _, _ = http("POST", base + "/not-declared", b"{}")
         check("an undeclared path is 404", status == 404)
     finally:

@@ -43,6 +43,7 @@ class Ctx(object):
         self.left = set(files)
         self.di = {}      # class -> service definition read from PHP or YAML configuration
         self.own_entities = set()
+        self.constants = {}     # "Fq\\Class::NAME" -> string value, read from the extension's PHP
 
     def claim(self, path, node, mode):
         if path not in self.left:
@@ -209,6 +210,167 @@ def _describe_app_node(n):
 # == resources shared by apps and plugins ====================================
 _TWIG_EXTENDS = re.compile(r"\{%-?\s*(?:sw_extends|extends)\s+(?:\{\s*template:\s*)?['\"]([^'\"]+)['\"]")
 _TWIG_BLOCK = re.compile(r"\{%-?\s*block\s+([A-Za-z0-9_]+)")
+_IS_DEFINED = re.compile(r"\s*is\s+(?:not\s+)?defined\b")
+_TWIG_CONSTANT = re.compile(r"""constant\(\s*(['"])((?:\\.|[^'"\\])+?::[A-Za-z_][A-Za-z0-9_]*)\1\s*\)""")
+
+
+def _constant_name(written):
+    """'Swag\\\\PayPal\\\\X::Y' as it stands in a template -> Swag\\PayPal\\X::Y"""
+    return written.replace("\\\\", "\\").lstrip("\\")
+
+
+def twig_constants(text):
+    """The PHP class constants a template reads with constant('Class::NAME'), in order of first use.
+    `constant('Class::NAME') is defined` asks whether there is one and reads nothing."""
+    out = []
+    for m in _TWIG_CONSTANT.finditer(text):
+        name = _constant_name(m.group(2))
+        if name not in out and not _IS_DEFINED.match(text, m.end()):
+            out.append(name)
+    return out
+
+
+def inline_constants(text, values):
+    """Replace constant('Class::NAME') by the value where `values` has one. -> (text, how many replaced)"""
+    count = [0]
+
+    def put(m):
+        value = values.get(_constant_name(m.group(2)))
+        if not isinstance(value, str):
+            return m.group(0)
+        count[0] += 1
+        return "'%s'" % value.replace("\\", "\\\\").replace("'", "\\'")
+    return _TWIG_CONSTANT.sub(put, text), count[0]
+
+
+_TWIG_OPEN = re.compile(r"\{[{%#]")
+_TWIG_ROUTE = re.compile(r"""\b(path|url|seoUrl)\(\s*(['"])([A-Za-z0-9_.\-]+)\2""")
+SCRIPT_ROUTE = "frontend.script_endpoint"       # /storefront/script/{hook}: the one route an app can add to
+
+
+def _twig_spans(text):
+    """(start, end) of every {{ ... }} and {% ... %} of a template. Comments and the text between are left out:
+    url('logo.png') in a style attribute is CSS, not a route."""
+    out, i, n = [], 0, len(text)
+    while True:
+        m = _TWIG_OPEN.search(text, i)
+        if not m:
+            return out
+        if m.group(0) == "{#":
+            j = text.find("#}", m.end())
+            i = n if j < 0 else j + 2
+            continue
+        close = "}}" if m.group(0) == "{{" else "%}"
+        j, depth, quote = m.end(), 0, None
+        while j < n:
+            ch = text[j]
+            if quote:
+                if ch == "\\":
+                    j += 1
+                elif ch == quote:
+                    quote = None
+            elif ch in "'\"":
+                quote = ch
+            elif ch in "([{":
+                depth += 1
+            elif ch in ")]}" and depth:
+                depth -= 1
+            elif text.startswith(close, j):
+                break
+            j += 1
+        out.append((m.start(), min(j + 2, n)))
+        i = j + 2
+
+
+_TWIG_TAG = re.compile(r"\{%-?\s*(\w+)")
+
+
+def twig_unguarded(text):
+    """The constants and routes a template uses outside of every {% if %}: nothing stands between them and the
+    page. Inside a condition the template may be asking first whether the other extension is there
+    ({% if b2bSuite %}), and `constant('X') is defined` is Twig's own way of asking."""
+    out, depth = set(), 0
+    for start, end in _twig_spans(text):
+        tag = _TWIG_TAG.match(text, start)
+        word = tag.group(1) if tag else ""
+        if word == "endif":
+            depth = max(0, depth - 1)
+        if depth == 0:
+            for m in _TWIG_CONSTANT.finditer(text, start, end):
+                if not _IS_DEFINED.match(text, m.end()):
+                    out.add(_constant_name(m.group(2)))
+            out.update(m.group(3) for m in _TWIG_ROUTE.finditer(text, start, end))
+        if word == "if":
+            depth += 1
+    return out
+
+
+def _arguments(text, at):
+    """The arguments of the call whose "(" stands at `at`. -> ([argument, ...], index behind ")") or None"""
+    args, depth, quote, start, i = [], 0, None, at + 1, at + 1
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                args.append(text[start:i].strip())
+                return (args, i + 1) if ch == ")" else None
+            depth -= 1
+        elif ch == "," and depth == 0:
+            args.append(text[start:i].strip())
+            start = i + 1
+        i += 1
+    return None
+
+
+def twig_routes(text):
+    """The routes a template builds a URL for - path('name'), url('name'), seoUrl('name') - in order of first use."""
+    out = []
+    for start, end in _twig_spans(text):
+        for m in _TWIG_ROUTE.finditer(text, start, end):
+            if m.group(3) not in out:
+                out.append(m.group(3))
+    return out
+
+
+def script_hook(route):
+    """frontend.frosh.share-basket.save -> frosh-share-basket-save: the script endpoint that stands in for a route."""
+    name = route[len("frontend."):] if route.startswith("frontend.") else route
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def reroute(text, hooks):
+    """Point path('name', params) at the script endpoint `hooks` names for the route. -> (text, how many)
+
+    path('a.b', {id: x})  ->  path('frontend.script_endpoint', ({id: x})|merge({'hook': 'a-b'}))
+    The parameters stay: what was part of the route's path arrives in the script as query parameters."""
+    out, last, count = [], 0, 0
+    for start, end in _twig_spans(text):
+        for m in _TWIG_ROUTE.finditer(text, start, end):
+            hook = hooks.get(m.group(3))
+            found = _arguments(text[:end], text.index("(", m.start())) if hook and m.start() >= last else None
+            if not found:
+                continue
+            args, behind = found
+            params = "{'hook': '%s'}" % hook
+            if len(args) > 1 and args[1]:
+                params = "(%s)|merge(%s)" % (args[1], params)
+            out.append(text[last:m.start()])
+            out.append("%s(%s)" % (m.group(1), ", ".join(["'%s'" % SCRIPT_ROUTE, params] + args[2:])))
+            last = behind
+            count += 1
+    out.append(text[last:])
+    return "".join(out), count
+
+
 _TWIG_NEST = re.compile(r"\{%-?\s*(block\s+([A-Za-z0-9_]+)([^%]*)|endblock)")
 
 
@@ -274,6 +436,16 @@ def _lift_resources(ctx, res):
         blocks = _TWIG_BLOCK.findall(text)
         node = g.add("storefront.template", "sandbox", rel, {"template": rel, "blocks": blocks})
         node.config["area"] = rel.split("/")[0] if "/" in rel else ""
+        used = twig_constants(text)
+        if used:
+            # PHP constants read by the template; the value where the extension's own code defines it.
+            node.config["constants"] = dict((name, ctx.constants.get(name)) for name in used)
+        linked = twig_routes(text)
+        if linked:
+            node.config["links"] = linked
+        guarded = sorted(set(used + linked) - twig_unguarded(text))
+        if guarded:
+            node.config["guarded"] = guarded        # used only under a condition
         if ext:
             node.config["extends"] = ext.group(1)
             node.config["overrides"] = top_blocks(text)
@@ -295,6 +467,21 @@ def _lift_resources(ctx, res):
             continue
         rel = path[len(res + "snippet/"):]
         cfg = {"file": rel}
+        m = re.search(r"([a-z]{2}-[A-Z]{2})", rel)
+        if m:
+            cfg["locale"] = m.group(1)
+        try:
+            cfg["keys"] = _count_leaves(json.loads(ctx.text(path)))
+        except ValueError:
+            cfg["keys"] = None
+        ctx.claim(path, g.add("i18n.snippets", "declarative", rel, cfg), "described")
+
+    # what the Administration shows for the app: Shopware imports these on install (no build step, no code)
+    for path in ctx.under(res + "app/administration/snippet/"):
+        if not path.endswith(".json"):
+            continue
+        rel = path[len(res + "app/"):]
+        cfg = {"file": rel, "scope": "administration"}
         m = re.search(r"([a-z]{2}-[A-Z]{2})", rel)
         if m:
             cfg["locale"] = m.group(1)
@@ -478,6 +665,7 @@ def _lift_plugin(ctx):
             if isinstance(v, str):
                 consts[fq + "::" + k] = v
     ctx.own_entities = set(v for k, v in consts.items() if k.endswith("::ENTITY_NAME"))
+    ctx.constants = consts
     # Service definitions written in PHP or YAML: read first, they decide roles.
     for path, pf in list(scanned):
         if pf.classes:

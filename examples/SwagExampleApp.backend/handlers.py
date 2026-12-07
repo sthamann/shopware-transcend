@@ -3,8 +3,11 @@
 server.py has already checked the signature when a function is called.
 shop.id and shop.url identify the shop; shop.api calls its Admin API, for example
     shop.api.post("/api/search/product", {"limit": 1})
-Raise NotImplementedError for an endpoint that is not written yet: the shop gets a 501
-and falls back to its own behaviour where it has one."""
+
+Each function starts with the answer that changes nothing in the shop, where Shopware has one
+(taxes, gateways, payment validation). A payment starts with a message, which the shop shows as a
+failed payment. Raise NotImplementedError to answer 501 instead: a shop in production then logs it
+and goes on where it can, a shop in development mode stops with the error."""
 
 
 def action_sync_product(shop, payload):
@@ -57,24 +60,24 @@ def webhook_customer_written(shop, payload):
 
 
 def payment_pay_example_pay(shop, payload):
-    r"""Start a payment. Return {"redirectUrl": ...} or {"status": "paid"}.
+    r"""Start a payment. Return {"status": "paid"} or {"redirectUrl": ...}; {"message": ...} fails it.
 
     Declared by app.payment-method:examplePay."""
-    raise NotImplementedError("payment_pay_example_pay")
+    return {"message": "examplePay is not implemented"}
 
 
 def payment_finalize_example_pay(shop, payload):
-    r"""The customer came back. Return {"status": "paid"}.
+    r"""The customer came back. Return {"status": "paid"}; {"message": ...} fails it.
 
     Declared by app.payment-method:examplePay."""
-    raise NotImplementedError("payment_finalize_example_pay")
+    return {"message": "examplePay is not implemented"}
 
 
 def tax_example_tax(shop, payload):
-    r"""Calculate taxes. Return {"lineItemTaxes": {...}, "deliveryTaxes": {...}, "cartPriceTaxes": [...]}.
+    r"""Calculate taxes. Return {"lineItemTaxes": {...}, "deliveryTaxes": {...}, "cartPriceTaxes": [...]}; {} keeps the shop's own taxes.
 
     Declared by app.tax-provider:Example tax."""
-    raise NotImplementedError("tax_example_tax")
+    return {}
 
 
 def gateway_checkout_checkout(shop, payload):

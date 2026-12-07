@@ -4,7 +4,7 @@
     "name": "SwagExamplePlugin",
     "version": "2.1.0",
     "origin": "shopware-plugin",
-    "sourceDigest": "c73a82ebf825b2a4de93da7c7cebf6bcd1f181614c342978de3048422c0e567d",
+    "sourceDigest": "3ea61646fb38b8df370c0e0f85d2db5362be95c7312eff96945a5b08368f5fcf",
     "archiveRoot": "",
     "resources": "src/Resources/"
   },
@@ -26,14 +26,14 @@
       },
       "described": {
         "files": 17,
-        "bytes": 12805
+        "bytes": 13121
       },
       "carried": {
         "files": 5,
         "bytes": 650
       }
     },
-    "understood": 0.9886,
+    "understood": 0.9888,
     "kinds": {
       "php.service": 2,
       "asset.static": 2,
@@ -69,8 +69,8 @@
     "missing": [],
     "extra": [],
     "changed": [],
-    "sourceDigest": "c73a82ebf825b2a4de93da7c7cebf6bcd1f181614c342978de3048422c0e567d",
-    "outputDigest": "c73a82ebf825b2a4de93da7c7cebf6bcd1f181614c342978de3048422c0e567d",
+    "sourceDigest": "3ea61646fb38b8df370c0e0f85d2db5362be95c7312eff96945a5b08368f5fcf",
+    "outputDigest": "3ea61646fb38b8df370c0e0f85d2db5362be95c7312eff96945a5b08368f5fcf",
     "lifted": 3,
     "modelComplete": true,
     "modelFailed": []
@@ -135,7 +135,7 @@
       "kind": "php.controller",
       "verdict": "manual",
       "target": "Resources/scripts/",
-      "why": "2 route(s) in scope storefront. Port to app script endpoints (storefront-*, store-api-*, api-*) or serve them from the app backend."
+      "why": "2 route(s) in scope storefront. Port to app script endpoints (storefront-*, store-api-*, api-*) or serve them from the app backend. The templates link to 1 of them; a script that answers 501 stands in for each: storefront-swag-bundle-detail."
     },
     {
       "node": "php:Swag\\ExamplePlugin\\ScheduledTask\\SyncTask",
@@ -205,7 +205,7 @@
       "kind": "storefront.template",
       "verdict": "partial",
       "target": "Resources/views/",
-      "why": "Template is carried. Data it reads from PHP (page extensions, controller variables) has to be provided by an app script."
+      "why": "Template is carried, with 1 PHP constant(s) replaced by their values and 1 link(s) to the plugin's routes pointed at script endpoints, which answer 501 until they are written. Data it reads from PHP (page extensions, controller variables) has to be provided by an app script."
     },
     {
       "node": "i18n.snippets:de-DE/storefront.de-DE.json",

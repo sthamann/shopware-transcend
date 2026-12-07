@@ -5,7 +5,7 @@
     {% block swag_brand_list %}
         <ul>
             {% for brand in brands %}
-                <li>{{ brand.name }}</li>
+                <li><a href="{{ path('frontend.script_endpoint', { hook: 'brand-detail', id: brand.id }) }}">{{ brand.name }}</a></li>
             {% endfor %}
         </ul>
     {% endblock %}

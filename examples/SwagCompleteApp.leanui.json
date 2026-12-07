@@ -241,7 +241,7 @@
    "declKind": "def",
    "params": "",
    "returnType": "String",
-   "body": "\"f9a4b4a2fb3e009227253dcc7d7f0c4d061ad9e93c7632a2d96bd895f9b34be9\"",
+   "body": "\"6146734578729465ecee9e08d633e48c3087b244a1e2fe96fd1d3d37f10ace5f\"",
    "docComment": "Digest of the package that was read.",
    "id": "zx_bf85d9e73a9c",
    "name": "zxSourceDigest",
@@ -254,7 +254,7 @@
    "declKind": "def",
    "params": "",
    "returnType": "String",
-   "body": "\"f9a4b4a2fb3e009227253dcc7d7f0c4d061ad9e93c7632a2d96bd895f9b34be9\"",
+   "body": "\"6146734578729465ecee9e08d633e48c3087b244a1e2fe96fd1d3d37f10ace5f\"",
    "docComment": "Digest of the package this document compiles to.",
    "id": "zx_31f12b217466",
    "name": "zxOutputDigest",
@@ -410,7 +410,7 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 7,\n  ref := \"app.storefront:storefront\",\n  kind := \"app.storefront\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template-load-priority\", \"100\"),\n    (\"seo-url.0.name\", \"brand-list\"),\n    (\"seo-url.0.hook\", \"brand\"),\n    (\"seo-url.0.path.default\", \"brands\"),\n    (\"seo-url.0.path.de-DE\", \"marken\"),\n    (\"entity-seo-url.0.name\", \"brand-detail\"),\n    (\"entity-seo-url.0.entity\", \"custom_entity_brand\"),\n    (\"entity-seo-url.0.default-template\", \"brand/{{ custom_entity_brand.name }}\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "body": "{ key := 7,\n  ref := \"app.storefront:storefront\",\n  kind := \"app.storefront\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template-load-priority\", \"100\"),\n    (\"seo-url.0.name\", \"brand-list\"),\n    (\"seo-url.0.hook\", \"brand\"),\n    (\"seo-url.0.path.default\", \"brands\"),\n    (\"seo-url.0.path.de-DE\", \"marken\"),\n    (\"entity-seo-url.0.name\", \"brand-detail\"),\n    (\"entity-seo-url.0.entity\", \"custom_entity_brand\"),\n    (\"entity-seo-url.0.default-template\", \"brand/{{ customEntityBrand.translated.name }}\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
    "docComment": "app.storefront, declarative",
    "id": "zx_c0a9352f2c39",
    "name": "cap_storefront_storefront",
@@ -852,7 +852,7 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 41,\n  ref := \"app.script:store-api-brands/list.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"store-api-brands\"),\n    (\"file\", \"store-api-brands/list.twig\"),\n    (\"services.0\", \"response\"),\n    (\"services.1\", \"store\"),\n    (\"source\", \"{% set brands = services.store.search('custom_entity_brand', hook.request) %}\\n{% do hook.setResponse(services.response.json({ 'brands': brands })) %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "body": "{ key := 41,\n  ref := \"app.script:store-api-brands/list.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"store-api-brands\"),\n    (\"file\", \"store-api-brands/list.twig\"),\n    (\"services.0\", \"repository\"),\n    (\"services.1\", \"response\"),\n    (\"source\", \"{% block response %}\\n    {% set brands = services.repository.search('custom_entity_brand', hook.request) %}\\n    {% do hook.setResponse(services.response.json({ 'brands': brands })) %}\\n{% endblock %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
    "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
    "id": "zx_6cc992b65fc2",
    "name": "cap_script_list_twig",
@@ -865,10 +865,10 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 42,\n  ref := \"app.script:storefront-brand/list.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"storefront-brand\"),\n    (\"file\", \"storefront-brand/list.twig\"),\n    (\"services.0\", \"response\"),\n    (\"services.1\", \"store\"),\n    (\"source\", \"{% set brands = services.store.search('custom_entity_brand', { 'limit': 24 }) %}\\n{% do hook.setResponse(services.response.render('@SwagCompleteApp/storefront/page/content/brands.html.twig', { 'brands': brands })) %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "body": "{ key := 42,\n  ref := \"app.script:storefront-brand-detail/detail.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"storefront-brand-detail\"),\n    (\"file\", \"storefront-brand-detail/detail.twig\"),\n    (\"services.0\", \"repository\"),\n    (\"services.1\", \"response\"),\n    (\"source\", \"{% set brands = services.repository.search('custom_entity_brand', { 'ids': [hook.query.id] }) %}\\n{% do hook.setResponse(services.response.render('@SwagCompleteApp/storefront/page/content/brands.html.twig', { 'brands': brands })) %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
    "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
-   "id": "zx_24b067442079",
-   "name": "cap_script_list_twig_2",
+   "id": "zx_9624e822ce1d",
+   "name": "cap_script_detail_twig",
    "x": 27820,
    "y": 710
   },
@@ -878,10 +878,10 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 43,\n  ref := \"storefront.template:components/Brand/Badge.html.twig\",\n  kind := \"storefront.template\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template\", \"components/Brand/Badge.html.twig\"),\n    (\"blocks\", \"[]\"),\n    (\"area\", \"components\"),\n    (\"source\", \"<span class=\\\"swag-brand-badge\\\">{{ label }}</span>\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
-   "docComment": "storefront.template, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
-   "id": "zx_888fa9cc7869",
-   "name": "cap_template_Badge_html_twig",
+   "body": "{ key := 43,\n  ref := \"app.script:storefront-brand/list.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"storefront-brand\"),\n    (\"file\", \"storefront-brand/list.twig\"),\n    (\"services.0\", \"repository\"),\n    (\"services.1\", \"response\"),\n    (\"source\", \"{% set brands = services.repository.search('custom_entity_brand', { 'limit': 24 }) %}\\n{% do hook.setResponse(services.response.render('@SwagCompleteApp/storefront/page/content/brands.html.twig', { 'brands': brands })) %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
+   "id": "zx_24b067442079",
+   "name": "cap_script_list_twig_2",
    "x": 27820,
    "y": 830
   },
@@ -891,10 +891,10 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 44,\n  ref := \"storefront.template:documents/brand_certificate.html.twig\",\n  kind := \"storefront.template\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template\", \"documents/brand_certificate.html.twig\"),\n    (\"blocks.0\", \"document_headline\"),\n    (\"area\", \"documents\"),\n    (\"extends\", \"@Framework/documents/base.html.twig\"),\n    (\"overrides.0\", \"document_headline\"),\n    (\"source\", \"{% sw_extends '@Framework/documents/base.html.twig' %}\\n\\n{% block document_headline %}\\n    <h1>Brand certificate {{ order.orderNumber }}</h1>\\n{% endblock %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "body": "{ key := 44,\n  ref := \"storefront.template:components/Brand/Badge.html.twig\",\n  kind := \"storefront.template\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template\", \"components/Brand/Badge.html.twig\"),\n    (\"blocks\", \"[]\"),\n    (\"area\", \"components\"),\n    (\"source\", \"<span class=\\\"swag-brand-badge\\\">{{ label }}</span>\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
    "docComment": "storefront.template, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
-   "id": "zx_40bf3d871f4b",
-   "name": "cap_template_brand_certificate_html_twig",
+   "id": "zx_888fa9cc7869",
+   "name": "cap_template_Badge_html_twig",
    "x": 27820,
    "y": 950
   },
@@ -904,10 +904,10 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 45,\n  ref := \"storefront.template:storefront/page/content/brands.html.twig\",\n  kind := \"storefront.template\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template\", \"storefront/page/content/brands.html.twig\"),\n    (\"blocks.0\", \"base_main_inner\"),\n    (\"blocks.1\", \"swag_brand_list\"),\n    (\"area\", \"storefront\"),\n    (\"extends\", \"@Storefront/storefront/base.html.twig\"),\n    (\"overrides.0\", \"base_main_inner\"),\n    (\"source\", \"{% sw_extends '@Storefront/storefront/base.html.twig' %}\\n\\n{% block base_main_inner %}\\n    <h1>{{ 'swagBrand.title'|trans }}</h1>\\n    {% block swag_brand_list %}\\n        <ul>\\n            {% for brand in brands %}\\n                <li>{{ brand.name }}</li>\\n            {% endfor %}\\n        </ul>\\n    {% endblock %}\\n{% endblock %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "body": "{ key := 45,\n  ref := \"storefront.template:documents/brand_certificate.html.twig\",\n  kind := \"storefront.template\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template\", \"documents/brand_certificate.html.twig\"),\n    (\"blocks.0\", \"document_headline\"),\n    (\"area\", \"documents\"),\n    (\"extends\", \"@Framework/documents/base.html.twig\"),\n    (\"overrides.0\", \"document_headline\"),\n    (\"source\", \"{% sw_extends '@Framework/documents/base.html.twig' %}\\n\\n{% block document_headline %}\\n    <h1>Brand certificate {{ order.orderNumber }}</h1>\\n{% endblock %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
    "docComment": "storefront.template, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
-   "id": "zx_f820b913953e",
-   "name": "cap_template_brands_html_twig",
+   "id": "zx_40bf3d871f4b",
+   "name": "cap_template_brand_certificate_html_twig",
    "x": 27820,
    "y": 1070
   },
@@ -917,10 +917,10 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 46,\n  ref := \"storefront.component-assets:components\",\n  kind := \"storefront.component-assets\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"root\", \"Resources/views/components/\"),\n    (\"files\", \"1\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
-   "docComment": "storefront.component-assets, sandbox. Derived from code: props are read-only",
-   "id": "zx_3e04bb48dea0",
-   "name": "cap_component_assets_components",
+   "body": "{ key := 46,\n  ref := \"storefront.template:storefront/page/content/brands.html.twig\",\n  kind := \"storefront.template\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template\", \"storefront/page/content/brands.html.twig\"),\n    (\"blocks.0\", \"base_main_inner\"),\n    (\"blocks.1\", \"swag_brand_list\"),\n    (\"area\", \"storefront\"),\n    (\"links.0\", \"frontend.script_endpoint\"),\n    (\"extends\", \"@Storefront/storefront/base.html.twig\"),\n    (\"overrides.0\", \"base_main_inner\"),\n    (\"source\", \"{% sw_extends '@Storefront/storefront/base.html.twig' %}\\n\\n{% block base_main_inner %}\\n    <h1>{{ 'swagBrand.title'|trans }}</h1>\\n    {% block swag_brand_list %}\\n        <ul>\\n            {% for brand in brands %}\\n                <li><a href=\\\"{{ path('frontend.script_endpoint', { hook: 'brand-detail', id: brand.id }) }}\\\">{{ brand.name }}</a></li>\\n            {% endfor %}\\n        </ul>\\n    {% endblock %}\\n{% endblock %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "storefront.template, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
+   "id": "zx_f820b913953e",
+   "name": "cap_template_brands_html_twig",
    "x": 27820,
    "y": 1190
   },
@@ -930,10 +930,10 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 47,\n  ref := \"i18n.snippets:storefront.de-DE.json\",\n  kind := \"i18n.snippets\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"file\", \"storefront.de-DE.json\"),\n    (\"locale\", \"de-DE\"),\n    (\"keys\", \"5\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
-   "docComment": "i18n.snippets, declarative. Derived from code: props are read-only",
-   "id": "zx_94759510c1ca",
-   "name": "cap_snippets_storefront_de_DE_json",
+   "body": "{ key := 47,\n  ref := \"storefront.component-assets:components\",\n  kind := \"storefront.component-assets\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"root\", \"Resources/views/components/\"),\n    (\"files\", \"1\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "storefront.component-assets, sandbox. Derived from code: props are read-only",
+   "id": "zx_3e04bb48dea0",
+   "name": "cap_component_assets_components",
    "x": 27820,
    "y": 1310
   },
@@ -943,10 +943,10 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 48,\n  ref := \"i18n.snippets:storefront.en-GB.json\",\n  kind := \"i18n.snippets\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"file\", \"storefront.en-GB.json\"),\n    (\"locale\", \"en-GB\"),\n    (\"keys\", \"5\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "body": "{ key := 48,\n  ref := \"i18n.snippets:storefront.de-DE.json\",\n  kind := \"i18n.snippets\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"file\", \"storefront.de-DE.json\"),\n    (\"locale\", \"de-DE\"),\n    (\"keys\", \"5\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
    "docComment": "i18n.snippets, declarative. Derived from code: props are read-only",
-   "id": "zx_4e1e65e66872",
-   "name": "cap_snippets_storefront_en_GB_json",
+   "id": "zx_94759510c1ca",
+   "name": "cap_snippets_storefront_de_DE_json",
    "x": 27820,
    "y": 1430
   },
@@ -956,10 +956,10 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 49,\n  ref := \"theme.config:theme\",\n  kind := \"theme.config\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"SwagCompleteApp\"),\n    (\"views.0\", \"@Storefront\"),\n    (\"views.1\", \"@Plugins\"),\n    (\"views.2\", \"@SwagCompleteApp\"),\n    (\"configFields\", \"1\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
-   "docComment": "theme.config, declarative. Derived from code: props are read-only",
-   "id": "zx_cdd8bd6929ac",
-   "name": "cap_config_theme",
+   "body": "{ key := 49,\n  ref := \"i18n.snippets:storefront.en-GB.json\",\n  kind := \"i18n.snippets\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"file\", \"storefront.en-GB.json\"),\n    (\"locale\", \"en-GB\"),\n    (\"keys\", \"5\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "i18n.snippets, declarative. Derived from code: props are read-only",
+   "id": "zx_4e1e65e66872",
+   "name": "cap_snippets_storefront_en_GB_json",
    "x": 28080,
    "y": 110
   },
@@ -969,10 +969,10 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 50,\n  ref := \"storefront.bundle:storefront\",\n  kind := \"storefront.bundle\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"root\", \"Resources/app/storefront/\"),\n    (\"files\", \"2\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
-   "docComment": "storefront.bundle, sandbox. Derived from code: props are read-only",
-   "id": "zx_c95f4cf9dd7d",
-   "name": "cap_bundle_storefront",
+   "body": "{ key := 50,\n  ref := \"i18n.snippets:administration/snippet/de-DE.json\",\n  kind := \"i18n.snippets\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"file\", \"administration/snippet/de-DE.json\"),\n    (\"scope\", \"administration\"),\n    (\"locale\", \"de-DE\"),\n    (\"keys\", \"1\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "i18n.snippets, declarative. Derived from code: props are read-only",
+   "id": "zx_f43a9ed99f16",
+   "name": "cap_snippets_de_DE_json",
    "x": 28080,
    "y": 230
   },
@@ -981,13 +981,52 @@
    "kind": "lean_def",
    "declKind": "def",
    "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 51,\n  ref := \"i18n.snippets:administration/snippet/en-GB.json\",\n  kind := \"i18n.snippets\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"file\", \"administration/snippet/en-GB.json\"),\n    (\"scope\", \"administration\"),\n    (\"locale\", \"en-GB\"),\n    (\"keys\", \"1\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "i18n.snippets, declarative. Derived from code: props are read-only",
+   "id": "zx_1f01eb3adde1",
+   "name": "cap_snippets_en_GB_json",
+   "x": 28080,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 52,\n  ref := \"theme.config:theme\",\n  kind := \"theme.config\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"SwagCompleteApp\"),\n    (\"views.0\", \"@Storefront\"),\n    (\"views.1\", \"@Plugins\"),\n    (\"views.2\", \"@SwagCompleteApp\"),\n    (\"configFields\", \"1\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "theme.config, declarative. Derived from code: props are read-only",
+   "id": "zx_cdd8bd6929ac",
+   "name": "cap_config_theme",
+   "x": 28080,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 53,\n  ref := \"storefront.bundle:storefront\",\n  kind := \"storefront.bundle\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"root\", \"Resources/app/storefront/\"),\n    (\"files\", \"4\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "storefront.bundle, sandbox. Derived from code: props are read-only",
+   "id": "zx_c95f4cf9dd7d",
+   "name": "cap_bundle_storefront",
+   "x": 28080,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
    "returnType": "List ZxCap",
-   "body": "[\n  cap_meta_SwagCompleteApp, cap_setup_setup, cap_action_button_syncBrand, cap_admin_module_brandDashboard,\n  cap_main_module_main_module, cap_base_app_url_base_app_url, cap_storefront_storefront, cap_permissions_permissions,\n  cap_allowed_hosts_allowed_hosts, cap_webhook_product_written, cap_webhook_order_placed, cap_webhook_order_paid,\n  cap_webhook_app_deleted, cap_cookie_swag_brand, cap_cookie_group_swagBrand_cookie_group, cap_payment_method_brandPay,\n  cap_shipping_method_brandExpress, cap_rule_condition_swag_brand_fan, cap_tax_provider_Brand_tax, cap_gateways_gateways,\n  cap_document_type_swag_brand_certificate, cap_requirements_requirements, cap_custom_field_set_swag_brand, cap_custom_entity_custom_entity_brand,\n  cap_entity_admin_ui_custom_entity_brand, cap_flow_trigger_swag_brand_followed, cap_flow_action_swag_brand_notify, cap_cms_block_swag_hero,\n  cap_mcp_tool_find_brand, cap_mcp_prompt_brand_voice, cap_mcp_resource_brand_stats, cap_tab_general,\n  cap_card_service, cap_tab_display, cap_card_storefront, cap_script_brand_discount_twig,\n  cap_script_certificate_twig, cap_script_brand_helpers_twig, cap_script_brand_twig, cap_script_brand_fan_twig,\n  cap_script_list_twig, cap_script_list_twig_2, cap_template_Badge_html_twig, cap_template_brand_certificate_html_twig,\n  cap_template_brands_html_twig, cap_component_assets_components, cap_snippets_storefront_de_DE_json, cap_snippets_storefront_en_GB_json,\n  cap_config_theme, cap_bundle_storefront\n]",
+   "body": "[\n  cap_meta_SwagCompleteApp, cap_setup_setup, cap_action_button_syncBrand, cap_admin_module_brandDashboard,\n  cap_main_module_main_module, cap_base_app_url_base_app_url, cap_storefront_storefront, cap_permissions_permissions,\n  cap_allowed_hosts_allowed_hosts, cap_webhook_product_written, cap_webhook_order_placed, cap_webhook_order_paid,\n  cap_webhook_app_deleted, cap_cookie_swag_brand, cap_cookie_group_swagBrand_cookie_group, cap_payment_method_brandPay,\n  cap_shipping_method_brandExpress, cap_rule_condition_swag_brand_fan, cap_tax_provider_Brand_tax, cap_gateways_gateways,\n  cap_document_type_swag_brand_certificate, cap_requirements_requirements, cap_custom_field_set_swag_brand, cap_custom_entity_custom_entity_brand,\n  cap_entity_admin_ui_custom_entity_brand, cap_flow_trigger_swag_brand_followed, cap_flow_action_swag_brand_notify, cap_cms_block_swag_hero,\n  cap_mcp_tool_find_brand, cap_mcp_prompt_brand_voice, cap_mcp_resource_brand_stats, cap_tab_general,\n  cap_card_service, cap_tab_display, cap_card_storefront, cap_script_brand_discount_twig,\n  cap_script_certificate_twig, cap_script_brand_helpers_twig, cap_script_brand_twig, cap_script_brand_fan_twig,\n  cap_script_list_twig, cap_script_detail_twig, cap_script_list_twig_2, cap_template_Badge_html_twig,\n  cap_template_brand_certificate_html_twig, cap_template_brands_html_twig, cap_component_assets_components, cap_snippets_storefront_de_DE_json,\n  cap_snippets_storefront_en_GB_json, cap_snippets_de_DE_json, cap_snippets_en_GB_json, cap_config_theme,\n  cap_bundle_storefront\n]",
    "docComment": "The extension as it was read.",
    "id": "zx_637cae33c668",
    "name": "zxSource",
    "x": 28080,
-   "y": 350
+   "y": 710
   },
   {
    "category": "lean",
@@ -1447,7 +1486,7 @@
   {
    "category": "view",
    "kind": "badge",
-   "label": "brand-detail (custom_entity_brand): brand/{{ custom_entity_brand.name }}",
+   "label": "brand-detail (custom_entity_brand): brand/{{ customEntityBrand.translated.name }}",
    "variant": "info",
    "id": "zxv_858f290bec93",
    "name": "seo_brand_detail",
@@ -2406,12 +2445,22 @@
   {
    "category": "view",
    "kind": "badge",
+   "label": "storefront-brand-detail: storefront-brand-detail/detail.twig",
+   "variant": "warning",
+   "id": "zxv_bfc98254e50b",
+   "name": "script_storefront_brand_detail_detail_twig",
+   "x": 20950,
+   "y": 1540
+  },
+  {
+   "category": "view",
+   "kind": "badge",
    "label": "storefront-brand: storefront-brand/list.twig",
    "variant": "warning",
    "id": "zxv_a1156a315bcf",
    "name": "script_storefront_brand_list_twig",
    "x": 20950,
-   "y": 1540
+   "y": 1690
   },
   {
    "category": "view",
@@ -2535,6 +2584,26 @@
   },
   {
    "category": "view",
+   "kind": "badge",
+   "label": "de-DE: 1 keys",
+   "variant": "neutral",
+   "id": "zxv_6c97cb06eb07",
+   "name": "snippets_administration_snippet_de_DE_json",
+   "x": 11190,
+   "y": 940
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "en-GB: 1 keys",
+   "variant": "neutral",
+   "id": "zxv_e0287ac060f0",
+   "name": "snippets_administration_snippet_en_GB_json",
+   "x": 11190,
+   "y": 1090
+  },
+  {
+   "category": "view",
    "kind": "card",
    "title": "Theme",
    "subtitle": "Theme configuration",
@@ -2558,7 +2627,7 @@
   {
    "category": "view",
    "kind": "badge",
-   "label": "Storefront JavaScript and styles: 2 files",
+   "label": "Storefront JavaScript and styles: 4 files",
    "variant": "neutral",
    "id": "zxv_35cfb1266bb3",
    "name": "code_storefront_bundle",
@@ -2573,7 +2642,7 @@
    "x": 0,
    "y": 40,
    "width": 25080,
-   "height": 1740,
+   "height": 1890,
    "color": "#189eff"
   },
   {
@@ -2965,195 +3034,216 @@
   },
   {
    "id": "e45",
-   "fromNode": "zx_24b067442079",
+   "fromNode": "zx_9624e822ce1d",
    "fromPort": "fn",
    "toNode": "zx_637cae33c668",
    "toPort": "deps"
   },
   {
    "id": "e46",
-   "fromNode": "zx_888fa9cc7869",
+   "fromNode": "zx_24b067442079",
    "fromPort": "fn",
    "toNode": "zx_637cae33c668",
    "toPort": "deps"
   },
   {
    "id": "e47",
-   "fromNode": "zx_40bf3d871f4b",
+   "fromNode": "zx_888fa9cc7869",
    "fromPort": "fn",
    "toNode": "zx_637cae33c668",
    "toPort": "deps"
   },
   {
    "id": "e48",
-   "fromNode": "zx_f820b913953e",
+   "fromNode": "zx_40bf3d871f4b",
    "fromPort": "fn",
    "toNode": "zx_637cae33c668",
    "toPort": "deps"
   },
   {
    "id": "e49",
-   "fromNode": "zx_3e04bb48dea0",
+   "fromNode": "zx_f820b913953e",
    "fromPort": "fn",
    "toNode": "zx_637cae33c668",
    "toPort": "deps"
   },
   {
    "id": "e50",
-   "fromNode": "zx_94759510c1ca",
+   "fromNode": "zx_3e04bb48dea0",
    "fromPort": "fn",
    "toNode": "zx_637cae33c668",
    "toPort": "deps"
   },
   {
    "id": "e51",
-   "fromNode": "zx_4e1e65e66872",
+   "fromNode": "zx_94759510c1ca",
    "fromPort": "fn",
    "toNode": "zx_637cae33c668",
    "toPort": "deps"
   },
   {
    "id": "e52",
-   "fromNode": "zx_cdd8bd6929ac",
+   "fromNode": "zx_4e1e65e66872",
    "fromPort": "fn",
    "toNode": "zx_637cae33c668",
    "toPort": "deps"
   },
   {
    "id": "e53",
-   "fromNode": "zx_c95f4cf9dd7d",
+   "fromNode": "zx_f43a9ed99f16",
    "fromPort": "fn",
    "toNode": "zx_637cae33c668",
    "toPort": "deps"
   },
   {
    "id": "e54",
+   "fromNode": "zx_1f01eb3adde1",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e55",
+   "fromNode": "zx_cdd8bd6929ac",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e56",
+   "fromNode": "zx_c95f4cf9dd7d",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e57",
    "fromNode": "zx_637cae33c668",
    "fromPort": "fn",
    "toNode": "zx_3e82a238bf36",
    "toPort": "deps"
   },
   {
-   "id": "e55",
-   "fromNode": "zx_3e82a238bf36",
-   "fromPort": "fn",
-   "toNode": "zx_e8baacad56fc",
-   "toPort": "deps"
-  },
-  {
-   "id": "e56",
-   "fromNode": "zx_cf0e1fdb4af1",
-   "fromPort": "fn",
-   "toNode": "zx_e8baacad56fc",
-   "toPort": "deps"
-  },
-  {
-   "id": "e57",
-   "fromNode": "zx_3e82a238bf36",
-   "fromPort": "fn",
-   "toNode": "zx_332315f11ec4",
-   "toPort": "deps"
-  },
-  {
    "id": "e58",
-   "fromNode": "zx_62c250057b88",
+   "fromNode": "zx_3e82a238bf36",
    "fromPort": "fn",
-   "toNode": "zx_332315f11ec4",
+   "toNode": "zx_e8baacad56fc",
    "toPort": "deps"
   },
   {
    "id": "e59",
-   "fromNode": "zx_637cae33c668",
+   "fromNode": "zx_cf0e1fdb4af1",
    "fromPort": "fn",
-   "toNode": "zx_2215ebbfc97f",
+   "toNode": "zx_e8baacad56fc",
    "toPort": "deps"
   },
   {
    "id": "e60",
    "fromNode": "zx_3e82a238bf36",
    "fromPort": "fn",
-   "toNode": "zx_2215ebbfc97f",
+   "toNode": "zx_332315f11ec4",
    "toPort": "deps"
   },
   {
    "id": "e61",
-   "fromNode": "zx_3e82a238bf36",
+   "fromNode": "zx_62c250057b88",
    "fromPort": "fn",
-   "toNode": "zx_d6b585925fc8",
+   "toNode": "zx_332315f11ec4",
    "toPort": "deps"
   },
   {
    "id": "e62",
    "fromNode": "zx_637cae33c668",
    "fromPort": "fn",
-   "toNode": "zx_9d42507cbb41",
+   "toNode": "zx_2215ebbfc97f",
    "toPort": "deps"
   },
   {
    "id": "e63",
-   "fromNode": "zx_cf0e1fdb4af1",
+   "fromNode": "zx_3e82a238bf36",
    "fromPort": "fn",
-   "toNode": "zx_9d42507cbb41",
+   "toNode": "zx_2215ebbfc97f",
    "toPort": "deps"
   },
   {
    "id": "e64",
-   "fromNode": "zx_98c8f6e92fd0",
+   "fromNode": "zx_3e82a238bf36",
    "fromPort": "fn",
-   "toNode": "zx_9d42507cbb41",
+   "toNode": "zx_d6b585925fc8",
    "toPort": "deps"
   },
   {
    "id": "e65",
    "fromNode": "zx_637cae33c668",
    "fromPort": "fn",
-   "toNode": "zx_8d6072173b08",
+   "toNode": "zx_9d42507cbb41",
    "toPort": "deps"
   },
   {
    "id": "e66",
+   "fromNode": "zx_cf0e1fdb4af1",
+   "fromPort": "fn",
+   "toNode": "zx_9d42507cbb41",
+   "toPort": "deps"
+  },
+  {
+   "id": "e67",
+   "fromNode": "zx_98c8f6e92fd0",
+   "fromPort": "fn",
+   "toNode": "zx_9d42507cbb41",
+   "toPort": "deps"
+  },
+  {
+   "id": "e68",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_8d6072173b08",
+   "toPort": "deps"
+  },
+  {
+   "id": "e69",
    "fromNode": "zx_3e82a238bf36",
    "fromPort": "fn",
    "toNode": "zx_8d6072173b08",
    "toPort": "deps"
   },
   {
-   "id": "e67",
+   "id": "e70",
    "fromNode": "zx_62c250057b88",
    "fromPort": "fn",
    "toNode": "zx_8d6072173b08",
    "toPort": "deps"
   },
   {
-   "id": "e68",
+   "id": "e71",
    "fromNode": "zx_cf0e1fdb4af1",
    "fromPort": "fn",
    "toNode": "zx_b0233310bf99",
    "toPort": "deps"
   },
   {
-   "id": "e69",
+   "id": "e72",
    "fromNode": "zx_c409fd8bf17b",
    "fromPort": "fn",
    "toNode": "zx_b0233310bf99",
    "toPort": "deps"
   },
   {
-   "id": "e70",
+   "id": "e73",
    "fromNode": "zx_637cae33c668",
    "fromPort": "fn",
    "toNode": "zx_167f98014332",
    "toPort": "deps"
   },
   {
-   "id": "e71",
+   "id": "e74",
    "fromNode": "zx_637cae33c668",
    "fromPort": "fn",
    "toNode": "zx_a6e3ed826116",
    "toPort": "deps"
   },
   {
-   "id": "e72",
+   "id": "e75",
    "fromNode": "zx_637cae33c668",
    "fromPort": "fn",
    "toNode": "zx_a0e8d9573439",
@@ -3898,102 +3988,123 @@
    "id": "v106",
    "fromNode": "zxv_05d09534fbb9",
    "fromPort": "children",
-   "toNode": "zxv_a1156a315bcf",
+   "toNode": "zxv_bfc98254e50b",
    "toPort": "parent"
   },
   {
    "id": "v107",
-   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromNode": "zxv_05d09534fbb9",
    "fromPort": "children",
-   "toNode": "zxv_59fe5384db68",
+   "toNode": "zxv_a1156a315bcf",
    "toPort": "parent"
   },
   {
    "id": "v108",
    "fromNode": "zxv_6b9d0f29fb3a",
    "fromPort": "children",
-   "toNode": "zxv_ff99588b8517",
+   "toNode": "zxv_59fe5384db68",
    "toPort": "parent"
   },
   {
    "id": "v109",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_ff99588b8517",
+   "toPort": "parent"
+  },
+  {
+   "id": "v110",
    "fromNode": "zxv_ff99588b8517",
    "fromPort": "children",
    "toNode": "zxv_54e85a6378fe",
    "toPort": "parent"
   },
   {
-   "id": "v110",
+   "id": "v111",
    "fromNode": "zxv_6b9d0f29fb3a",
    "fromPort": "children",
    "toNode": "zxv_55670358d4f8",
    "toPort": "parent"
   },
   {
-   "id": "v111",
+   "id": "v112",
    "fromNode": "zxv_55670358d4f8",
    "fromPort": "children",
    "toNode": "zxv_072906b32041",
    "toPort": "parent"
   },
   {
-   "id": "v112",
+   "id": "v113",
    "fromNode": "zxv_55670358d4f8",
    "fromPort": "children",
    "toNode": "zxv_f3c00b1cbc04",
    "toPort": "parent"
   },
   {
-   "id": "v113",
+   "id": "v114",
    "fromNode": "zxv_6b9d0f29fb3a",
    "fromPort": "children",
    "toNode": "zxv_38ec0f753872",
    "toPort": "parent"
   },
   {
-   "id": "v114",
+   "id": "v115",
    "fromNode": "zxv_38ec0f753872",
    "fromPort": "children",
    "toNode": "zxv_e140b56c7a0c",
    "toPort": "parent"
   },
   {
-   "id": "v115",
+   "id": "v116",
    "fromNode": "zxv_6b9d0f29fb3a",
    "fromPort": "children",
    "toNode": "zxv_7ea7be752990",
    "toPort": "parent"
   },
   {
-   "id": "v116",
+   "id": "v117",
    "fromNode": "zxv_7ea7be752990",
    "fromPort": "children",
    "toNode": "zxv_c5b9cb92e117",
    "toPort": "parent"
   },
   {
-   "id": "v117",
+   "id": "v118",
    "fromNode": "zxv_7ea7be752990",
    "fromPort": "children",
    "toNode": "zxv_6f8fbb141a30",
    "toPort": "parent"
   },
   {
-   "id": "v118",
+   "id": "v119",
+   "fromNode": "zxv_7ea7be752990",
+   "fromPort": "children",
+   "toNode": "zxv_6c97cb06eb07",
+   "toPort": "parent"
+  },
+  {
+   "id": "v120",
+   "fromNode": "zxv_7ea7be752990",
+   "fromPort": "children",
+   "toNode": "zxv_e0287ac060f0",
+   "toPort": "parent"
+  },
+  {
+   "id": "v121",
    "fromNode": "zxv_6b9d0f29fb3a",
    "fromPort": "children",
    "toNode": "zxv_6cc2464d7180",
    "toPort": "parent"
   },
   {
-   "id": "v119",
+   "id": "v122",
    "fromNode": "zxv_6cc2464d7180",
    "fromPort": "children",
    "toNode": "zxv_ab1a0db0c07a",
    "toPort": "parent"
   },
   {
-   "id": "v120",
+   "id": "v123",
    "fromNode": "zxv_38ec0f753872",
    "fromPort": "children",
    "toNode": "zxv_35cfb1266bb3",
