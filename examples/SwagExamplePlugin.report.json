@@ -1,0 +1,371 @@
+{
+  "meta": {
+    "zx": "1.0",
+    "name": "SwagExamplePlugin",
+    "version": "2.1.0",
+    "origin": "shopware-plugin",
+    "sourceDigest": "81dfb57052678d1a2e15bcc44b3ef0020ebcdc5c726ada9579ccc15f64d56bdc",
+    "archiveRoot": "",
+    "resources": "src/Resources/"
+  },
+  "stats": {
+    "nodes": 25,
+    "files": 25,
+    "tiers": {
+      "declarative": 5,
+      "sandbox": 2,
+      "remote": 0,
+      "native": 15,
+      "inert": 2,
+      "opaque": 1
+    },
+    "modes": {
+      "lifted": {
+        "files": 3,
+        "bytes": 3789
+      },
+      "described": {
+        "files": 17,
+        "bytes": 12813
+      },
+      "carried": {
+        "files": 5,
+        "bytes": 650
+      }
+    },
+    "understood": 0.9886,
+    "kinds": {
+      "php.service": 2,
+      "asset.static": 2,
+      "plugin.meta": 1,
+      "php.di-fragment": 1,
+      "php.entity-definition": 1,
+      "php.subscriber": 1,
+      "php.decorator": 1,
+      "php.controller": 1,
+      "php.scheduled-task": 1,
+      "php.task-handler": 1,
+      "php.collection": 1,
+      "php.entity": 1,
+      "php.migration": 1,
+      "php.plugin-class": 1,
+      "php.di-config": 1,
+      "config.card": 1,
+      "storefront.template": 1,
+      "i18n.snippets": 1,
+      "storefront.bundle": 1,
+      "admin.bundle": 1,
+      "meta.docs": 1,
+      "residual": 1,
+      "dev.tests": 1
+    },
+    "diagnostics": {
+      "warning": 3
+    }
+  },
+  "proof": {
+    "identical": true,
+    "files": 25,
+    "missing": [],
+    "extra": [],
+    "changed": [],
+    "sourceDigest": "81dfb57052678d1a2e15bcc44b3ef0020ebcdc5c726ada9579ccc15f64d56bdc",
+    "outputDigest": "81dfb57052678d1a2e15bcc44b3ef0020ebcdc5c726ada9579ccc15f64d56bdc",
+    "lifted": 3,
+    "modelComplete": true,
+    "modelFailed": []
+  },
+  "placement": {
+    "counts": {
+      "auto": 9,
+      "partial": 2,
+      "remote": 5,
+      "manual": 2,
+      "blocked": 3,
+      "dropped": 4
+    },
+    "runtime": 21,
+    "cloudReady": false
+  },
+  "plan": [
+    {
+      "node": "plugin.meta:swag/example-plugin",
+      "kind": "plugin.meta",
+      "verdict": "auto",
+      "target": "manifest.xml <meta>",
+      "why": "Name, label, version and licence taken from composer.json."
+    },
+    {
+      "node": "php.di-fragment:parameters",
+      "kind": "php.di-fragment",
+      "verdict": "dropped",
+      "target": "-",
+      "why": "Service container configuration. Apps have no container; the backend keeps its own."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\Core\\Content\\Bundle\\BundleDefinition",
+      "kind": "php.entity-definition",
+      "verdict": "partial",
+      "target": "Resources/entities.xml",
+      "why": "Entity 'swag_bundle' becomes 'custom_entity_swag_bundle'. 1 association(s) generated; check reference and on-delete."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\Subscriber\\OrderSubscriber",
+      "kind": "php.subscriber",
+      "verdict": "blocked",
+      "target": "manifest.xml <webhooks>",
+      "why": "Handlers run in the app backend. product.loaded runs at read time; webhooks are asynchronous, so there is no equivalent; ProductPageLoadedEvent: port to an app script in Resources/scripts/product-page-loaded/; swag_bundle.synced is the plugin's own event and stays inside the backend."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\Service\\ErpClient",
+      "kind": "php.service",
+      "verdict": "remote",
+      "target": "app backend",
+      "why": "Supporting service. Moves to the app backend together with the logic that uses it."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\Service\\PriceDecorator",
+      "kind": "php.decorator",
+      "verdict": "blocked",
+      "target": "-",
+      "why": "Decorates Shopware\\Core\\Content\\Product\\SalesChannel\\Price\\ProductPriceCalculator. Apps cannot decorate services. For prices, the product-pricing and cart app script hooks are the closest mechanism."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\Storefront\\Controller\\BundleController",
+      "kind": "php.controller",
+      "verdict": "manual",
+      "target": "Resources/scripts/",
+      "why": "2 route(s) in scope storefront. Port to app script endpoints (storefront-*, store-api-*, api-*) or serve them from the app backend."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\ScheduledTask\\SyncTask",
+      "kind": "php.scheduled-task",
+      "verdict": "remote",
+      "target": "app backend",
+      "why": "Scheduled job. Runs on a scheduler in the app backend."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\ScheduledTask\\SyncTaskHandler",
+      "kind": "php.task-handler",
+      "verdict": "remote",
+      "target": "app backend",
+      "why": "Scheduled job. Runs on a scheduler in the app backend."
+    },
+    {
+      "node": "php:Monolog\\Logger",
+      "kind": "php.service",
+      "verdict": "remote",
+      "target": "app backend",
+      "why": "Supporting service. Moves to the app backend together with the logic that uses it."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\Core\\Content\\Bundle\\BundleCollection",
+      "kind": "php.collection",
+      "verdict": "auto",
+      "target": "-",
+      "why": "Not needed: custom entities use generic entity classes."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\Core\\Content\\Bundle\\BundleEntity",
+      "kind": "php.entity",
+      "verdict": "auto",
+      "target": "-",
+      "why": "Not needed: custom entities use generic entity classes."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\Migration\\Migration1700000000CreateBundle",
+      "kind": "php.migration",
+      "verdict": "auto",
+      "target": "Resources/entities.xml",
+      "why": "Schema is created by Shopware from the custom entity. Existing rows need a one-off data migration (tables are renamed)."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\SwagExamplePlugin",
+      "kind": "php.plugin-class",
+      "verdict": "remote",
+      "target": "manifest.xml <webhooks>",
+      "why": "Lifecycle code becomes handlers for app.deleted, app.installed."
+    },
+    {
+      "node": "php.di-config:src/Resources/config/routes.xml",
+      "kind": "php.di-config",
+      "verdict": "dropped",
+      "target": "-",
+      "why": "Service container configuration. Apps have no container; the backend keeps its own."
+    },
+    {
+      "node": "config.card:erp",
+      "kind": "config.card",
+      "verdict": "auto",
+      "target": "Resources/config/config.xml",
+      "why": "Same file format in apps and plugins."
+    },
+    {
+      "node": "storefront.template:storefront/page/product-detail/buy-widget.html.twig",
+      "kind": "storefront.template",
+      "verdict": "partial",
+      "target": "Resources/views/",
+      "why": "Template is carried. Data it reads from PHP (page extensions, controller variables) has to be provided by an app script."
+    },
+    {
+      "node": "i18n.snippets:de-DE/storefront.de-DE.json",
+      "kind": "i18n.snippets",
+      "verdict": "auto",
+      "target": "Resources/",
+      "why": "Carried unchanged."
+    },
+    {
+      "node": "storefront.bundle:storefront",
+      "kind": "storefront.bundle",
+      "verdict": "auto",
+      "target": "Resources/",
+      "why": "Carried unchanged."
+    },
+    {
+      "node": "admin.bundle:administration",
+      "kind": "admin.bundle",
+      "verdict": "blocked",
+      "target": "-",
+      "why": "Overrides core administration components in-process (sw-product-detail-base). Apps cannot; rebuild these as Meteor Admin SDK extensions."
+    },
+    {
+      "node": "asset.static:public",
+      "kind": "asset.static",
+      "verdict": "auto",
+      "target": "Resources/",
+      "why": "Carried unchanged."
+    },
+    {
+      "node": "meta.docs:docs",
+      "kind": "meta.docs",
+      "verdict": "dropped",
+      "target": "-",
+      "why": "Tests, tooling or documentation; not part of the runtime."
+    },
+    {
+      "node": "residual:legacy",
+      "kind": "residual",
+      "verdict": "manual",
+      "target": "-",
+      "why": "Not understood by the decompiler. Review these files by hand."
+    },
+    {
+      "node": "asset.static:files",
+      "kind": "asset.static",
+      "verdict": "auto",
+      "target": "Resources/",
+      "why": "Carried unchanged."
+    },
+    {
+      "node": "dev.tests:tests",
+      "kind": "dev.tests",
+      "verdict": "dropped",
+      "target": "-",
+      "why": "Tests, tooling or documentation; not part of the runtime."
+    }
+  ],
+  "diagnostics": [
+    {
+      "level": "warning",
+      "code": "RISK_SQL_RAW",
+      "message": "Swag\\ExamplePlugin\\Migration\\Migration1700000000CreateBundle runs SQL directly, bypassing the data abstraction layer.",
+      "node": "php:Swag\\ExamplePlugin\\Migration\\Migration1700000000CreateBundle"
+    },
+    {
+      "level": "warning",
+      "code": "RISK_SQL_RAW",
+      "message": "Swag\\ExamplePlugin\\SwagExamplePlugin runs SQL directly, bypassing the data abstraction layer.",
+      "node": "php:Swag\\ExamplePlugin\\SwagExamplePlugin"
+    },
+    {
+      "level": "warning",
+      "code": "RISK_DI_DYNAMIC",
+      "message": "Swag\\ExamplePlugin\\SwagExamplePlugin fetches services by name at runtime, so its dependencies cannot be listed completely.",
+      "node": "php:Swag\\ExamplePlugin\\SwagExamplePlugin"
+    }
+  ],
+  "surface": {
+    "admin": [
+      "sw-product-detail-base",
+      "swag-bundle",
+      "swag-bundle-list"
+    ],
+    "class": [
+      "Shopware\\Core\\Checkout\\Cart\\Order\\CheckoutOrderPlacedEvent",
+      "Shopware\\Core\\Content\\Product\\ProductDefinition",
+      "Shopware\\Core\\Content\\Product\\ProductEvents",
+      "Shopware\\Core\\Content\\Product\\SalesChannel\\Price\\AbstractProductPriceCalculator",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Entity",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\EntityCollection",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\EntityDefinition",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\EntityIdTrait",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\EntityRepository",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Event\\EntityLoadedEvent",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Event\\EntityWrittenEvent",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\FieldCollection",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\BoolField",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\FkField",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\Flag\\ApiAware",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\Flag\\PrimaryKey",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\Flag\\Required",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\FloatField",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\IdField",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\ManyToOneAssociationField",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\StringField",
+      "Shopware\\Core\\Framework\\DataAbstractionLayer\\Search\\Criteria",
+      "Shopware\\Core\\Framework\\MessageQueue\\ScheduledTask\\ScheduledTask",
+      "Shopware\\Core\\Framework\\MessageQueue\\ScheduledTask\\ScheduledTaskHandler",
+      "Shopware\\Core\\Framework\\Migration\\MigrationStep",
+      "Shopware\\Core\\Framework\\Plugin",
+      "Shopware\\Core\\Framework\\Plugin\\Context\\InstallContext",
+      "Shopware\\Core\\Framework\\Plugin\\Context\\UninstallContext",
+      "Shopware\\Core\\System\\SalesChannel\\SalesChannelContext",
+      "Shopware\\Core\\System\\SystemConfig\\SystemConfigService",
+      "Shopware\\Storefront\\Controller\\StorefrontController",
+      "Shopware\\Storefront\\Page\\Product\\ProductPageLoadedEvent",
+      "Symfony\\Component\\EventDispatcher\\EventSubscriberInterface"
+    ],
+    "entity": [
+      "product",
+      "scheduled_task",
+      "swag_bundle"
+    ],
+    "event": [
+      "checkout.order.placed",
+      "class:Shopware\\Storefront\\Page\\Product\\ProductPageLoadedEvent",
+      "customer.deleted",
+      "product.loaded",
+      "product.written",
+      "swag_bundle.synced"
+    ],
+    "host": [
+      "*",
+      "erp.example.com"
+    ],
+    "route": [
+      "/bundle/{id}",
+      "/bundle/{id}/delete"
+    ],
+    "service": [
+      "Shopware\\Core\\Content\\Product\\SalesChannel\\Price\\ProductPriceCalculator",
+      "Shopware\\Core\\System\\SystemConfig\\SystemConfigService",
+      "Swag\\ExamplePlugin\\Service\\ErpClient",
+      "http_client",
+      "product.repository",
+      "scheduled_task.repository",
+      "service_container",
+      "swag_bundle.repository"
+    ],
+    "storefront-plugin": [
+      "SwagBundle"
+    ],
+    "table": [
+      "swag_bundle",
+      "swag_bundle_product"
+    ],
+    "template": [
+      "@Storefront/storefront/page/product-detail/buy-widget.html.twig",
+      "@Storefront/storefront/page/product-detail/buy-widget.html.twig#page_product_detail_buy_container"
+    ]
+  }
+}

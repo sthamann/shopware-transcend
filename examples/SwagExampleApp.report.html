@@ -1,0 +1,128 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZX recompile report: SwagExampleApp</title><style>
+:root{--bg:#fff;--fg:#17191c;--mute:#667085;--line:#e4e7ec;--card:#f8f9fb;
+--declarative:#2e7d5b;--sandbox:#2b6cb0;--remote:#8a5cd0;--native:#c2410c;--inert:#98a2b3;--opaque:#b42318;
+--auto:#2e7d5b;--partial:#6b8e23;--manual:#b7791f;--blocked:#b42318;--dropped:#98a2b3;
+--lifted:#2e7d5b;--described:#2b6cb0;--carried:#98a2b3}
+@media(prefers-color-scheme:dark){:root{--bg:#111315;--fg:#eceef1;--mute:#98a2b3;--line:#2a2e34;--card:#1a1d21}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);
+font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:32px 24px 64px}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:17px;margin:36px 0 12px}
+.sub{color:var(--mute)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-top:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card b{display:block;font-size:22px}.card>span{color:var(--mute);font-size:13px}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line);margin:6px 0 8px}
+.bar i{display:block}.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600}td.k{white-space:nowrap}code{font:12.5px ui-monospace,Menlo,monospace}
+.tag{display:inline-block;padding:1px 8px;border-radius:9px;color:#fff;font-size:12px;white-space:nowrap}
+.ok{color:var(--auto)}.bad{color:var(--blocked)}.wrap{overflow-x:auto}
+</style></head><body><main>
+<h1>SwagExampleApp <span class=sub>1.4.0</span></h1>
+<div class="sub">shopware-app &middot; source digest <code>574ba888f1480c93</code></div>
+<div class="grid"><div class="card"><b>34</b><span>capabilities in 14 files</span></div><div class="card"><b>94.1%</b><span>of runtime bytes understood</span></div><div class="card"><b><span class="ok">identical</span></b><span>round trip, byte for byte, 14 files</span></div><div class="card"><b><span class="ok">5 / 5</span></b><span>lifted files regenerate from the model</span></div><div class="card"><b>33 / 33</b><span>runtime capabilities placed cloud-safe</span></div></div>
+<h2>Where the capabilities run</h2><div class="bar"><i style="width:41.18%;background:var(--declarative)" title="declarative 14"></i><i style="width:17.65%;background:var(--sandbox)" title="sandbox 6"></i><i style="width:35.29%;background:var(--remote)" title="remote 12"></i><i style="width:2.94%;background:var(--inert)" title="inert 1"></i><i style="width:2.94%;background:var(--opaque)" title="opaque 1"></i></div><div class="legend"><span><i style="background:var(--declarative)"></i>declarative 14</span><span><i style="background:var(--sandbox)"></i>sandbox 6</span><span><i style="background:var(--remote)"></i>remote 12</span><span><i style="background:var(--inert)"></i>inert 1</span><span><i style="background:var(--opaque)"></i>opaque 1</span></div>
+<h2>How much of each file is understood</h2><div class="bar"><i style="width:35.71%;background:var(--lifted)" title="lifted 5"></i><i style="width:50.00%;background:var(--described)" title="described 7"></i><i style="width:14.29%;background:var(--carried)" title="carried 2"></i></div><div class="legend"><span><i style="background:var(--lifted)"></i>lifted 5</span><span><i style="background:var(--described)"></i>described 7</span><span><i style="background:var(--carried)"></i>carried 2</span></div>
+<h2>Placement as a cloud app</h2><div class="bar"><i style="width:97.06%;background:var(--auto)" title="auto 33"></i><i style="width:2.94%;background:var(--dropped)" title="dropped 1"></i></div><div class="legend"><span><i style="background:var(--auto)"></i>auto 33</span><span><i style="background:var(--dropped)"></i>dropped 1</span></div>
+<div class="wrap"><table><tr><th>Verdict</th><th>Capability</th><th>Kind</th><th>What happens</th></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>SwagExampleApp</code></td><td class=k>app.meta</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>setup</code></td><td class=k>app.setup</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>syncProduct</code></td><td class=k>app.action-button</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>exampleModule</code></td><td class=k>app.admin-module</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>main-module</code></td><td class=k>app.main-module</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>base-app-url</code></td><td class=k>app.base-app-url</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>storefront</code></td><td class=k>app.storefront</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>permissions</code></td><td class=k>app.permissions</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>allowed-hosts</code></td><td class=k>app.allowed-hosts</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>swag_example_set</code></td><td class=k>app.custom-field-set</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>product-written</code></td><td class=k>app.webhook</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>order-placed</code></td><td class=k>app.webhook</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>customer-written</code></td><td class=k>app.webhook</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>swag-example</code></td><td class=k>app.cookie</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>example.cookie.group</code></td><td class=k>app.cookie-group</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>examplePay</code></td><td class=k>app.payment-method</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>swag_first_name</code></td><td class=k>app.rule-condition</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>Example tax</code></td><td class=k>app.tax-provider</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>gateways</code></td><td class=k>app.gateways</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>future-section</code></td><td class=k>app.fragment</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>custom_entity_blog</code></td><td class=k>app.custom-entity</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>custom_entity_blog_comment</code></td><td class=k>app.custom-entity</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>swag.blog.published</code></td><td class=k>app.flow-trigger</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>slackmessage</code></td><td class=k>app.flow-action</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>swag-image-text-reversed</code></td><td class=k>app.cms-block</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>basic</code></td><td class=k>config.card</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>cart/discount.twig</code></td><td class=k>app.script</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>product-page-loaded/add-data.twig</code></td><td class=k>app.script</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>rule-conditions/custom-condition.twig</code></td><td class=k>app.script</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>storefront/page/product-detail/index.html.twig</code></td><td class=k>storefront.template</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>storefront.de-DE.json</code></td><td class=k>i18n.snippets</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>storefront</code></td><td class=k>storefront.bundle</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>notes</code></td><td class=k>residual</td><td>Already an app capability.</td></tr>
+<tr><td><span class="tag" style="background:var(--dropped)">dropped</span></td><td><code>docs</code></td><td class=k>meta.docs</td><td>Already an app capability.</td></tr>
+</table></div>
+<h2>Proof obligations in the Lean document</h2><div class="wrap"><table><tr><th>State</th><th>Theorem</th><th>Says</th></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>hooked_is_what_the_target_declares</code></td><td>zxHooked lists exactly the events the target capabilities declare.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>granted_is_what_the_target_declares</code></td><td>zxGranted lists exactly the privileges the target capabilities grant.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>keys_identify_capabilities</code></td><td>Keys rise strictly, so no two capabilities of a list share one.</td></tr>
+<tr><td><span class="tag" style="background:var(--manual)">open</span></td><td class=k><code>target_is_cloud_safe</code></td><td>Nothing in the target runs native or unknown code inside the shop.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>no_event_is_lost</code></td><td>Every event a source capability subscribes to is a webhook of the target or an internal event, unless the capability is deferred (manual, blocked, dropped).</td></tr>
+<tr><td><span class="tag" style="background:var(--manual)">open</span></td><td class=k><code>data_access_is_granted</code></td><td>Every privilege a capability needs is granted by the target.</td></tr>
+<tr><td><span class="tag" style="background:var(--manual)">open</span></td><td class=k><code>everything_is_understood</code></td><td>No source capability is opaque.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>migration_is_complete</code></td><td>No source capability is left manual or blocked.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>round_trip_is_lossless</code></td><td>The document compiles back to the package it was read from. The digests are recorded by the recompiler; Lean checks that they agree.</td></tr>
+</table></div>
+<h2>Findings</h2><div class="wrap"><table><tr><th>Level</th><th>Code</th><th>Message</th></tr>
+<tr><td>error</td><td class=k><code>WEBHOOK_PERMISSION</code></td><td>Webhook &#x27;customer-written&#x27; listens to customer.written but the app has no read permission for &#x27;customer&#x27;.</td></tr>
+<tr><td>warning</td><td class=k><code>SECRET_IN_MANIFEST</code></td><td>The manifest contains an app secret. Shopware allows that for development only.</td></tr>
+</table></div>
+<h2>Capabilities</h2><div class="wrap"><table><tr><th>Tier</th><th>Kind</th><th>Name</th><th>Effects</th></tr>
+<tr><td><span class="tag" style="background:var(--opaque)">opaque</span></td><td class=k>residual</td><td><code>notes</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k>app.action-button</td><td><code>syncProduct</code></td><td><code>admin:action:product.detail.syncProduct, net:out:app.example.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k>app.admin-module</td><td><code>exampleModule</code></td><td><code>admin:module:exampleModule, net:out:app.example.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k>app.base-app-url</td><td><code>base-app-url</code></td><td><code>net:out:app.example.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k>app.flow-action</td><td><code>slackmessage</code></td><td><code>flow:action:slackmessage, net:out:hooks.slack.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k>app.gateways</td><td><code>gateways</code></td><td><code>checkout:gateway, net:out:app.example.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k>app.main-module</td><td><code>main-module</code></td><td><code>net:out:app.example.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k>app.payment-method</td><td><code>examplePay</code></td><td><code>checkout:payment:examplePay, net:out:pay.example.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k>app.setup</td><td><code>setup</code></td><td><code>net:out:app.example.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k>app.tax-provider</td><td><code>Example tax</code></td><td><code>checkout:tax:exampleTax, net:out:tax.example.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k>app.webhook</td><td><code>product-written</code></td><td><code>event:subscribe:product.written, net:out:app.example.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k>app.webhook</td><td><code>order-placed</code></td><td><code>event:subscribe:checkout.order.placed, net:out:app.example.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k>app.webhook</td><td><code>customer-written</code></td><td><code>event:subscribe:customer.written, net:out:app.example.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--sandbox)">sandbox</span></td><td class=k>app.rule-condition</td><td><code>swag_first_name</code></td><td><code>rule:condition:swag_first_name</code></td></tr>
+<tr><td><span class="tag" style="background:var(--sandbox)">sandbox</span></td><td class=k>app.script</td><td><code>cart/discount.twig</code></td><td><code>script:hook:cart</code></td></tr>
+<tr><td><span class="tag" style="background:var(--sandbox)">sandbox</span></td><td class=k>app.script</td><td><code>product-page-loaded/add-data.twig</code></td><td><code>script:hook:product-page-loaded, dal:read:custom_entity_blog, dal:write:product</code></td></tr>
+<tr><td><span class="tag" style="background:var(--sandbox)">sandbox</span></td><td class=k>app.script</td><td><code>rule-conditions/custom-condition.twig</code></td><td><code>script:hook:rule-conditions</code></td></tr>
+<tr><td><span class="tag" style="background:var(--sandbox)">sandbox</span></td><td class=k>storefront.bundle</td><td><code>storefront</code></td><td><code>storefront:plugin:SwagExample, storefront:override:CookieConfiguration</code></td></tr>
+<tr><td><span class="tag" style="background:var(--sandbox)">sandbox</span></td><td class=k>storefront.template</td><td><code>storefront/page/product-detail/index.html.twig</code></td><td><code>twig:extend:@Storefront/storefront/page/product-detail/index.html.twig, twig:block:@Storefront/storefront/page/product-detail/index.html.twig#page_product_detail_headline, twig:block:@Storefront/storefront/page/product-detail/index.html.twig#page_product_detail_tabs</code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>app.allowed-hosts</td><td><code>allowed-hosts</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>app.cms-block</td><td><code>swag-image-text-reversed</code></td><td><code>cms:block:swag-image-text-reversed</code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>app.cookie</td><td><code>swag-example</code></td><td><code>storefront:cookie:swag-example</code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>app.cookie-group</td><td><code>example.cookie.group</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>app.custom-entity</td><td><code>custom_entity_blog</code></td><td><code>dal:define:custom_entity_blog</code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>app.custom-entity</td><td><code>custom_entity_blog_comment</code></td><td><code>dal:define:custom_entity_blog_comment</code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>app.custom-field-set</td><td><code>swag_example_set</code></td><td><code>customfield:set:swag_example_set, dal:extend:order, dal:extend:product</code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>app.flow-trigger</td><td><code>swag.blog.published</code></td><td><code>flow:trigger:swag.blog.published</code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>app.fragment</td><td><code>future-section</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>app.meta</td><td><code>SwagExampleApp</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>app.permissions</td><td><code>permissions</code></td><td><code>dal:read:product, dal:read:order, dal:write:custom_entity_blog, dal:write:product, acl:grant:system_config:read</code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>app.storefront</td><td><code>storefront</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>config.card</td><td><code>basic</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>i18n.snippets</td><td><code>storefront.de-DE.json</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--inert)">inert</span></td><td class=k>meta.docs</td><td><code>docs</code></td><td><code></code></td></tr>
+</table></div>
+<h2>Platform surface the extension depends on</h2><div class="wrap"><table><tr><th>Kind</th><th>Count</th><th>Symbols</th></tr>
+<tr><td class=k>admin</td><td>2</td><td><code>exampleModule, product.detail.syncProduct</code></td></tr>
+<tr><td class=k>cms</td><td>1</td><td><code>swag-image-text-reversed</code></td></tr>
+<tr><td class=k>entity</td><td>4</td><td><code>custom_entity_blog, custom_entity_blog_comment, order, product</code></td></tr>
+<tr><td class=k>event</td><td>3</td><td><code>checkout.order.placed, customer.written, product.written</code></td></tr>
+<tr><td class=k>host</td><td>4</td><td><code>app.example.com, hooks.slack.com, pay.example.com, tax.example.com</code></td></tr>
+<tr><td class=k>script-hook</td><td>3</td><td><code>cart, product-page-loaded, rule-conditions</code></td></tr>
+<tr><td class=k>storefront-plugin</td><td>3</td><td><code>CookieConfiguration, SwagExample, swag-example</code></td></tr>
+<tr><td class=k>template</td><td>3</td><td><code>@Storefront/storefront/page/product-detail/index.html.twig, @Storefront/storefront/page/product-detail/index.html.twig#page_product_detail_headline, @Storefront/storefront/page/product-detail/index.html.twig#page_product_detail_tabs</code></td></tr>
+</table></div>
+</main></body></html>

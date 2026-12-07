@@ -1,0 +1,7 @@
+{# Ten percent off when the cart holds more than three items. #}
+{% if services.cart.items.count > 3 %}
+    {% set price = services.cart.price.create({
+        'default': { 'gross': -10.0, 'net': -8.4 }
+    }) %}
+    {% do services.cart.discount('swag-example-discount', 'percentage', -10, 'cart.discount.label'|trans) %}
+{% endif %}

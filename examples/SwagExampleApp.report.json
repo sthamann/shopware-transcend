@@ -1,0 +1,391 @@
+{
+  "meta": {
+    "zx": "1.0",
+    "name": "SwagExampleApp",
+    "version": "1.4.0",
+    "origin": "shopware-app",
+    "sourceDigest": "574ba888f1480c9396cdd4966152733f037da3acd51f328a5c17dc5a3d3805dc",
+    "archiveRoot": ""
+  },
+  "stats": {
+    "nodes": 34,
+    "files": 14,
+    "tiers": {
+      "declarative": 14,
+      "sandbox": 6,
+      "remote": 12,
+      "native": 0,
+      "inert": 1,
+      "opaque": 1
+    },
+    "modes": {
+      "lifted": {
+        "files": 5,
+        "bytes": 10601
+      },
+      "described": {
+        "files": 7,
+        "bytes": 1618
+      },
+      "carried": {
+        "files": 2,
+        "bytes": 858
+      }
+    },
+    "understood": 0.9409,
+    "kinds": {
+      "app.webhook": 3,
+      "app.script": 3,
+      "app.custom-entity": 2,
+      "app.meta": 1,
+      "app.setup": 1,
+      "app.action-button": 1,
+      "app.admin-module": 1,
+      "app.main-module": 1,
+      "app.base-app-url": 1,
+      "app.storefront": 1,
+      "app.permissions": 1,
+      "app.allowed-hosts": 1,
+      "app.custom-field-set": 1,
+      "app.cookie": 1,
+      "app.cookie-group": 1,
+      "app.payment-method": 1,
+      "app.rule-condition": 1,
+      "app.tax-provider": 1,
+      "app.gateways": 1,
+      "app.fragment": 1,
+      "app.flow-trigger": 1,
+      "app.flow-action": 1,
+      "app.cms-block": 1,
+      "config.card": 1,
+      "storefront.template": 1,
+      "i18n.snippets": 1,
+      "storefront.bundle": 1,
+      "meta.docs": 1,
+      "residual": 1
+    },
+    "diagnostics": {
+      "error": 1,
+      "warning": 1
+    }
+  },
+  "proof": {
+    "identical": true,
+    "files": 14,
+    "missing": [],
+    "extra": [],
+    "changed": [],
+    "sourceDigest": "574ba888f1480c9396cdd4966152733f037da3acd51f328a5c17dc5a3d3805dc",
+    "outputDigest": "574ba888f1480c9396cdd4966152733f037da3acd51f328a5c17dc5a3d3805dc",
+    "lifted": 5,
+    "modelComplete": true,
+    "modelFailed": []
+  },
+  "placement": {
+    "counts": {
+      "auto": 33,
+      "partial": 0,
+      "remote": 0,
+      "manual": 0,
+      "blocked": 0,
+      "dropped": 1
+    },
+    "runtime": 33,
+    "cloudReady": true
+  },
+  "plan": [
+    {
+      "node": "app.meta:SwagExampleApp",
+      "kind": "app.meta",
+      "verdict": "auto",
+      "target": "app.meta",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.setup:setup",
+      "kind": "app.setup",
+      "verdict": "auto",
+      "target": "app.setup",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.action-button:syncProduct",
+      "kind": "app.action-button",
+      "verdict": "auto",
+      "target": "app.action-button",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.admin-module:exampleModule",
+      "kind": "app.admin-module",
+      "verdict": "auto",
+      "target": "app.admin-module",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.main-module:main-module",
+      "kind": "app.main-module",
+      "verdict": "auto",
+      "target": "app.main-module",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.base-app-url:base-app-url",
+      "kind": "app.base-app-url",
+      "verdict": "auto",
+      "target": "app.base-app-url",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.storefront:storefront",
+      "kind": "app.storefront",
+      "verdict": "auto",
+      "target": "app.storefront",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.permissions:permissions",
+      "kind": "app.permissions",
+      "verdict": "auto",
+      "target": "app.permissions",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.allowed-hosts:allowed-hosts",
+      "kind": "app.allowed-hosts",
+      "verdict": "auto",
+      "target": "app.allowed-hosts",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.custom-field-set:swag_example_set",
+      "kind": "app.custom-field-set",
+      "verdict": "auto",
+      "target": "app.custom-field-set",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.webhook:product-written",
+      "kind": "app.webhook",
+      "verdict": "auto",
+      "target": "app.webhook",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.webhook:order-placed",
+      "kind": "app.webhook",
+      "verdict": "auto",
+      "target": "app.webhook",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.webhook:customer-written",
+      "kind": "app.webhook",
+      "verdict": "auto",
+      "target": "app.webhook",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.cookie:swag-example",
+      "kind": "app.cookie",
+      "verdict": "auto",
+      "target": "app.cookie",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.cookie-group:example.cookie.group",
+      "kind": "app.cookie-group",
+      "verdict": "auto",
+      "target": "app.cookie-group",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.payment-method:examplePay",
+      "kind": "app.payment-method",
+      "verdict": "auto",
+      "target": "app.payment-method",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.rule-condition:swag_first_name",
+      "kind": "app.rule-condition",
+      "verdict": "auto",
+      "target": "app.rule-condition",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.tax-provider:Example tax",
+      "kind": "app.tax-provider",
+      "verdict": "auto",
+      "target": "app.tax-provider",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.gateways:gateways",
+      "kind": "app.gateways",
+      "verdict": "auto",
+      "target": "app.gateways",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.fragment:future-section",
+      "kind": "app.fragment",
+      "verdict": "auto",
+      "target": "app.fragment",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.custom-entity:custom_entity_blog",
+      "kind": "app.custom-entity",
+      "verdict": "auto",
+      "target": "app.custom-entity",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.custom-entity:custom_entity_blog_comment",
+      "kind": "app.custom-entity",
+      "verdict": "auto",
+      "target": "app.custom-entity",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.flow-trigger:swag.blog.published",
+      "kind": "app.flow-trigger",
+      "verdict": "auto",
+      "target": "app.flow-trigger",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.flow-action:slackmessage",
+      "kind": "app.flow-action",
+      "verdict": "auto",
+      "target": "app.flow-action",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.cms-block:swag-image-text-reversed",
+      "kind": "app.cms-block",
+      "verdict": "auto",
+      "target": "app.cms-block",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "config.card:basic",
+      "kind": "config.card",
+      "verdict": "auto",
+      "target": "config.card",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.script:cart/discount.twig",
+      "kind": "app.script",
+      "verdict": "auto",
+      "target": "app.script",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.script:product-page-loaded/add-data.twig",
+      "kind": "app.script",
+      "verdict": "auto",
+      "target": "app.script",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.script:rule-conditions/custom-condition.twig",
+      "kind": "app.script",
+      "verdict": "auto",
+      "target": "app.script",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "storefront.template:storefront/page/product-detail/index.html.twig",
+      "kind": "storefront.template",
+      "verdict": "auto",
+      "target": "storefront.template",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "i18n.snippets:storefront.de-DE.json",
+      "kind": "i18n.snippets",
+      "verdict": "auto",
+      "target": "i18n.snippets",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "storefront.bundle:storefront",
+      "kind": "storefront.bundle",
+      "verdict": "auto",
+      "target": "storefront.bundle",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "meta.docs:docs",
+      "kind": "meta.docs",
+      "verdict": "dropped",
+      "target": "meta.docs",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "residual:notes",
+      "kind": "residual",
+      "verdict": "auto",
+      "target": "residual",
+      "why": "Already an app capability."
+    }
+  ],
+  "diagnostics": [
+    {
+      "level": "error",
+      "code": "WEBHOOK_PERMISSION",
+      "message": "Webhook 'customer-written' listens to customer.written but the app has no read permission for 'customer'.",
+      "node": "app.webhook:customer-written"
+    },
+    {
+      "level": "warning",
+      "code": "SECRET_IN_MANIFEST",
+      "message": "The manifest contains an app secret. Shopware allows that for development only.",
+      "node": "app.setup:setup"
+    }
+  ],
+  "surface": {
+    "admin": [
+      "exampleModule",
+      "product.detail.syncProduct"
+    ],
+    "cms": [
+      "swag-image-text-reversed"
+    ],
+    "entity": [
+      "custom_entity_blog",
+      "custom_entity_blog_comment",
+      "order",
+      "product"
+    ],
+    "event": [
+      "checkout.order.placed",
+      "customer.written",
+      "product.written"
+    ],
+    "host": [
+      "app.example.com",
+      "hooks.slack.com",
+      "pay.example.com",
+      "tax.example.com"
+    ],
+    "script-hook": [
+      "cart",
+      "product-page-loaded",
+      "rule-conditions"
+    ],
+    "storefront-plugin": [
+      "CookieConfiguration",
+      "SwagExample",
+      "swag-example"
+    ],
+    "template": [
+      "@Storefront/storefront/page/product-detail/index.html.twig",
+      "@Storefront/storefront/page/product-detail/index.html.twig#page_product_detail_headline",
+      "@Storefront/storefront/page/product-detail/index.html.twig#page_product_detail_tabs"
+    ]
+  }
+}

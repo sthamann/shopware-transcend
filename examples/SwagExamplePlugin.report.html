@@ -1,0 +1,120 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZX recompile report: SwagExamplePlugin</title><style>
+:root{--bg:#fff;--fg:#17191c;--mute:#667085;--line:#e4e7ec;--card:#f8f9fb;
+--declarative:#2e7d5b;--sandbox:#2b6cb0;--remote:#8a5cd0;--native:#c2410c;--inert:#98a2b3;--opaque:#b42318;
+--auto:#2e7d5b;--partial:#6b8e23;--manual:#b7791f;--blocked:#b42318;--dropped:#98a2b3;
+--lifted:#2e7d5b;--described:#2b6cb0;--carried:#98a2b3}
+@media(prefers-color-scheme:dark){:root{--bg:#111315;--fg:#eceef1;--mute:#98a2b3;--line:#2a2e34;--card:#1a1d21}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);
+font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:32px 24px 64px}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:17px;margin:36px 0 12px}
+.sub{color:var(--mute)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-top:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card b{display:block;font-size:22px}.card>span{color:var(--mute);font-size:13px}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line);margin:6px 0 8px}
+.bar i{display:block}.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600}td.k{white-space:nowrap}code{font:12.5px ui-monospace,Menlo,monospace}
+.tag{display:inline-block;padding:1px 8px;border-radius:9px;color:#fff;font-size:12px;white-space:nowrap}
+.ok{color:var(--auto)}.bad{color:var(--blocked)}.wrap{overflow-x:auto}
+</style></head><body><main>
+<h1>SwagExamplePlugin <span class=sub>2.1.0</span></h1>
+<div class="sub">shopware-plugin &middot; source digest <code>81dfb57052678d1a</code></div>
+<div class="grid"><div class="card"><b>25</b><span>capabilities in 25 files</span></div><div class="card"><b>98.9%</b><span>of runtime bytes understood</span></div><div class="card"><b><span class="ok">identical</span></b><span>round trip, byte for byte, 25 files</span></div><div class="card"><b><span class="ok">3 / 3</span></b><span>lifted files regenerate from the model</span></div><div class="card"><b>16 / 21</b><span>runtime capabilities placed cloud-safe</span></div></div>
+<h2>Where the capabilities run</h2><div class="bar"><i style="width:20.00%;background:var(--declarative)" title="declarative 5"></i><i style="width:8.00%;background:var(--sandbox)" title="sandbox 2"></i><i style="width:60.00%;background:var(--native)" title="native 15"></i><i style="width:8.00%;background:var(--inert)" title="inert 2"></i><i style="width:4.00%;background:var(--opaque)" title="opaque 1"></i></div><div class="legend"><span><i style="background:var(--declarative)"></i>declarative 5</span><span><i style="background:var(--sandbox)"></i>sandbox 2</span><span><i style="background:var(--native)"></i>native 15</span><span><i style="background:var(--inert)"></i>inert 2</span><span><i style="background:var(--opaque)"></i>opaque 1</span></div>
+<h2>How much of each file is understood</h2><div class="bar"><i style="width:12.00%;background:var(--lifted)" title="lifted 3"></i><i style="width:68.00%;background:var(--described)" title="described 17"></i><i style="width:20.00%;background:var(--carried)" title="carried 5"></i></div><div class="legend"><span><i style="background:var(--lifted)"></i>lifted 3</span><span><i style="background:var(--described)"></i>described 17</span><span><i style="background:var(--carried)"></i>carried 5</span></div>
+<h2>Placement as a cloud app</h2><div class="bar"><i style="width:36.00%;background:var(--auto)" title="auto 9"></i><i style="width:8.00%;background:var(--partial)" title="partial 2"></i><i style="width:20.00%;background:var(--remote)" title="remote 5"></i><i style="width:8.00%;background:var(--manual)" title="manual 2"></i><i style="width:12.00%;background:var(--blocked)" title="blocked 3"></i><i style="width:16.00%;background:var(--dropped)" title="dropped 4"></i></div><div class="legend"><span><i style="background:var(--auto)"></i>auto 9</span><span><i style="background:var(--partial)"></i>partial 2</span><span><i style="background:var(--remote)"></i>remote 5</span><span><i style="background:var(--manual)"></i>manual 2</span><span><i style="background:var(--blocked)"></i>blocked 3</span><span><i style="background:var(--dropped)"></i>dropped 4</span></div>
+<div class="wrap"><table><tr><th>Verdict</th><th>Capability</th><th>Kind</th><th>What happens</th></tr>
+<tr><td><span class="tag" style="background:var(--blocked)">blocked</span></td><td><code>OrderSubscriber</code></td><td class=k>php.subscriber</td><td>Handlers run in the app backend. product.loaded runs at read time; webhooks are asynchronous, so there is no equivalent; ProductPageLoadedEvent: port to an app script in Resources/scripts/product-page-loaded/; swag_bundle.synced is the plugin&#x27;s own event and stays inside the backend.</td></tr>
+<tr><td><span class="tag" style="background:var(--blocked)">blocked</span></td><td><code>PriceDecorator</code></td><td class=k>php.decorator</td><td>Decorates Shopware\Core\Content\Product\SalesChannel\Price\ProductPriceCalculator. Apps cannot decorate services. For prices, the product-pricing and cart app script hooks are the closest mechanism.</td></tr>
+<tr><td><span class="tag" style="background:var(--blocked)">blocked</span></td><td><code>administration</code></td><td class=k>admin.bundle</td><td>Overrides core administration components in-process (sw-product-detail-base). Apps cannot; rebuild these as Meteor Admin SDK extensions.</td></tr>
+<tr><td><span class="tag" style="background:var(--manual)">manual</span></td><td><code>BundleController</code></td><td class=k>php.controller</td><td>2 route(s) in scope storefront. Port to app script endpoints (storefront-*, store-api-*, api-*) or serve them from the app backend.</td></tr>
+<tr><td><span class="tag" style="background:var(--manual)">manual</span></td><td><code>legacy</code></td><td class=k>residual</td><td>Not understood by the decompiler. Review these files by hand.</td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td><code>ErpClient</code></td><td class=k>php.service</td><td>Supporting service. Moves to the app backend together with the logic that uses it.</td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td><code>SyncTask</code></td><td class=k>php.scheduled-task</td><td>Scheduled job. Runs on a scheduler in the app backend.</td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td><code>SyncTaskHandler</code></td><td class=k>php.task-handler</td><td>Scheduled job. Runs on a scheduler in the app backend.</td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td><code>Logger</code></td><td class=k>php.service</td><td>Supporting service. Moves to the app backend together with the logic that uses it.</td></tr>
+<tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td><code>SwagExamplePlugin</code></td><td class=k>php.plugin-class</td><td>Lifecycle code becomes handlers for app.deleted, app.installed.</td></tr>
+<tr><td><span class="tag" style="background:var(--partial)">partial</span></td><td><code>BundleDefinition</code></td><td class=k>php.entity-definition</td><td>Entity &#x27;swag_bundle&#x27; becomes &#x27;custom_entity_swag_bundle&#x27;. 1 association(s) generated; check reference and on-delete.</td></tr>
+<tr><td><span class="tag" style="background:var(--partial)">partial</span></td><td><code>storefront/page/product-detail/buy-widget.html.twig</code></td><td class=k>storefront.template</td><td>Template is carried. Data it reads from PHP (page extensions, controller variables) has to be provided by an app script.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>swag/example-plugin</code></td><td class=k>plugin.meta</td><td>Name, label, version and licence taken from composer.json.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>BundleCollection</code></td><td class=k>php.collection</td><td>Not needed: custom entities use generic entity classes.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>BundleEntity</code></td><td class=k>php.entity</td><td>Not needed: custom entities use generic entity classes.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>Migration1700000000CreateBundle</code></td><td class=k>php.migration</td><td>Schema is created by Shopware from the custom entity. Existing rows need a one-off data migration (tables are renamed).</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>erp</code></td><td class=k>config.card</td><td>Same file format in apps and plugins.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>de-DE/storefront.de-DE.json</code></td><td class=k>i18n.snippets</td><td>Carried unchanged.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>storefront</code></td><td class=k>storefront.bundle</td><td>Carried unchanged.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>public</code></td><td class=k>asset.static</td><td>Carried unchanged.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>files</code></td><td class=k>asset.static</td><td>Carried unchanged.</td></tr>
+<tr><td><span class="tag" style="background:var(--dropped)">dropped</span></td><td><code>parameters</code></td><td class=k>php.di-fragment</td><td>Service container configuration. Apps have no container; the backend keeps its own.</td></tr>
+<tr><td><span class="tag" style="background:var(--dropped)">dropped</span></td><td><code>src/Resources/config/routes.xml</code></td><td class=k>php.di-config</td><td>Service container configuration. Apps have no container; the backend keeps its own.</td></tr>
+<tr><td><span class="tag" style="background:var(--dropped)">dropped</span></td><td><code>docs</code></td><td class=k>meta.docs</td><td>Tests, tooling or documentation; not part of the runtime.</td></tr>
+<tr><td><span class="tag" style="background:var(--dropped)">dropped</span></td><td><code>tests</code></td><td class=k>dev.tests</td><td>Tests, tooling or documentation; not part of the runtime.</td></tr>
+</table></div>
+<h2>What the app backend has to implement</h2><div class="wrap"><table><tr><th>Event</th><th>Endpoint</th><th>Original handler</th></tr>
+<tr><td><code>checkout.order.placed</code></td><td><code>https://backend.example/webhook/checkout-order-placed</code></td><td>OrderSubscriber::onOrderPlaced</td></tr>
+<tr><td><code>product.written</code></td><td><code>https://backend.example/webhook/product-written</code></td><td>OrderSubscriber::onProductWritten</td></tr>
+<tr><td><code>customer.deleted</code></td><td><code>https://backend.example/webhook/customer-deleted</code></td><td>OrderSubscriber::onCustomerDeleted</td></tr>
+<tr><td><code>app.deleted</code></td><td><code>https://backend.example/webhook/app-deleted</code></td><td>SwagExamplePlugin::lifecycle</td></tr>
+<tr><td><code>app.installed</code></td><td><code>https://backend.example/webhook/app-installed</code></td><td>SwagExamplePlugin::lifecycle</td></tr>
+</table></div>
+<h2>Proof obligations in the Lean document</h2><div class="wrap"><table><tr><th>State</th><th>Theorem</th><th>Says</th></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>hooked_is_what_the_target_declares</code></td><td>zxHooked lists exactly the events the target capabilities declare.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>granted_is_what_the_target_declares</code></td><td>zxGranted lists exactly the privileges the target capabilities grant.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>keys_identify_capabilities</code></td><td>Keys rise strictly, so no two capabilities of a list share one.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>target_is_cloud_safe</code></td><td>Nothing in the target runs native or unknown code inside the shop.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>no_event_is_lost</code></td><td>Every event a source capability subscribes to is a webhook of the target or an internal event, unless the capability is deferred (manual, blocked, dropped).</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>data_access_is_granted</code></td><td>Every privilege a capability needs is granted by the target.</td></tr>
+<tr><td><span class="tag" style="background:var(--manual)">open</span></td><td class=k><code>everything_is_understood</code></td><td>No source capability is opaque.</td></tr>
+<tr><td><span class="tag" style="background:var(--manual)">open</span></td><td class=k><code>migration_is_complete</code></td><td>No source capability is left manual or blocked.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>round_trip_is_lossless</code></td><td>The document compiles back to the package it was read from. The digests are recorded by the recompiler; Lean checks that they agree.</td></tr>
+</table></div>
+<h2>Findings</h2><div class="wrap"><table><tr><th>Level</th><th>Code</th><th>Message</th></tr>
+<tr><td>warning</td><td class=k><code>RISK_SQL_RAW</code></td><td>Swag\ExamplePlugin\Migration\Migration1700000000CreateBundle runs SQL directly, bypassing the data abstraction layer.</td></tr>
+<tr><td>warning</td><td class=k><code>RISK_SQL_RAW</code></td><td>Swag\ExamplePlugin\SwagExamplePlugin runs SQL directly, bypassing the data abstraction layer.</td></tr>
+<tr><td>warning</td><td class=k><code>RISK_DI_DYNAMIC</code></td><td>Swag\ExamplePlugin\SwagExamplePlugin fetches services by name at runtime, so its dependencies cannot be listed completely.</td></tr>
+</table></div>
+<h2>Capabilities</h2><div class="wrap"><table><tr><th>Tier</th><th>Kind</th><th>Name</th><th>Effects</th></tr>
+<tr><td><span class="tag" style="background:var(--opaque)">opaque</span></td><td class=k>residual</td><td><code>legacy</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>admin.bundle</td><td><code>administration</code></td><td><code>admin:override:sw-product-detail-base, admin:module:swag-bundle, admin:register:swag-bundle-list</code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.collection</td><td><code>BundleCollection</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.controller</td><td><code>BundleController</code></td><td><code>route:define:/bundle/{id}, route:define:/bundle/{id}/delete, dal:read:swag_bundle, dal:delete:swag_bundle</code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.decorator</td><td><code>PriceDecorator</code></td><td><code>service:decorate:Shopware\Core\Content\Product\SalesChannel\Price\ProductPriceCalculator</code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.di-config</td><td><code>src/Resources/config/routes.xml</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.di-fragment</td><td><code>parameters</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.entity</td><td><code>BundleEntity</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.entity-definition</td><td><code>BundleDefinition</code></td><td><code>dal:define:swag_bundle</code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.migration</td><td><code>Migration1700000000CreateBundle</code></td><td><code>sql:schema:swag_bundle, sql:raw</code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.plugin-class</td><td><code>SwagExamplePlugin</code></td><td><code>sql:schema:swag_bundle_product, sql:schema:swag_bundle, sql:raw, di:dynamic</code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.scheduled-task</td><td><code>SyncTask</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.service</td><td><code>ErpClient</code></td><td><code>config:read, net:out:*, config:write, net:out:erp.example.com</code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.service</td><td><code>Logger</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.subscriber</td><td><code>OrderSubscriber</code></td><td><code>event:subscribe:checkout.order.placed, event:subscribe:product.written, event:subscribe:product.loaded, event:subscribe:class:Shopware\Storefront\Page\Product\ProductPageLoadedEvent, event:subscribe:swag_bundle.synced, event:subscribe:customer.deleted, dal:read:product, dal:write:product ...</code></td></tr>
+<tr><td><span class="tag" style="background:var(--native)">native</span></td><td class=k>php.task-handler</td><td><code>SyncTaskHandler</code></td><td><code>dal:read:scheduled_task</code></td></tr>
+<tr><td><span class="tag" style="background:var(--sandbox)">sandbox</span></td><td class=k>storefront.bundle</td><td><code>storefront</code></td><td><code>storefront:plugin:SwagBundle</code></td></tr>
+<tr><td><span class="tag" style="background:var(--sandbox)">sandbox</span></td><td class=k>storefront.template</td><td><code>storefront/page/product-detail/buy-widget.html.twig</code></td><td><code>twig:extend:@Storefront/storefront/page/product-detail/buy-widget.html.twig, twig:block:@Storefront/storefront/page/product-detail/buy-widget.html.twig#page_product_detail_buy_container</code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>asset.static</td><td><code>public</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>asset.static</td><td><code>files</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>config.card</td><td><code>erp</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>i18n.snippets</td><td><code>de-DE/storefront.de-DE.json</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--declarative)">declarative</span></td><td class=k>plugin.meta</td><td><code>swag/example-plugin</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--inert)">inert</span></td><td class=k>dev.tests</td><td><code>tests</code></td><td><code></code></td></tr>
+<tr><td><span class="tag" style="background:var(--inert)">inert</span></td><td class=k>meta.docs</td><td><code>docs</code></td><td><code></code></td></tr>
+</table></div>
+<h2>Platform surface the extension depends on</h2><div class="wrap"><table><tr><th>Kind</th><th>Count</th><th>Symbols</th></tr>
+<tr><td class=k>admin</td><td>3</td><td><code>sw-product-detail-base, swag-bundle, swag-bundle-list</code></td></tr>
+<tr><td class=k>class</td><td>33</td><td><code>Shopware\Core\Checkout\Cart\Order\CheckoutOrderPlacedEvent, Shopware\Core\Content\Product\ProductDefinition, Shopware\Core\Content\Product\ProductEvents, Shopware\Core\Content\Product\SalesChannel\Price\AbstractProductPriceCalculator, Shopware\Core\Framework\DataAbstractionLayer\Entity, Shopware\Core\Framework\DataAbstractionLayer\EntityCollection, Shopware\Core\Framework\DataAbstractionLayer\EntityDefinition, Shopware\Core\Framework\DataAbstractionLayer\EntityIdTrait, Shopware\Core\Framework\DataAbstractionLayer\EntityRepository, Shopware\Core\Framework\DataAbstractionLayer\Event\EntityLoadedEvent, Shopware\Core\Framework\DataAbstractionLayer\Event\EntityWrittenEvent, Shopware\Core\Framework\DataAbstractionLayer\FieldCollection ... (+21)</code></td></tr>
+<tr><td class=k>entity</td><td>3</td><td><code>product, scheduled_task, swag_bundle</code></td></tr>
+<tr><td class=k>event</td><td>6</td><td><code>checkout.order.placed, class:Shopware\Storefront\Page\Product\ProductPageLoadedEvent, customer.deleted, product.loaded, product.written, swag_bundle.synced</code></td></tr>
+<tr><td class=k>host</td><td>2</td><td><code>*, erp.example.com</code></td></tr>
+<tr><td class=k>route</td><td>2</td><td><code>/bundle/{id}, /bundle/{id}/delete</code></td></tr>
+<tr><td class=k>service</td><td>8</td><td><code>Shopware\Core\Content\Product\SalesChannel\Price\ProductPriceCalculator, Shopware\Core\System\SystemConfig\SystemConfigService, Swag\ExamplePlugin\Service\ErpClient, http_client, product.repository, scheduled_task.repository, service_container, swag_bundle.repository</code></td></tr>
+<tr><td class=k>storefront-plugin</td><td>1</td><td><code>SwagBundle</code></td></tr>
+<tr><td class=k>table</td><td>2</td><td><code>swag_bundle, swag_bundle_product</code></td></tr>
+<tr><td class=k>template</td><td>2</td><td><code>@Storefront/storefront/page/product-detail/buy-widget.html.twig, @Storefront/storefront/page/product-detail/buy-widget.html.twig#page_product_detail_buy_container</code></td></tr>
+</table></div>
+</main></body></html>

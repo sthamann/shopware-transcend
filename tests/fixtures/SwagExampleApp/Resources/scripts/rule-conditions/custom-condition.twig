@@ -1,0 +1,4 @@
+{% if scope.salesChannelContext.customer is not defined %}
+    {% return false %}
+{% endif %}
+{% return compare('=', scope.salesChannelContext.customer.firstName, firstName) %}

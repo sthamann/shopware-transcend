@@ -1,0 +1,55 @@
+<?xml version="1.0" ?>
+<container xmlns="http://symfony.com/schema/dic/services"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:schemaLocation="http://symfony.com/schema/dic/services http://symfony.com/schema/dic/services/services-1.0.xsd">
+
+    <parameters>
+        <parameter key="swag_example.erp_timeout">5</parameter>
+    </parameters>
+
+    <services>
+        <!-- data abstraction layer -->
+        <service id="Swag\ExamplePlugin\Core\Content\Bundle\BundleDefinition">
+            <tag name="shopware.entity.definition" entity="swag_bundle"/>
+        </service>
+
+        <service id="Swag\ExamplePlugin\Subscriber\OrderSubscriber">
+            <argument type="service" id="swag_bundle.repository"/>
+            <argument type="service" id="product.repository"/>
+            <argument type="service" id="Swag\ExamplePlugin\Service\ErpClient"/>
+            <tag name="kernel.event_subscriber"/>
+        </service>
+
+        <service id="Swag\ExamplePlugin\Service\ErpClient">
+            <argument type="service" id="http_client"/>
+            <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
+            <argument>%swag_example.erp_timeout%</argument>
+        </service>
+
+        <service id="Swag\ExamplePlugin\Service\PriceDecorator"
+                 decorates="Shopware\Core\Content\Product\SalesChannel\Price\ProductPriceCalculator">
+            <argument type="service" id=".inner"/>
+        </service>
+
+        <service id="Swag\ExamplePlugin\Storefront\Controller\BundleController" public="true">
+            <argument type="service" id="swag_bundle.repository"/>
+            <call method="setContainer">
+                <argument type="service" id="service_container"/>
+            </call>
+        </service>
+
+        <service id="Swag\ExamplePlugin\ScheduledTask\SyncTask">
+            <tag name="shopware.scheduled.task"/>
+        </service>
+
+        <service id="Swag\ExamplePlugin\ScheduledTask\SyncTaskHandler">
+            <argument type="service" id="scheduled_task.repository"/>
+            <argument type="service" id="Swag\ExamplePlugin\Service\ErpClient"/>
+            <tag name="messenger.message_handler"/>
+        </service>
+
+        <service id="swag_example.logger" class="Monolog\Logger">
+            <argument type="string">swag_example</argument>
+        </service>
+    </services>
+</container>

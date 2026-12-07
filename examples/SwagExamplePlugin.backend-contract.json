@@ -1,0 +1,169 @@
+{
+  "backend": "https://backend.example",
+  "registration": "https://backend.example/register",
+  "webhooks": [
+    {
+      "event": "checkout.order.placed",
+      "url": "https://backend.example/webhook/checkout-order-placed",
+      "handlers": [
+        {
+          "class": "Swag\\ExamplePlugin\\Subscriber\\OrderSubscriber",
+          "method": "onOrderPlaced",
+          "priority": 100
+        }
+      ]
+    },
+    {
+      "event": "product.written",
+      "url": "https://backend.example/webhook/product-written",
+      "handlers": [
+        {
+          "class": "Swag\\ExamplePlugin\\Subscriber\\OrderSubscriber",
+          "method": "onProductWritten",
+          "priority": 0
+        }
+      ]
+    },
+    {
+      "event": "customer.deleted",
+      "url": "https://backend.example/webhook/customer-deleted",
+      "handlers": [
+        {
+          "class": "Swag\\ExamplePlugin\\Subscriber\\OrderSubscriber",
+          "method": "onCustomerDeleted",
+          "priority": 0
+        }
+      ]
+    },
+    {
+      "event": "app.deleted",
+      "url": "https://backend.example/webhook/app-deleted",
+      "handlers": [
+        {
+          "class": "Swag\\ExamplePlugin\\SwagExamplePlugin",
+          "method": "lifecycle",
+          "priority": 0
+        }
+      ]
+    },
+    {
+      "event": "app.installed",
+      "url": "https://backend.example/webhook/app-installed",
+      "handlers": [
+        {
+          "class": "Swag\\ExamplePlugin\\SwagExamplePlugin",
+          "method": "lifecycle",
+          "priority": 0
+        }
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "name": "swag_example.sync",
+      "interval": 3600,
+      "class": "Swag\\ExamplePlugin\\ScheduledTask\\SyncTask"
+    }
+  ],
+  "adminModules": [
+    {
+      "name": "swag-bundle",
+      "source": "https://backend.example/admin/swag-bundle"
+    }
+  ],
+  "code": [
+    {
+      "class": "Swag\\ExamplePlugin\\Subscriber\\OrderSubscriber",
+      "kind": "php.subscriber",
+      "files": [
+        "src/Resources/config/services.xml",
+        "src/Subscriber/OrderSubscriber.php"
+      ],
+      "effects": [
+        "event:subscribe:checkout.order.placed",
+        "event:subscribe:product.written",
+        "event:subscribe:product.loaded",
+        "event:subscribe:class:Shopware\\Storefront\\Page\\Product\\ProductPageLoadedEvent",
+        "event:subscribe:swag_bundle.synced",
+        "event:subscribe:customer.deleted"
+      ]
+    },
+    {
+      "class": "Swag\\ExamplePlugin\\Service\\ErpClient",
+      "kind": "php.service",
+      "files": [
+        "src/Resources/config/services.xml",
+        "src/Service/ErpClient.php"
+      ],
+      "effects": [
+        "config:read",
+        "net:out:*",
+        "config:write",
+        "net:out:erp.example.com"
+      ]
+    },
+    {
+      "class": "Swag\\ExamplePlugin\\Service\\PriceDecorator",
+      "kind": "php.decorator",
+      "files": [
+        "src/Resources/config/services.xml",
+        "src/Service/PriceDecorator.php"
+      ],
+      "effects": [
+        "service:decorate:Shopware\\Core\\Content\\Product\\SalesChannel\\Price\\ProductPriceCalculator"
+      ]
+    },
+    {
+      "class": "Swag\\ExamplePlugin\\Storefront\\Controller\\BundleController",
+      "kind": "php.controller",
+      "files": [
+        "src/Resources/config/services.xml",
+        "src/Storefront/Controller/BundleController.php"
+      ],
+      "effects": [
+        "route:define:/bundle/{id}",
+        "route:define:/bundle/{id}/delete"
+      ]
+    },
+    {
+      "class": "Swag\\ExamplePlugin\\ScheduledTask\\SyncTask",
+      "kind": "php.scheduled-task",
+      "files": [
+        "src/Resources/config/services.xml",
+        "src/ScheduledTask/SyncTask.php"
+      ],
+      "effects": []
+    },
+    {
+      "class": "Swag\\ExamplePlugin\\ScheduledTask\\SyncTaskHandler",
+      "kind": "php.task-handler",
+      "files": [
+        "src/Resources/config/services.xml",
+        "src/ScheduledTask/SyncTaskHandler.php"
+      ],
+      "effects": []
+    },
+    {
+      "class": "Monolog\\Logger",
+      "kind": "php.service",
+      "files": [
+        "src/Resources/config/services.xml"
+      ],
+      "effects": []
+    },
+    {
+      "class": "Swag\\ExamplePlugin\\SwagExamplePlugin",
+      "kind": "php.plugin-class",
+      "files": [
+        "src/SwagExamplePlugin.php"
+      ],
+      "effects": [
+        "sql:schema:swag_bundle_product",
+        "sql:schema:swag_bundle",
+        "sql:raw",
+        "di:dynamic"
+      ]
+    }
+  ],
+  "patchLog": []
+}

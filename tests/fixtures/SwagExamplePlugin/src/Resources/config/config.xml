@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/SystemConfig/Schema/config.xsd">
+    <card>
+        <title>ERP</title>
+        <name>erp</name>
+        <input-field type="url">
+            <name>erpUrl</name>
+            <label>ERP endpoint</label>
+            <label lang="de-DE">ERP-Endpunkt</label>
+        </input-field>
+        <input-field type="password">
+            <name>erpToken</name>
+            <label>ERP token</label>
+        </input-field>
+    </card>
+</config>

@@ -1,0 +1,31 @@
+{
+    "name": "swag/example-plugin",
+    "description": "Product bundles with ERP sync",
+    "version": "2.1.0",
+    "type": "shopware-platform-plugin",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "shopware AG"
+        }
+    ],
+    "require": {
+        "shopware/core": "~6.6.0 || ~6.7.0"
+    },
+    "extra": {
+        "shopware-plugin-class": "Swag\\ExamplePlugin\\SwagExamplePlugin",
+        "label": {
+            "de-DE": "Produkt-Bundles",
+            "en-GB": "Product bundles"
+        },
+        "description": {
+            "de-DE": "Bundles mit ERP-Abgleich",
+            "en-GB": "Bundles with ERP sync"
+        }
+    },
+    "autoload": {
+        "psr-4": {
+            "Swag\\ExamplePlugin\\": "src/"
+        }
+    }
+}

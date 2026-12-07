@@ -1,0 +1,1445 @@
+{
+ "title": "SwagExampleApp",
+ "nodes": [
+  {
+   "category": "lean",
+   "kind": "lean_type",
+   "declKind": "inductive",
+   "typeParams": "",
+   "body": "| tDeclarative\n| tSandbox\n| tRemote\n| tNative\n| tInert\n| tOpaque",
+   "derivingList": "DecidableEq, Repr",
+   "docComment": "Where a capability runs.",
+   "id": "zx_01fba6c977be",
+   "name": "ZxTier",
+   "x": 40,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_type",
+   "declKind": "inductive",
+   "typeParams": "",
+   "body": "| vAuto\n| vPartial\n| vRemote\n| vManual\n| vBlocked\n| vDropped",
+   "derivingList": "DecidableEq, Repr",
+   "docComment": "What the projection to an app decided for a capability.",
+   "id": "zx_c63a9bf286da",
+   "name": "ZxVerdict",
+   "x": 40,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_type",
+   "declKind": "structure",
+   "typeParams": "",
+   "body": "key : Nat\nref : String\nkind : String\ntier : ZxTier\nverdict : ZxVerdict\nprops : List (String × String)\nevents : List Nat\nneeds : List Nat\ngrants : List Nat",
+   "derivingList": "",
+   "docComment": "One capability. events, needs and grants index zxEventNames and zxPrivilegeNames.",
+   "id": "zx_bb1de989aae3",
+   "name": "ZxCap",
+   "x": 40,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(p : ZxCap → Bool) (cs : List ZxCap)",
+   "returnType": "Bool",
+   "body": "match cs with\n| [] => true\n| c :: rest => p c && zxAll p rest",
+   "docComment": "",
+   "id": "zx_d9f75fb3d3b9",
+   "name": "zxAll",
+   "x": 540,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(x : Nat) (xs : List Nat)",
+   "returnType": "Bool",
+   "body": "match xs with\n| [] => false\n| y :: rest => Nat.beq x y || zxHas x rest",
+   "docComment": "",
+   "id": "zx_b391fd000141",
+   "name": "zxHas",
+   "x": 540,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(xs ys : List Nat)",
+   "returnType": "Bool",
+   "body": "match xs with\n| [] => true\n| x :: rest => zxHas x ys && zxSubset rest ys",
+   "docComment": "",
+   "id": "zx_7fca06c673b0",
+   "name": "zxSubset",
+   "x": 540,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(xs ys : List Nat)",
+   "returnType": "Bool",
+   "body": "match xs, ys with\n| [], [] => true\n| x :: xr, y :: yr => Nat.beq x y && zxSame xr yr\n| _, _ => false",
+   "docComment": "",
+   "id": "zx_2688a2ae7151",
+   "name": "zxSame",
+   "x": 540,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(cs : List ZxCap)",
+   "returnType": "List Nat",
+   "body": "match cs with\n| [] => []\n| c :: rest => c.events ++ zxEvents rest",
+   "docComment": "",
+   "id": "zx_90beb13a43d9",
+   "name": "zxEvents",
+   "x": 540,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(cs : List ZxCap)",
+   "returnType": "List Nat",
+   "body": "match cs with\n| [] => []\n| c :: rest => c.grants ++ zxGrants rest",
+   "docComment": "",
+   "id": "zx_6a6086566b0d",
+   "name": "zxGrants",
+   "x": 540,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(prev : Nat) (cs : List ZxCap)",
+   "returnType": "Bool",
+   "body": "match cs with\n| [] => true\n| c :: rest => Nat.blt prev c.key && zxAbove c.key rest",
+   "docComment": "",
+   "id": "zx_090b9c4d01c5",
+   "name": "zxAbove",
+   "x": 540,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(c : ZxCap)",
+   "returnType": "Bool",
+   "body": "match c.tier with\n| ZxTier.tNative => false\n| ZxTier.tOpaque => false\n| _ => true",
+   "docComment": "",
+   "id": "zx_4fc9054c9913",
+   "name": "zxCloudSafe",
+   "x": 540,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(c : ZxCap)",
+   "returnType": "Bool",
+   "body": "match c.tier with\n| ZxTier.tOpaque => false\n| _ => true",
+   "docComment": "",
+   "id": "zx_c399989a4cae",
+   "name": "zxUnderstood",
+   "x": 540,
+   "y": 1070
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(c : ZxCap)",
+   "returnType": "Bool",
+   "body": "match c.verdict with\n| ZxVerdict.vManual => false\n| ZxVerdict.vBlocked => false\n| _ => true",
+   "docComment": "",
+   "id": "zx_1c25cdde1563",
+   "name": "zxSettled",
+   "x": 540,
+   "y": 1190
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(c : ZxCap)",
+   "returnType": "Bool",
+   "body": "match c.verdict with\n| ZxVerdict.vManual => true\n| ZxVerdict.vBlocked => true\n| ZxVerdict.vDropped => true\n| _ => false",
+   "docComment": "",
+   "id": "zx_ebefb364d47e",
+   "name": "zxDeferred",
+   "x": 540,
+   "y": 1310
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(kept : List Nat) (c : ZxCap)",
+   "returnType": "Bool",
+   "body": "zxDeferred c || zxSubset c.events kept",
+   "docComment": "",
+   "id": "zx_4bb3b861ba5a",
+   "name": "zxKeepsEvents",
+   "x": 540,
+   "y": 1430
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(granted : List Nat) (c : ZxCap)",
+   "returnType": "Bool",
+   "body": "zxSubset c.needs granted",
+   "docComment": "",
+   "id": "zx_8cd54a997b3c",
+   "name": "zxMayAccess",
+   "x": 800,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List (Nat × String)",
+   "body": "[\n  (1, \"product.written\"),\n  (2, \"checkout.order.placed\"),\n  (3, \"customer.written\")\n]",
+   "docComment": "Event behind each event number.",
+   "id": "zx_569a79552119",
+   "name": "zxEventNames",
+   "x": 1300,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List (Nat × String)",
+   "body": "[\n  (1, \"product:read\"),\n  (2, \"order:read\"),\n  (3, \"custom_entity_blog:create\"),\n  (4, \"product:update\"),\n  (5, \"customer:read\")\n]",
+   "docComment": "Privilege behind each privilege number.",
+   "id": "zx_384d9cde58bb",
+   "name": "zxPrivilegeNames",
+   "x": 1300,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "String",
+   "body": "\"574ba888f1480c9396cdd4966152733f037da3acd51f328a5c17dc5a3d3805dc\"",
+   "docComment": "Digest of the package that was read.",
+   "id": "zx_bf85d9e73a9c",
+   "name": "zxSourceDigest",
+   "x": 1300,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "String",
+   "body": "\"574ba888f1480c9396cdd4966152733f037da3acd51f328a5c17dc5a3d3805dc\"",
+   "docComment": "Digest of the package this document compiles to.",
+   "id": "zx_31f12b217466",
+   "name": "zxOutputDigest",
+   "x": 1300,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List Nat",
+   "body": "[1, 2, 3]",
+   "docComment": "Events the target receives as webhooks.",
+   "id": "zx_cf0e1fdb4af1",
+   "name": "zxHooked",
+   "x": 1300,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List Nat",
+   "body": "[]",
+   "docComment": "Events the extension dispatches itself.",
+   "id": "zx_98c8f6e92fd0",
+   "name": "zxInternalEvents",
+   "x": 1300,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List Nat",
+   "body": "[1, 2, 3, 4]",
+   "docComment": "Privileges the target grants.",
+   "id": "zx_62c250057b88",
+   "name": "zxGranted",
+   "x": 1300,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 1,\n  ref := \"app.meta:SwagExampleApp\",\n  kind := \"app.meta\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"SwagExampleApp\"),\n    (\"label.default\", \"Example app\"),\n    (\"label.de-DE\", \"Beispiel-App\"),\n    (\"description.default\", \"Shows what an app can declare\"),\n    (\"description.de-DE\", \"Zeigt, was eine App deklarieren kann\"),\n    (\"author\", \"shopware AG\"),\n    (\"copyright\", \"(c) shopware AG\"),\n    (\"version\", \"1.4.0\"),\n    (\"icon\", \"Resources/config/plugin.png\"),\n    (\"license\", \"MIT\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.meta, declarative",
+   "id": "zx_cc50a57e354d",
+   "name": "cap_meta_SwagExampleApp",
+   "x": 1800,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 2,\n  ref := \"app.setup:setup\",\n  kind := \"app.setup\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"registrationUrl\", \"https://app.example.com/register\"),\n    (\"secret\", \"dev-only-secret\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.setup, remote",
+   "id": "zx_28825ee34701",
+   "name": "cap_setup_setup",
+   "x": 1800,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 3,\n  ref := \"app.action-button:syncProduct\",\n  kind := \"app.action-button\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"action\", \"syncProduct\"),\n    (\"entity\", \"product\"),\n    (\"view\", \"detail\"),\n    (\"url\", \"https://app.example.com/action/sync\"),\n    (\"label.default\", \"Sync product\"),\n    (\"label.de-DE\", \"Produkt synchronisieren\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.action-button, remote",
+   "id": "zx_a9bcc74121e1",
+   "name": "cap_action_button_syncProduct",
+   "x": 1800,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 4,\n  ref := \"app.admin-module:exampleModule\",\n  kind := \"app.admin-module\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"exampleModule\"),\n    (\"source\", \"https://app.example.com/admin/module\"),\n    (\"parent\", \"sw-marketing\"),\n    (\"position\", \"50\"),\n    (\"label.default\", \"Example module\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.admin-module, remote",
+   "id": "zx_aeae9297fa32",
+   "name": "cap_admin_module_exampleModule",
+   "x": 1800,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 5,\n  ref := \"app.main-module:main-module\",\n  kind := \"app.main-module\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"source\", \"https://app.example.com/admin/main\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.main-module, remote",
+   "id": "zx_c1f94ee16dd1",
+   "name": "cap_main_module_main_module",
+   "x": 1800,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 6,\n  ref := \"app.base-app-url:base-app-url\",\n  kind := \"app.base-app-url\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"url\", \"https://app.example.com/admin/sdk\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.base-app-url, remote",
+   "id": "zx_b9ecd4902b6e",
+   "name": "cap_base_app_url_base_app_url",
+   "x": 1800,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 7,\n  ref := \"app.storefront:storefront\",\n  kind := \"app.storefront\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template-load-priority\", \"100\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.storefront, declarative",
+   "id": "zx_c0a9352f2c39",
+   "name": "cap_storefront_storefront",
+   "x": 1800,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 8,\n  ref := \"app.permissions:permissions\",\n  kind := \"app.permissions\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"read.0\", \"product\"),\n    (\"read.1\", \"order\"),\n    (\"update.0\", \"product\"),\n    (\"create.0\", \"custom_entity_blog\"),\n    (\"permission.0\", \"system_config:read\"),\n    (\"_order.0\", \"read\"),\n    (\"_order.1\", \"update\"),\n    (\"_order.2\", \"read\"),\n    (\"_order.3\", \"create\"),\n    (\"_order.4\", \"permission\")\n  ],\n  events := [],\n  needs := [],\n  grants := [1, 2, 3, 4] }",
+   "docComment": "app.permissions, declarative",
+   "id": "zx_f67010c31cf6",
+   "name": "cap_permissions_permissions",
+   "x": 1800,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 9,\n  ref := \"app.allowed-hosts:allowed-hosts\",\n  kind := \"app.allowed-hosts\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"host.0\", \"app.example.com\"),\n    (\"host.1\", \"cdn.example.com\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.allowed-hosts, declarative",
+   "id": "zx_788475882a7d",
+   "name": "cap_allowed_hosts_allowed_hosts",
+   "x": 1800,
+   "y": 1070
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 10,\n  ref := \"app.custom-field-set:swag_example_set\",\n  kind := \"app.custom-field-set\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"swag_example_set\"),\n    (\"label.default\", \"Example set\"),\n    (\"label.de-DE\", \"Beispiel-Set\"),\n    (\"related-entities.order\", \"\"),\n    (\"related-entities.product\", \"\"),\n    (\"fields.text.@name\", \"swag_code\"),\n    (\"fields.text.position\", \"1\"),\n    (\"fields.text.label\", \"Code\"),\n    (\"fields.single-select.@name\", \"swag_size\"),\n    (\"fields.single-select.label\", \"Size\"),\n    (\"fields.single-select.options.option.0.@value\", \"s\"),\n    (\"fields.single-select.options.option.0.name\", \"Small\"),\n    (\"fields.single-select.options.option.1.@value\", \"l\"),\n    (\"fields.single-select.options.option.1.name\", \"Large\"),\n    (\"fields.int.@name\", \"swag_stock\"),\n    (\"fields.int.label\", \"Stock\"),\n    (\"fields.int.steps\", \"2\"),\n    (\"fields.int.min\", \"0\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.custom-field-set, declarative",
+   "id": "zx_2a6e414de06d",
+   "name": "cap_custom_field_set_swag_example_set",
+   "x": 1800,
+   "y": 1190
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 11,\n  ref := \"app.webhook:product-written\",\n  kind := \"app.webhook\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"product-written\"),\n    (\"url\", \"https://app.example.com/hook/product\"),\n    (\"event\", \"product.written\")\n  ],\n  events := [1],\n  needs := [1],\n  grants := [] }",
+   "docComment": "app.webhook, remote",
+   "id": "zx_508471908d10",
+   "name": "cap_webhook_product_written",
+   "x": 1800,
+   "y": 1310
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 12,\n  ref := \"app.webhook:order-placed\",\n  kind := \"app.webhook\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"order-placed\"),\n    (\"url\", \"https://app.example.com/hook/order\"),\n    (\"event\", \"checkout.order.placed\")\n  ],\n  events := [2],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.webhook, remote",
+   "id": "zx_8e0df8b14f05",
+   "name": "cap_webhook_order_placed",
+   "x": 1800,
+   "y": 1430
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 13,\n  ref := \"app.webhook:customer-written\",\n  kind := \"app.webhook\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"customer-written\"),\n    (\"url\", \"https://app.example.com/hook/customer\"),\n    (\"event\", \"customer.written\"),\n    (\"onlyLiveVersion\", \"true\")\n  ],\n  events := [3],\n  needs := [5],\n  grants := [] }",
+   "docComment": "app.webhook, remote",
+   "id": "zx_6da9fedbb88c",
+   "name": "cap_webhook_customer_written",
+   "x": 2060,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 14,\n  ref := \"app.cookie:swag-example\",\n  kind := \"app.cookie\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"cookie\", \"swag-example\"),\n    (\"snippet-name\", \"example.cookie.name\"),\n    (\"value\", \"1\"),\n    (\"expiration\", \"30\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.cookie, declarative",
+   "id": "zx_de769281923f",
+   "name": "cap_cookie_swag_example",
+   "x": 2060,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 15,\n  ref := \"app.cookie-group:example.cookie.group\",\n  kind := \"app.cookie-group\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"snippet-name\", \"example.cookie.group\"),\n    (\"entries.cookie.cookie\", \"swag-tracking\"),\n    (\"entries.cookie.snippet-name\", \"example.cookie.tracking\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.cookie-group, declarative",
+   "id": "zx_580d2572294f",
+   "name": "cap_cookie_group_example_cookie_group",
+   "x": 2060,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 16,\n  ref := \"app.payment-method:examplePay\",\n  kind := \"app.payment-method\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"identifier\", \"examplePay\"),\n    (\"name.default\", \"Example pay\"),\n    (\"name.de-DE\", \"Beispielzahlung\"),\n    (\"pay-url\", \"https://pay.example.com/pay\"),\n    (\"finalize-url\", \"https://pay.example.com/finalize\"),\n    (\"icon\", \"Resources/config/plugin.png\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.payment-method, remote",
+   "id": "zx_92f3218a60dd",
+   "name": "cap_payment_method_examplePay",
+   "x": 2060,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 17,\n  ref := \"app.rule-condition:swag_first_name\",\n  kind := \"app.rule-condition\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"identifier\", \"swag_first_name\"),\n    (\"name.default\", \"First name\"),\n    (\"group\", \"customer\"),\n    (\"script\", \"custom-condition.twig\"),\n    (\"constraints.text.@name\", \"firstName\"),\n    (\"constraints.text.label\", \"First name\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.rule-condition, sandbox",
+   "id": "zx_2b3f3b44f2e6",
+   "name": "cap_rule_condition_swag_first_name",
+   "x": 2060,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 18,\n  ref := \"app.tax-provider:Example tax\",\n  kind := \"app.tax-provider\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"identifier\", \"exampleTax\"),\n    (\"name\", \"Example tax\"),\n    (\"priority\", \"1\"),\n    (\"process-url\", \"https://tax.example.com/process\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.tax-provider, remote",
+   "id": "zx_8cca8f55e5db",
+   "name": "cap_tax_provider_Example_tax",
+   "x": 2060,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 19,\n  ref := \"app.gateways:gateways\",\n  kind := \"app.gateways\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"checkout\", \"https://app.example.com/gateway/checkout\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.gateways, remote",
+   "id": "zx_0f839da000a9",
+   "name": "cap_gateways_gateways",
+   "x": 2060,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 20,\n  ref := \"app.fragment:future-section\",\n  kind := \"app.fragment\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"tag\", \"future-section\"),\n    (\"xml.@mode\", \"beta\"),\n    (\"xml.thing.@id\", \"1\"),\n    (\"xml.thing.#\", \"not known to any schema\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.fragment, declarative",
+   "id": "zx_9d065a844ce6",
+   "name": "cap_fragment_future_section",
+   "x": 2060,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 21,\n  ref := \"app.custom-entity:custom_entity_blog\",\n  kind := \"app.custom-entity\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"custom_entity_blog\"),\n    (\"custom-fields-aware\", \"true\"),\n    (\"label-property\", \"title\"),\n    (\"fields.string.@name\", \"title\"),\n    (\"fields.string.@required\", \"true\"),\n    (\"fields.string.@translatable\", \"true\"),\n    (\"fields.string.@store-api-aware\", \"true\"),\n    (\"fields.text.@name\", \"content\"),\n    (\"fields.text.@allow-html\", \"true\"),\n    (\"fields.text.@translatable\", \"true\"),\n    (\"fields.text.@store-api-aware\", \"true\"),\n    (\"fields.int.@name\", \"position\"),\n    (\"fields.int.@store-api-aware\", \"true\"),\n    (\"fields.bool.@name\", \"published\"),\n    (\"fields.bool.@store-api-aware\", \"true\"),\n    (\"fields.many-to-one.@name\", \"author\"),\n    (\"fields.many-to-one.@reference\", \"user\"),\n    (\"fields.many-to-one.@store-api-aware\", \"false\"),\n    (\"fields.many-to-one.@on-delete\", \"set-null\"),\n    (\"fields.many-to-many.@name\", \"products\"),\n    (\"fields.many-to-many.@reference\", \"product\"),\n    (\"fields.many-to-many.@store-api-aware\", \"true\"),\n    (\"fields.many-to-many.@inherited\", \"false\"),\n    (\"fields.date.@name\", \"released_at\"),\n    (\"fields.date.@store-api-aware\", \"true\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.custom-entity, declarative",
+   "id": "zx_52e2b01a5be0",
+   "name": "cap_custom_entity_custom_entity_blog",
+   "x": 2060,
+   "y": 1070
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 22,\n  ref := \"app.custom-entity:custom_entity_blog_comment\",\n  kind := \"app.custom-entity\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"custom_entity_blog_comment\"),\n    (\"fields.string.@name\", \"author_name\"),\n    (\"fields.string.@required\", \"true\"),\n    (\"fields.many-to-one.@name\", \"blog\"),\n    (\"fields.many-to-one.@reference\", \"custom_entity_blog\"),\n    (\"fields.many-to-one.@required\", \"true\"),\n    (\"fields.many-to-one.@on-delete\", \"cascade\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.custom-entity, declarative",
+   "id": "zx_e887952642b9",
+   "name": "cap_custom_entity_custom_entity_blog_comment",
+   "x": 2060,
+   "y": 1190
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 23,\n  ref := \"app.flow-trigger:swag.blog.published\",\n  kind := \"app.flow-trigger\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"swag.blog.published\"),\n    (\"aware.0\", \"customerAware\"),\n    (\"aware.1\", \"orderAware\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.flow-trigger, declarative",
+   "id": "zx_a5cf3eb23691",
+   "name": "cap_flow_trigger_swag_blog_published",
+   "x": 2060,
+   "y": 1310
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 24,\n  ref := \"app.flow-action:slackmessage\",\n  kind := \"app.flow-action\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"meta.name\", \"slackmessage\"),\n    (\"meta.label.default\", \"Send slack message\"),\n    (\"meta.label.de-DE\", \"Slack-Nachricht senden\"),\n    (\"meta.url\", \"https://hooks.slack.com/services/example\"),\n    (\"meta.sw-icon\", \"default-communication-speech-bubbles\"),\n    (\"meta.requirements.0\", \"orderAware\"),\n    (\"headers.parameter.@type\", \"string\"),\n    (\"headers.parameter.@name\", \"content-type\"),\n    (\"headers.parameter.@value\", \"application/json\"),\n    (\"parameters.parameter.@type\", \"string\"),\n    (\"parameters.parameter.@name\", \"text\"),\n    (\"parameters.parameter.@value\", \"{{ message }} \\\\n Order Number: {{ order.orderNumber }}\"),\n    (\"config.input-field.@type\", \"text\"),\n    (\"config.input-field.name\", \"message\"),\n    (\"config.input-field.label.0\", \"Message\"),\n    (\"config.input-field.label.1.@lang\", \"de-DE\"),\n    (\"config.input-field.label.1.#\", \"Nachricht\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.flow-action, remote",
+   "id": "zx_599a91e0dfc5",
+   "name": "cap_flow_action_slackmessage",
+   "x": 2060,
+   "y": 1430
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 25,\n  ref := \"app.cms-block:swag-image-text-reversed\",\n  kind := \"app.cms-block\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"swag-image-text-reversed\"),\n    (\"category\", \"text-image\"),\n    (\"label.default\", \"Two columns, text and boxed image\"),\n    (\"label.de-DE\", \"Zwei Spalten, Text und Bild\"),\n    (\"slots.slot.0.@name\", \"left\"),\n    (\"slots.slot.0.@type\", \"text\"),\n    (\"slots.slot.0.config.config-value.@name\", \"content\"),\n    (\"slots.slot.0.config.config-value.@source\", \"static\"),\n    (\"slots.slot.0.config.config-value.@value\", \"Lorem ipsum\"),\n    (\"slots.slot.1.@name\", \"right\"),\n    (\"slots.slot.1.@type\", \"image\"),\n    (\"slots.slot.1.config.config-value.@name\", \"displayMode\"),\n    (\"slots.slot.1.config.config-value.@source\", \"static\"),\n    (\"slots.slot.1.config.config-value.@value\", \"cover\"),\n    (\"default-config.margin-bottom\", \"20px\"),\n    (\"default-config.margin-top\", \"20px\"),\n    (\"default-config.sizing-mode\", \"boxed\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.cms-block, declarative",
+   "id": "zx_c5d2bfa8cf7d",
+   "name": "cap_cms_block_swag_image_text_reversed",
+   "x": 2320,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 26,\n  ref := \"config.card:basic\",\n  kind := \"config.card\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"title.default\", \"Basic configuration\"),\n    (\"title.de-DE\", \"Grundeinstellungen\"),\n    (\"name\", \"basic\"),\n    (\"input-field.0.type\", \"text\"),\n    (\"input-field.0.name\", \"apiKey\"),\n    (\"input-field.0.label.default\", \"API key\"),\n    (\"input-field.0.helpText.default\", \"Issued by the backend\"),\n    (\"input-field.1.type\", \"single-select\"),\n    (\"input-field.1.name\", \"mode\"),\n    (\"input-field.1.label.default\", \"Mode\"),\n    (\"input-field.1.defaultValue\", \"live\"),\n    (\"input-field.1.options.option.0.id\", \"live\"),\n    (\"input-field.1.options.option.0.name\", \"Live\"),\n    (\"input-field.1.options.option.1.id\", \"test\"),\n    (\"input-field.1.options.option.1.name\", \"Test\"),\n    (\"component.0.component\", \"sw-entity-single-select\"),\n    (\"component.0.name\", \"defaultCategory\"),\n    (\"component.0.entity\", \"category\"),\n    (\"component.0.label.default\", \"Default category\"),\n    (\"_order.0\", \"title\"),\n    (\"_order.1\", \"title\"),\n    (\"_order.2\", \"name\"),\n    (\"_order.3\", \"input-field\"),\n    (\"_order.4\", \"component\"),\n    (\"_order.5\", \"input-field\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "config.card, declarative",
+   "id": "zx_4bc9e7e83fb9",
+   "name": "cap_card_basic",
+   "x": 2320,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 27,\n  ref := \"app.script:cart/discount.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"cart\"),\n    (\"file\", \"cart/discount.twig\"),\n    (\"services.0\", \"cart\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.script, sandbox. Derived from code: props are read-only",
+   "id": "zx_2fac38086d73",
+   "name": "cap_script_discount_twig",
+   "x": 2320,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 28,\n  ref := \"app.script:product-page-loaded/add-data.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"product-page-loaded\"),\n    (\"file\", \"product-page-loaded/add-data.twig\"),\n    (\"services.0\", \"repository\"),\n    (\"services.1\", \"writer\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.script, sandbox. Derived from code: props are read-only",
+   "id": "zx_dea3139e7817",
+   "name": "cap_script_add_data_twig",
+   "x": 2320,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 29,\n  ref := \"app.script:rule-conditions/custom-condition.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"rule-conditions\"),\n    (\"file\", \"rule-conditions/custom-condition.twig\"),\n    (\"services\", \"[]\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.script, sandbox. Derived from code: props are read-only",
+   "id": "zx_c43f7ca60bb5",
+   "name": "cap_script_custom_condition_twig",
+   "x": 2320,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 30,\n  ref := \"storefront.template:storefront/page/product-detail/index.html.twig\",\n  kind := \"storefront.template\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template\", \"storefront/page/product-detail/index.html.twig\"),\n    (\"blocks.0\", \"page_product_detail_headline\"),\n    (\"blocks.1\", \"page_product_detail_tabs\"),\n    (\"extends\", \"@Storefront/storefront/page/product-detail/index.html.twig\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "storefront.template, sandbox. Derived from code: props are read-only",
+   "id": "zx_f0105b63fbb9",
+   "name": "cap_template_index_html_twig",
+   "x": 2320,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 31,\n  ref := \"i18n.snippets:storefront.de-DE.json\",\n  kind := \"i18n.snippets\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"file\", \"storefront.de-DE.json\"),\n    (\"locale\", \"de-DE\"),\n    (\"keys\", \"4\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "i18n.snippets, declarative. Derived from code: props are read-only",
+   "id": "zx_94759510c1ca",
+   "name": "cap_snippets_storefront_de_DE_json",
+   "x": 2320,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 32,\n  ref := \"storefront.bundle:storefront\",\n  kind := \"storefront.bundle\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"root\", \"Resources/app/storefront/\"),\n    (\"files\", \"1\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "storefront.bundle, sandbox. Derived from code: props are read-only",
+   "id": "zx_c95f4cf9dd7d",
+   "name": "cap_bundle_storefront",
+   "x": 2320,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 33,\n  ref := \"meta.docs:docs\",\n  kind := \"meta.docs\",\n  tier := ZxTier.tInert,\n  verdict := ZxVerdict.vDropped,\n  props := [\n    (\"files\", \"1\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "meta.docs, inert. Derived from code: props are read-only",
+   "id": "zx_81d045cb5f58",
+   "name": "cap_docs_docs",
+   "x": 2320,
+   "y": 1070
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 34,\n  ref := \"residual:notes\",\n  kind := \"residual\",\n  tier := ZxTier.tOpaque,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"files\", \"1\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "residual, opaque. Derived from code: props are read-only",
+   "id": "zx_3dacb765031c",
+   "name": "cap_residual_notes",
+   "x": 2320,
+   "y": 1190
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List ZxCap",
+   "body": "[\n  cap_meta_SwagExampleApp, cap_setup_setup, cap_action_button_syncProduct, cap_admin_module_exampleModule,\n  cap_main_module_main_module, cap_base_app_url_base_app_url, cap_storefront_storefront, cap_permissions_permissions,\n  cap_allowed_hosts_allowed_hosts, cap_custom_field_set_swag_example_set, cap_webhook_product_written, cap_webhook_order_placed,\n  cap_webhook_customer_written, cap_cookie_swag_example, cap_cookie_group_example_cookie_group, cap_payment_method_examplePay,\n  cap_rule_condition_swag_first_name, cap_tax_provider_Example_tax, cap_gateways_gateways, cap_fragment_future_section,\n  cap_custom_entity_custom_entity_blog, cap_custom_entity_custom_entity_blog_comment, cap_flow_trigger_swag_blog_published, cap_flow_action_slackmessage,\n  cap_cms_block_swag_image_text_reversed, cap_card_basic, cap_script_discount_twig, cap_script_add_data_twig,\n  cap_script_custom_condition_twig, cap_template_index_html_twig, cap_snippets_storefront_de_DE_json, cap_bundle_storefront,\n  cap_docs_docs, cap_residual_notes\n]",
+   "docComment": "The extension as it was read.",
+   "id": "zx_637cae33c668",
+   "name": "zxSource",
+   "x": 2320,
+   "y": 1310
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List ZxCap",
+   "body": "zxSource",
+   "docComment": "The extension is an app already: source and target are the same.",
+   "id": "zx_3e82a238bf36",
+   "name": "zxTarget",
+   "x": 2820,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxSame (zxEvents zxTarget) zxHooked = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "zxHooked lists exactly the events the target capabilities declare.",
+   "id": "zx_e8baacad56fc",
+   "name": "hooked_is_what_the_target_declares",
+   "x": 3320,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxSame (zxGrants zxTarget) zxGranted = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "zxGranted lists exactly the privileges the target capabilities grant.",
+   "id": "zx_332315f11ec4",
+   "name": "granted_is_what_the_target_declares",
+   "x": 3320,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "(zxAbove 0 zxSource && zxAbove 0 zxTarget) = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "Keys rise strictly, so no two capabilities of a list share one.",
+   "id": "zx_2215ebbfc97f",
+   "name": "keys_identify_capabilities",
+   "x": 3320,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxAll zxCloudSafe zxTarget = true",
+   "proofMode": "tactic",
+   "tactics": "sorry",
+   "description": "OPEN. Nothing in the target runs native or unknown code inside the shop.",
+   "id": "zx_d6b585925fc8",
+   "name": "target_is_cloud_safe",
+   "x": 3320,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxAll (zxKeepsEvents (zxHooked ++ zxInternalEvents)) zxSource = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "Every event a source capability subscribes to is a webhook of the target or an internal event, unless the capability is deferred (manual, blocked, dropped).",
+   "id": "zx_9d42507cbb41",
+   "name": "no_event_is_lost",
+   "x": 3320,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "(zxAll (zxMayAccess zxGranted) zxSource && zxAll (zxMayAccess zxGranted) zxTarget) = true",
+   "proofMode": "tactic",
+   "tactics": "sorry",
+   "description": "OPEN. Every privilege a capability needs is granted by the target.",
+   "id": "zx_8d6072173b08",
+   "name": "data_access_is_granted",
+   "x": 3320,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxAll zxUnderstood zxSource = true",
+   "proofMode": "tactic",
+   "tactics": "sorry",
+   "description": "OPEN. No source capability is opaque.",
+   "id": "zx_167f98014332",
+   "name": "everything_is_understood",
+   "x": 3320,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxAll zxSettled zxSource = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "No source capability is left manual or blocked.",
+   "id": "zx_a6e3ed826116",
+   "name": "migration_is_complete",
+   "x": 3320,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxSourceDigest = zxOutputDigest",
+   "proofMode": "tactic",
+   "tactics": "rfl",
+   "description": "The document compiles back to the package it was read from. The digests are recorded by the recompiler; Lean checks that they agree.",
+   "id": "zx_a0e8d9573439",
+   "name": "round_trip_is_lossless",
+   "x": 3320,
+   "y": 1070
+  },
+  {
+   "category": "domain",
+   "kind": "domain_entity",
+   "entityKind": "entity",
+   "tableName": "custom_entity_blog",
+   "fields": [
+    {
+     "name": "id",
+     "type": "String",
+     "columnName": "id",
+     "required": true,
+     "primaryKey": true
+    },
+    {
+     "name": "title",
+     "type": "String",
+     "columnName": "title",
+     "required": true
+    },
+    {
+     "name": "content",
+     "type": "String",
+     "columnName": "content"
+    },
+    {
+     "name": "position",
+     "type": "Int",
+     "columnName": "position"
+    },
+    {
+     "name": "published",
+     "type": "Bool",
+     "columnName": "published"
+    },
+    {
+     "name": "author",
+     "type": "String",
+     "columnName": "author"
+    },
+    {
+     "name": "products",
+     "type": "String",
+     "columnName": "products"
+    },
+    {
+     "name": "released_at",
+     "type": "String",
+     "columnName": "released_at"
+    }
+   ],
+   "invariants": [],
+   "description": "Entity of app.custom-entity:custom_entity_blog. View only.",
+   "id": "zx_090e1d51ce93",
+   "name": "custom_entity_blog",
+   "x": 3820,
+   "y": 110
+  },
+  {
+   "category": "domain",
+   "kind": "domain_entity",
+   "entityKind": "entity",
+   "tableName": "custom_entity_blog_comment",
+   "fields": [
+    {
+     "name": "id",
+     "type": "String",
+     "columnName": "id",
+     "required": true,
+     "primaryKey": true
+    },
+    {
+     "name": "author_name",
+     "type": "String",
+     "columnName": "author_name",
+     "required": true
+    },
+    {
+     "name": "blog",
+     "type": "String",
+     "columnName": "blog",
+     "required": true
+    }
+   ],
+   "invariants": [],
+   "description": "Entity of app.custom-entity:custom_entity_blog_comment. View only.",
+   "id": "zx_1c27d12bb576",
+   "name": "custom_entity_blog_comment",
+   "x": 3820,
+   "y": 350
+  },
+  {
+   "id": "zx_466d6a31adde",
+   "category": "organization",
+   "kind": "group",
+   "name": "Types",
+   "x": 0,
+   "y": 40,
+   "width": 340,
+   "height": 470,
+   "color": "#64748b"
+  },
+  {
+   "id": "zx_dab09e0352b1",
+   "category": "organization",
+   "kind": "group",
+   "name": "Rules",
+   "x": 500,
+   "y": 40,
+   "width": 600,
+   "height": 1550,
+   "color": "#64748b"
+  },
+  {
+   "id": "zx_33ed56654ca8",
+   "category": "organization",
+   "kind": "group",
+   "name": "Tables",
+   "x": 1260,
+   "y": 40,
+   "width": 340,
+   "height": 950,
+   "color": "#64748b"
+  },
+  {
+   "id": "zx_2aa68fd4f347",
+   "category": "organization",
+   "kind": "group",
+   "name": "Source: SwagExampleApp",
+   "x": 1760,
+   "y": 40,
+   "width": 860,
+   "height": 1550,
+   "color": "#c2410c"
+  },
+  {
+   "id": "zx_c01ddad71324",
+   "category": "organization",
+   "kind": "group",
+   "name": "Target app",
+   "x": 2780,
+   "y": 40,
+   "width": 340,
+   "height": 230,
+   "color": "#2563eb"
+  },
+  {
+   "id": "zx_8e0a3b2d5d5a",
+   "category": "organization",
+   "kind": "group",
+   "name": "Proof obligations",
+   "x": 3280,
+   "y": 40,
+   "width": 340,
+   "height": 1190,
+   "color": "#16a34a"
+  },
+  {
+   "id": "zx_a8fa8dc32745",
+   "category": "organization",
+   "kind": "group",
+   "name": "Entities",
+   "x": 3780,
+   "y": 40,
+   "width": 340,
+   "height": 590,
+   "color": "#64748b"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "fromNode": "zx_01fba6c977be",
+   "fromPort": "type",
+   "toNode": "zx_bb1de989aae3",
+   "toPort": "deps"
+  },
+  {
+   "id": "e2",
+   "fromNode": "zx_c63a9bf286da",
+   "fromPort": "type",
+   "toNode": "zx_bb1de989aae3",
+   "toPort": "deps"
+  },
+  {
+   "id": "e3",
+   "fromNode": "zx_bb1de989aae3",
+   "fromPort": "type",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e4",
+   "fromNode": "zx_cc50a57e354d",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e5",
+   "fromNode": "zx_28825ee34701",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e6",
+   "fromNode": "zx_a9bcc74121e1",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e7",
+   "fromNode": "zx_aeae9297fa32",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e8",
+   "fromNode": "zx_c1f94ee16dd1",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e9",
+   "fromNode": "zx_b9ecd4902b6e",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e10",
+   "fromNode": "zx_c0a9352f2c39",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e11",
+   "fromNode": "zx_f67010c31cf6",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e12",
+   "fromNode": "zx_788475882a7d",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e13",
+   "fromNode": "zx_2a6e414de06d",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e14",
+   "fromNode": "zx_508471908d10",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e15",
+   "fromNode": "zx_8e0df8b14f05",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e16",
+   "fromNode": "zx_6da9fedbb88c",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e17",
+   "fromNode": "zx_de769281923f",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e18",
+   "fromNode": "zx_580d2572294f",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e19",
+   "fromNode": "zx_92f3218a60dd",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e20",
+   "fromNode": "zx_2b3f3b44f2e6",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e21",
+   "fromNode": "zx_8cca8f55e5db",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e22",
+   "fromNode": "zx_0f839da000a9",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e23",
+   "fromNode": "zx_9d065a844ce6",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e24",
+   "fromNode": "zx_52e2b01a5be0",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e25",
+   "fromNode": "zx_e887952642b9",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e26",
+   "fromNode": "zx_a5cf3eb23691",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e27",
+   "fromNode": "zx_599a91e0dfc5",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e28",
+   "fromNode": "zx_c5d2bfa8cf7d",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e29",
+   "fromNode": "zx_4bc9e7e83fb9",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e30",
+   "fromNode": "zx_2fac38086d73",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e31",
+   "fromNode": "zx_dea3139e7817",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e32",
+   "fromNode": "zx_c43f7ca60bb5",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e33",
+   "fromNode": "zx_f0105b63fbb9",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e34",
+   "fromNode": "zx_94759510c1ca",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e35",
+   "fromNode": "zx_c95f4cf9dd7d",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e36",
+   "fromNode": "zx_81d045cb5f58",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e37",
+   "fromNode": "zx_3dacb765031c",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e38",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_3e82a238bf36",
+   "toPort": "deps"
+  },
+  {
+   "id": "e39",
+   "fromNode": "zx_3e82a238bf36",
+   "fromPort": "fn",
+   "toNode": "zx_e8baacad56fc",
+   "toPort": "deps"
+  },
+  {
+   "id": "e40",
+   "fromNode": "zx_cf0e1fdb4af1",
+   "fromPort": "fn",
+   "toNode": "zx_e8baacad56fc",
+   "toPort": "deps"
+  },
+  {
+   "id": "e41",
+   "fromNode": "zx_3e82a238bf36",
+   "fromPort": "fn",
+   "toNode": "zx_332315f11ec4",
+   "toPort": "deps"
+  },
+  {
+   "id": "e42",
+   "fromNode": "zx_62c250057b88",
+   "fromPort": "fn",
+   "toNode": "zx_332315f11ec4",
+   "toPort": "deps"
+  },
+  {
+   "id": "e43",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_2215ebbfc97f",
+   "toPort": "deps"
+  },
+  {
+   "id": "e44",
+   "fromNode": "zx_3e82a238bf36",
+   "fromPort": "fn",
+   "toNode": "zx_2215ebbfc97f",
+   "toPort": "deps"
+  },
+  {
+   "id": "e45",
+   "fromNode": "zx_3e82a238bf36",
+   "fromPort": "fn",
+   "toNode": "zx_d6b585925fc8",
+   "toPort": "deps"
+  },
+  {
+   "id": "e46",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_9d42507cbb41",
+   "toPort": "deps"
+  },
+  {
+   "id": "e47",
+   "fromNode": "zx_cf0e1fdb4af1",
+   "fromPort": "fn",
+   "toNode": "zx_9d42507cbb41",
+   "toPort": "deps"
+  },
+  {
+   "id": "e48",
+   "fromNode": "zx_98c8f6e92fd0",
+   "fromPort": "fn",
+   "toNode": "zx_9d42507cbb41",
+   "toPort": "deps"
+  },
+  {
+   "id": "e49",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_8d6072173b08",
+   "toPort": "deps"
+  },
+  {
+   "id": "e50",
+   "fromNode": "zx_3e82a238bf36",
+   "fromPort": "fn",
+   "toNode": "zx_8d6072173b08",
+   "toPort": "deps"
+  },
+  {
+   "id": "e51",
+   "fromNode": "zx_62c250057b88",
+   "fromPort": "fn",
+   "toNode": "zx_8d6072173b08",
+   "toPort": "deps"
+  },
+  {
+   "id": "e52",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_167f98014332",
+   "toPort": "deps"
+  },
+  {
+   "id": "e53",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_a6e3ed826116",
+   "toPort": "deps"
+  },
+  {
+   "id": "e54",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_a0e8d9573439",
+   "toPort": "deps"
+  }
+ ]
+}

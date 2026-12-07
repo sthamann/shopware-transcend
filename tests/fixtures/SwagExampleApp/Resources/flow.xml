@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<flow-extensions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/Framework/App/Flow/Schema/flow-1.0.xsd">
+    <flow-events>
+        <flow-event>
+            <name>swag.blog.published</name>
+            <aware>customerAware</aware>
+            <aware>orderAware</aware>
+        </flow-event>
+    </flow-events>
+    <flow-actions>
+        <flow-action>
+            <meta>
+                <name>slackmessage</name>
+                <label>Send slack message</label>
+                <label lang="de-DE">Slack-Nachricht senden</label>
+                <url>https://hooks.slack.com/services/example</url>
+                <sw-icon>default-communication-speech-bubbles</sw-icon>
+                <requirements>orderAware</requirements>
+            </meta>
+            <headers>
+                <parameter type="string" name="content-type" value="application/json"/>
+            </headers>
+            <parameters>
+                <parameter type="string" name="text" value="{{ message }} \n Order Number: {{ order.orderNumber }}"/>
+            </parameters>
+            <config>
+                <input-field type="text">
+                    <name>message</name>
+                    <label>Message</label>
+                    <label lang="de-DE">Nachricht</label>
+                </input-field>
+            </config>
+        </flow-action>
+    </flow-actions>
+</flow-extensions>

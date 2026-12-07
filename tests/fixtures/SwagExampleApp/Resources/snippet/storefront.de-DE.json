@@ -1,0 +1,10 @@
+{
+    "example": {
+        "headline": "Aus der Beispiel-App",
+        "cookie": {
+            "name": "Beispiel-Cookie",
+            "group": "Beispiel-Gruppe",
+            "tracking": "Tracking"
+        }
+    }
+}

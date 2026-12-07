@@ -1,0 +1,4 @@
+{% set criteria = { 'filter': [ { 'type': 'equals', 'field': 'published', 'value': true } ] } %}
+{% set posts = services.repository.search('custom_entity_blog', criteria) %}
+{% do hook.page.addExtension('swagBlogPosts', posts) %}
+{% do services.writer.upsert([ { 'entity': 'product', 'payload': [] } ]) %}

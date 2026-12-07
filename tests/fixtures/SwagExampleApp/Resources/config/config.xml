@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/SystemConfig/Schema/config.xsd">
+    <card>
+        <title>Basic configuration</title>
+        <title lang="de-DE">Grundeinstellungen</title>
+        <name>basic</name>
+        <input-field type="text">
+            <name>apiKey</name>
+            <label>API key</label>
+            <helpText>Issued by the backend</helpText>
+        </input-field>
+        <component name="sw-entity-single-select">
+            <name>defaultCategory</name>
+            <entity>category</entity>
+            <label>Default category</label>
+        </component>
+        <input-field type="single-select">
+            <name>mode</name>
+            <label>Mode</label>
+            <defaultValue>live</defaultValue>
+            <options>
+                <option>
+                    <id>live</id>
+                    <name>Live</name>
+                </option>
+                <option>
+                    <id>test</id>
+                    <name>Test</name>
+                </option>
+            </options>
+        </input-field>
+    </card>
+</config>

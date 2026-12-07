@@ -1,0 +1,802 @@
+"""Decompiler: Shopware app or plugin package -> ZX graph.
+
+Total by construction. Files are claimed in order of how well they are
+understood; whatever is left at the end becomes inert or residual nodes that
+carry the bytes. A scanner or lifter that fails on a file only lowers that
+file's fidelity, it never aborts the decompilation.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from . import liftxml, phpscan, schemas
+from .ir import Graph, sha, tree_digest
+from .phpscan import Arr, const_name
+from .validate import validate
+from .xmlcodec import XmlUnsupported, aslist
+
+
+def json_bytes(obj):
+    return (json.dumps(obj, indent=4, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def detect(files):
+    if "manifest.xml" in files:
+        return "shopware-app"
+    if "composer.json" in files:
+        try:
+            comp = json.loads(files["composer.json"].decode("utf-8"))
+        except ValueError:
+            comp = None
+        if isinstance(comp, dict) and (comp.get("type") in ("shopware-platform-plugin", "shopware-bundle")
+                                       or "shopware-plugin-class" in (comp.get("extra") or {})):
+            return "shopware-plugin"
+    return "unknown"
+
+
+class Ctx(object):
+    def __init__(self, graph, files):
+        self.g = graph
+        self.files = files
+        self.left = set(files)
+        self.di = {}      # class -> service definition read from PHP or YAML configuration
+
+    def claim(self, path, node, mode):
+        if path not in self.left:
+            return False
+        self.left.discard(path)
+        self.g.files[path] = {"blob": self.g.put_blob(self.files[path]), "mode": mode, "node": node.id}
+        if path not in node.files:
+            node.files.append(path)
+        return True
+
+    def lift_xml(self, path, schema, make_node=None):
+        if path not in self.left:
+            return False
+        try:
+            entry = liftxml.lift(self.g, path, self.files[path], schema, make_node)
+        except XmlUnsupported as e:
+            self.g.diag("warning", "LIFT_FALLBACK",
+                        "%s was not lifted (%s). Its bytes are carried unchanged." % (path, e), file=path)
+            return False
+        entry["blob"] = self.g.put_blob(self.files[path])
+        self.g.files[path] = entry
+        self.left.discard(path)
+        return True
+
+    def under(self, prefix):
+        return sorted(p for p in self.left if p.startswith(prefix))
+
+    def text(self, path):
+        return self.files[path].decode("utf-8", "replace")
+
+
+def decompile(files, name="", archive_root=""):
+    kind = detect(files)
+    g = Graph(name, kind)
+    g.meta["sourceDigest"] = tree_digest(files)
+    g.meta["archiveRoot"] = archive_root
+    ctx = Ctx(g, files)
+    if kind == "shopware-app":
+        _lift_app(ctx)
+    elif kind == "shopware-plugin":
+        _lift_plugin(ctx)
+    else:
+        g.diag("warning", "UNKNOWN_PACKAGE",
+               "No manifest.xml and no Shopware composer.json found. Files are classified generically.")
+    _lift_rest(ctx)
+    validate(g)
+    return g
+
+
+# == apps ===================================================================
+def _lift_app(ctx):
+    g, res = ctx.g, "Resources/"
+    ctx.lift_xml("manifest.xml", schemas.MANIFEST)
+    meta = g.first("app.meta")
+    if meta:
+        g.meta["name"] = meta.config.get("name") or g.meta["name"]
+        g.meta["version"] = meta.config.get("version", "")
+        icon = meta.config.get("icon")
+        if icon:
+            ctx.claim(icon, meta, "described")
+    ctx.lift_xml(res + "entities.xml", schemas.ENTITIES)
+    ctx.lift_xml(res + "flow.xml", schemas.FLOW)
+    ctx.lift_xml(res + "flow-action.xml", schemas.FLOW_LEGACY)
+    ctx.lift_xml(res + "cms.xml", schemas.CMS)
+    _lift_resources(ctx, res)
+    for node in list(g.nodes.values()):
+        _describe_app_node(node)
+
+
+def _host(url):
+    m = re.match(r"https?://([^/:?#]+)", url or "")
+    return m.group(1) if m else ""
+
+
+def _describe_app_node(n):
+    c, k = n.config, n.kind
+    urls = []
+    if k == "app.webhook":
+        n.effect("event:subscribe:" + c.get("event", "?"))
+        urls.append(c.get("url"))
+    elif k == "app.permissions":
+        for op, eff in (("read", "read"), ("create", "write"), ("update", "write"), ("delete", "delete")):
+            for entity in aslist(c.get(op)):
+                n.effect("dal:%s:%s" % (eff, entity))
+        for priv in aslist(c.get("permission")):
+            n.effect("acl:grant:" + priv)
+    elif k == "app.custom-entity":
+        n.effect("dal:define:" + c.get("name", "?"))
+    elif k == "app.custom-field-set":
+        n.effect("customfield:set:" + c.get("name", "?"))
+        related = c.get("related-entities")
+        if isinstance(related, dict):
+            for entity in related:
+                if entity[:1] not in "@#_":
+                    n.effect("dal:extend:" + entity)
+    elif k == "app.action-button":
+        n.effect("admin:action:%s.%s.%s" % (c.get("entity"), c.get("view"), c.get("action")))
+        urls.append(c.get("url"))
+    elif k == "app.admin-module":
+        n.effect("admin:module:" + c.get("name", "?"))
+        urls.append(c.get("source"))
+    elif k in ("app.main-module", "app.base-app-url"):
+        urls += [c.get("source"), c.get("url")]
+    elif k == "app.setup":
+        urls.append(c.get("registrationUrl"))
+    elif k == "app.payment-method":
+        n.effect("checkout:payment:" + c.get("identifier", "?"))
+        urls += [v for key, v in c.items() if key.endswith("-url")]
+    elif k == "app.tax-provider":
+        n.effect("checkout:tax:" + c.get("identifier", "?"))
+        urls.append(c.get("process-url"))
+    elif k == "app.shipping-method":
+        n.effect("checkout:shipping:" + c.get("identifier", "?"))
+    elif k == "app.gateways":
+        n.effect("checkout:gateway")
+        urls += [v for v in c.values() if isinstance(v, str)]
+    elif k == "app.flow-action":
+        meta = c.get("meta") or {}
+        n.effect("flow:action:" + meta.get("name", "?"))
+        urls.append(meta.get("url"))
+    elif k == "app.flow-trigger":
+        n.effect("flow:trigger:" + c.get("name", "?"))
+    elif k == "app.cms-block":
+        n.effect("cms:block:" + c.get("name", "?"))
+    elif k == "app.rule-condition":
+        n.effect("rule:condition:" + c.get("identifier", "?"))
+    elif k == "app.cookie":
+        n.effect("storefront:cookie:" + c.get("cookie", "?"))
+    for url in urls:
+        if isinstance(url, str) and _host(url):
+            n.effect("net:out:" + _host(url))
+
+
+# == resources shared by apps and plugins ====================================
+_TWIG_EXTENDS = re.compile(r"\{%-?\s*(?:sw_extends|extends)\s+(?:\{\s*template:\s*)?['\"]([^'\"]+)['\"]")
+_TWIG_BLOCK = re.compile(r"\{%-?\s*block\s+([A-Za-z0-9_]+)")
+_SCRIPT_READ = re.compile(r"services\.(?:repository|store)\.(?:search|ids|aggregate)\(\s*['\"]([a-z0-9_]+)['\"]")
+_SCRIPT_WRITE = re.compile(r"['\"]?entity['\"]?\s*:\s*['\"]([a-z0-9_]+)['\"]")
+_SCRIPT_SERVICE = re.compile(r"\bservices\.([a-zA-Z]+)")
+_JS = [
+    (re.compile(r"Module\.register\(\s*['\"]([\w-]+)['\"]"), "admin:module:"),
+    (re.compile(r"Component\.override\(\s*['\"]([\w-]+)['\"]"), "admin:override:"),
+    (re.compile(r"Component\.extend\(\s*['\"][\w-]+['\"]\s*,\s*['\"]([\w-]+)['\"]"), "admin:extend:"),
+    (re.compile(r"Component\.register\(\s*['\"]([\w-]+)['\"]"), "admin:register:"),
+    (re.compile(r"registerCmsElement\(\s*\{[^}]*?name:\s*['\"]([\w-]+)['\"]", re.S), "cms:element:"),
+    (re.compile(r"registerCmsBlock\(\s*\{[^}]*?name:\s*['\"]([\w-]+)['\"]", re.S), "cms:block:"),
+    (re.compile(r"PluginManager\.register\(\s*['\"]([\w-]+)['\"]"), "storefront:plugin:"),
+    (re.compile(r"PluginManager\.override\(\s*['\"]([\w-]+)['\"]"), "storefront:override:"),
+]
+_SDK = re.compile(r"@shopware-ag/(meteor-admin-sdk|admin-extension-sdk)")
+_JS_SOURCE = (".js", ".ts", ".vue", ".mjs", ".jsx", ".tsx")
+
+
+def _lift_resources(ctx, res):
+    g = ctx.g
+    ctx.lift_xml(res + "config/config.xml", schemas.CONFIG)
+
+    for path in ctx.under(res + "scripts/"):
+        rel = path[len(res + "scripts/"):]
+        hook = rel.split("/")[0] if "/" in rel else "(root)"
+        node = g.add("app.script", "sandbox", rel, {"hook": hook, "file": rel})
+        text = ctx.text(path)
+        if hook != "include":
+            node.effect("script:hook:" + hook)
+        for entity in _SCRIPT_READ.findall(text):
+            node.effect("dal:read:" + entity)
+        if "services.writer" in text:
+            for entity in _SCRIPT_WRITE.findall(text):
+                node.effect("dal:write:" + entity)
+        node.config["services"] = sorted(set(_SCRIPT_SERVICE.findall(text)))
+        ctx.claim(path, node, "described")
+
+    for path in ctx.under(res + "views/"):
+        rel = path[len(res + "views/"):]
+        if not path.endswith(".twig"):
+            continue
+        text = ctx.text(path)
+        ext = _TWIG_EXTENDS.search(text)
+        blocks = _TWIG_BLOCK.findall(text)
+        node = g.add("storefront.template", "sandbox", rel, {"template": rel, "blocks": blocks})
+        if ext:
+            node.config["extends"] = ext.group(1)
+            node.effect("twig:extend:" + ext.group(1))
+            for b in blocks:
+                node.effect("twig:block:%s#%s" % (ext.group(1), b))
+        else:
+            node.effect("twig:define:" + rel)
+        ctx.claim(path, node, "described")
+
+    for path in ctx.under(res + "snippet/"):
+        if not path.endswith(".json"):
+            continue
+        rel = path[len(res + "snippet/"):]
+        cfg = {"file": rel}
+        m = re.search(r"([a-z]{2}-[A-Z]{2})", rel)
+        if m:
+            cfg["locale"] = m.group(1)
+        try:
+            cfg["keys"] = _count_leaves(json.loads(ctx.text(path)))
+        except ValueError:
+            cfg["keys"] = None
+        ctx.claim(path, g.add("i18n.snippets", "declarative", rel, cfg), "described")
+
+    if res + "theme.json" in ctx.left:
+        cfg = {}
+        try:
+            theme = json.loads(ctx.text(res + "theme.json"))
+            cfg = {"name": theme.get("name"), "views": theme.get("views"),
+                   "configFields": len(((theme.get("config") or {}).get("fields") or {}))}
+        except (ValueError, AttributeError):
+            pass
+        ctx.claim(res + "theme.json", g.add("theme.config", "declarative", "theme", cfg), "described")
+
+    for sub, kind, tier in (("app/storefront/", "storefront.bundle", "sandbox"),
+                            ("app/administration/", "admin.bundle", "native")):
+        paths = ctx.under(res + sub)
+        if not paths:
+            continue
+        node = g.add(kind, tier, sub.strip("/").split("/")[-1], {"root": res + sub, "files": len(paths)})
+        sdk = False
+        for path in paths:
+            if path.endswith(_JS_SOURCE) and "/node_modules/" not in path and len(ctx.files[path]) < 400000:
+                text = ctx.text(path)
+                sdk = sdk or bool(_SDK.search(text))
+                for rx, prefix in _JS:
+                    for name in rx.findall(text):
+                        node.effect(prefix + name)
+            ctx.claim(path, node, "described")
+        if kind == "admin.bundle":
+            node.config["usesAdminSdk"] = sdk
+            in_process = [e for e in node.effects if e.startswith(("admin:override:", "admin:extend:",
+                                                                   "admin:register:", "admin:module:"))]
+            if sdk and not in_process:
+                node.tier = "sandbox"
+
+    paths = ctx.under(res + "public/")
+    if paths:
+        node = g.add("asset.static", "declarative", "public", {"root": res + "public/", "files": len(paths)})
+        for path in paths:
+            ctx.claim(path, node, "carried")
+
+
+def _count_leaves(obj):
+    if isinstance(obj, dict):
+        return sum(_count_leaves(v) for v in obj.values())
+    return 1
+
+
+# == plugins ================================================================
+_FRAMEWORK = ("Shopware\\", "Symfony\\", "Twig\\", "Doctrine\\")
+ROLE_BY_BASE = {
+    "EntityDefinition": "entity-definition", "EntityTranslationDefinition": "entity-translation",
+    "MappingEntityDefinition": "entity-mapping", "EntityExtension": "entity-extension",
+    "MigrationStep": "migration", "EventSubscriberInterface": "subscriber",
+    "StorefrontController": "controller", "AbstractController": "controller",
+    "ScheduledTask": "scheduled-task", "ScheduledTaskHandler": "task-handler", "Command": "command",
+    "CartProcessorInterface": "cart-processor", "CartDataCollectorInterface": "cart-processor",
+    "AbstractPaymentHandler": "payment-handler", "FlowAction": "flow-action", "Rule": "rule",
+    "AbstractExtension": "twig-extension", "AbstractCmsElementResolver": "cms-resolver",
+    "Entity": "entity", "EntityCollection": "collection", "Struct": "struct",
+    "Event": "event", "ShopwareEvent": "event",
+}
+ROLE_BY_TAG = {
+    "kernel.event_subscriber": "subscriber", "kernel.event_listener": "subscriber",
+    "shopware.entity.definition": "entity-definition", "shopware.entity.extension": "entity-extension",
+    "controller.service_arguments": "controller", "shopware.scheduled.task": "scheduled-task",
+    "messenger.message_handler": "message-handler", "console.command": "command",
+    "shopware.cart.processor": "cart-processor", "shopware.cart.collector": "cart-processor",
+    "shopware.payment.method": "payment-handler", "shopware.payment.method.sync": "payment-handler",
+    "shopware.payment.method.async": "payment-handler", "shopware.payment.method.prepared": "payment-handler",
+    "flow.action": "flow-action", "shopware.rule.definition": "rule", "twig.extension": "twig-extension",
+    "shopware.cms.data_resolver": "cms-resolver",
+}
+ROLE_BY_ATTR = {"AsMessageHandler": "message-handler", "AsCommand": "command",
+                "AsEventListener": "subscriber", "Route": "controller"}
+ROLE_PRIORITY = ["plugin-class", "entity-definition", "entity-translation", "entity-mapping",
+                 "entity-extension", "migration", "payment-handler", "cart-processor", "flow-action",
+                 "rule", "cms-resolver", "twig-extension", "controller", "subscriber", "task-handler",
+                 "scheduled-task", "message-handler", "command", "decorator", "entity", "collection",
+                 "event", "struct", "exception"]
+LIFECYCLE = ("install", "postInstall", "update", "postUpdate", "activate", "deactivate", "uninstall",
+             "build", "boot", "executeComposerCommands", "enrichPrivileges")
+EVENT_CLASSES = {
+    "CheckoutOrderPlacedEvent": "checkout.order.placed",
+    "CustomerRegisterEvent": "checkout.customer.register",
+    "GuestCustomerRegisterEvent": "checkout.customer.guest_register",
+    "CustomerLoginEvent": "checkout.customer.login",
+    "CustomerLogoutEvent": "checkout.customer.logout",
+    "CustomerBeforeLoginEvent": "checkout.customer.before.login",
+    "CustomerDeletedEvent": "checkout.customer.deleted",
+    "CustomerDoubleOptInRegistrationEvent": "checkout.customer.double_opt_in_registration",
+    "CustomerAccountRecoverRequestEvent": "customer.recovery.request",
+    "OrderPaymentMethodChangedEvent": "checkout.order.payment_method.changed",
+    "NewsletterRegisterEvent": "newsletter.register",
+    "NewsletterConfirmEvent": "newsletter.confirm",
+    "ContactFormEvent": "contact_form.send",
+    "UserRecoveryRequestEvent": "user.recovery.request",
+}
+_EVENT_SUFFIX = ("_search_result_loaded", "_id_search_result_loaded", "_aggregation_result_loaded",
+                 "_partial_loaded", "_written", "_deleted", "_loaded")
+
+
+def _snake(name):
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+
+def _kebab(name):
+    return _snake(name).replace("_", "-")
+
+
+def _make_service(graph, entry, tag, cfg):
+    cls = (cfg.get("class") or cfg.get("id") or "service").lstrip("\\")
+    nid = "php:" + cls
+    node = graph.nodes.get(nid)
+    if node is not None and "service" not in node.config:
+        node.config["service"] = cfg
+        return nid, "service", False
+    if node is not None:
+        nid = "%s#%s" % (nid, cfg.get("id", "service"))
+    node = graph.add("php.service", "native", cls, {"class": cls, "service": cfg}, id=nid)
+    return node.id, "service", True
+
+
+def _lift_plugin(ctx):
+    g = ctx.g
+    comp, psr4, plugin_class = None, [], ""
+    try:
+        comp = json.loads(ctx.text("composer.json"))
+    except ValueError as e:
+        g.diag("warning", "LIFT_FALLBACK", "composer.json is not valid JSON (%s); carried unchanged." % e,
+               file="composer.json")
+    if isinstance(comp, dict):
+        meta = g.add("plugin.meta", "declarative", comp.get("name", "composer"), comp)
+        meta.files.append("composer.json")
+        g.files["composer.json"] = {"mode": "lifted", "emitter": "json", "node": meta.id,
+                                    "regen": sha(json_bytes(comp)),
+                                    "blob": g.put_blob(ctx.files["composer.json"])}
+        ctx.left.discard("composer.json")
+        extra = comp.get("extra") if isinstance(comp.get("extra"), dict) else {}
+        plugin_class = str(extra.get("shopware-plugin-class", "")).lstrip("\\")
+        g.meta["name"] = plugin_class.split("\\")[-1] or g.meta["name"]
+        g.meta["version"] = str(comp.get("version", ""))
+        autoload = comp.get("autoload") if isinstance(comp.get("autoload"), dict) else {}
+        for ns, dirs in (autoload.get("psr-4") or {}).items():
+            for d in aslist(dirs):
+                d = str(d).strip("/")
+                psr4.append(d + "/" if d else "")
+    roots = psr4 or ["src/"]
+    res = next((d + "Resources/" for d in roots if any(p.startswith(d + "Resources/") for p in ctx.files)),
+               "src/Resources/")
+    g.meta["resources"] = res
+
+    ctx.lift_xml(res + "config/services.xml", schemas.SERVICES, _make_service)
+
+    index, scanned = {}, []
+    for path in sorted(ctx.left):
+        if not path.endswith(".php") or not any(path.startswith(d) for d in roots):
+            continue
+        if path.startswith("vendor/") or "/vendor/" in path or _inert_kind(path):
+            continue
+        if path.startswith(res) and not path.startswith(res + "config/"):
+            continue
+        try:
+            pf = phpscan.scan(ctx.text(path))
+        except Exception as e:  # a scanner defect must not cost totality
+            g.diag("warning", "SCAN_FAILED", "%s could not be scanned (%s); carried unchanged." % (path, e),
+                   file=path)
+            continue
+        scanned.append((path, pf))
+        for cls in pf.classes:
+            index.setdefault(cls.fqcn, (path, cls, pf))
+    consts = {}
+    for fq, (_, cls, _) in index.items():
+        for k, v in cls.consts.items():
+            if isinstance(v, str):
+                consts[fq + "::" + k] = v
+    # Service definitions written in PHP or YAML: read first, they decide roles.
+    for path, pf in list(scanned):
+        if pf.classes:
+            continue
+        try:
+            found = phpscan.di_services(pf)
+        except Exception:
+            found = []
+        is_config = path.startswith(res + "config/") or any(
+            u.startswith("Symfony\\Component\\DependencyInjection") for u in pf.uses.values())
+        if not (found or is_config):
+            continue
+        scanned.remove((path, pf))
+        node = g.add("php.di-config", "native", path, {"file": path, "format": "php", "services": len(found)})
+        ctx.claim(path, node, "described")
+        for svc in found:
+            _register_di(ctx, svc, path)
+    for path in ctx.under(""):
+        if path.endswith((".yaml", ".yml")) and (path.startswith(res + "config/") or "/DependencyInjection/" in path):
+            found = phpscan.di_yaml_services(ctx.text(path))
+            node = g.add("php.di-config", "native", path, {"file": path, "format": "yaml", "services": len(found)})
+            ctx.claim(path, node, "described")
+            for svc in found:
+                _register_di(ctx, svc, path)
+
+    done = set()
+    for path, pf in scanned:
+        try:
+            done.add(_php_node(ctx, path, pf, index, consts, plugin_class).id)
+        except Exception as e:
+            g.diag("warning", "SCAN_FAILED", "%s could not be described (%s); carried unchanged." % (path, e),
+                   file=path)
+    for node in list(g.nodes.values()):
+        if "service" in node.config and node.id not in done:
+            repos, roles, _ = _service_info(node)
+            if "decorator" in roles:
+                node.kind = "php.decorator"
+            _dal(node, repos, set())
+            node.notes.append("Service definition only; its class is not part of this package.")
+
+    for path in ctx.under(res + "config/"):
+        if path.endswith((".yaml", ".yml", ".php")) or path.endswith("routes.xml"):
+            node = g.add("php.di-config", "native", path, {"file": path})
+            node.notes.append("Symfony configuration; carried, not lifted.")
+            ctx.claim(path, node, "described")
+    _lift_resources(ctx, res)
+
+
+def _register_di(ctx, svc, path):
+    cls = svc.get("class") or svc.get("id")
+    if not cls:
+        return
+    info = {"id": svc["id"], "source": path}
+    for key in ("decorates", "tags", "refs"):
+        if svc.get(key):
+            info[key] = svc[key]
+    ctx.di.setdefault(cls, info)
+
+
+def _service_info(node):
+    """Read the node's service definition (lifted XML, or PHP/YAML described
+    under "di"): dependencies, repositories, roles from tags."""
+    svc, repos, roles = node.config.get("service") or {}, set(), []
+    refs, tags, decorates = [], [], svc.get("decorates")
+
+    def args(holder):
+        for a in aslist(holder.get("argument")):
+            if isinstance(a, dict) and a.get("@type") == "service" and a.get("@id"):
+                refs.append(a["@id"])
+
+    args(svc)
+    for call in aslist(svc.get("call")):
+        if isinstance(call, dict):
+            args(call)
+    for tag in aslist(svc.get("tag")):
+        tags.append(tag.get("@name") if isinstance(tag, dict) else tag)
+    di = node.config.get("di") or {}
+    refs += di.get("refs", [])
+    tags += di.get("tags", [])
+    decorates = decorates or di.get("decorates")
+
+    for sid in refs:
+        if sid == ".inner":
+            continue
+        node.dep("service:" + sid)
+        if sid.endswith(".repository"):
+            repos.add(sid[:-len(".repository")])
+    for name in tags:
+        if name in ROLE_BY_TAG:
+            roles.append(ROLE_BY_TAG[name])
+        elif name:
+            node.effect("di:tag:" + str(name))
+    if decorates:
+        roles.append("decorator")
+        node.config["decorates"] = decorates
+        node.effect("service:decorate:" + decorates)
+    return repos, roles, bool(refs)
+
+
+def _dal(node, repos, methods):
+    read = methods & {"search", "searchIds", "aggregate"}
+    write = methods & {"create", "update", "upsert", "merge", "clone"}
+    for entity in sorted(repos):
+        if read or not (write or "delete" in methods):
+            node.effect("dal:read:" + entity)
+        if write:
+            node.effect("dal:write:" + entity)
+        if "delete" in methods:
+            node.effect("dal:delete:" + entity)
+
+
+def _bases(cls, index):
+    out, todo, seen = [], list(cls.extends + cls.implements), set()
+    while todo:
+        b = todo.pop(0)
+        if b in seen:
+            continue
+        seen.add(b)
+        out.append(b)
+        if b in index:
+            todo += index[b][1].extends + index[b][1].implements
+    return out
+
+
+def _php_node(ctx, path, pf, index, consts, plugin_class):
+    g = ctx.g
+    effects, methods, tables = phpscan.scan_effects(pf)
+    if not pf.classes:
+        node = g.add("php.script", "native", path, {"file": path})
+        node.effect(*effects)
+        ctx.claim(path, node, "described")
+        return node
+    cls = pf.classes[0]
+    nid = "php:" + cls.fqcn
+    node = g.nodes.get(nid)
+    if node is None or any(f.endswith(".php") for f in node.files):
+        node = g.add("php.class", "native", cls.fqcn, {}, id=nid)
+    cfg = node.config
+    cfg["class"], cfg["type"] = cls.fqcn, cls.kind
+    if cls.extends:
+        cfg["extends"] = cls.extends
+    if cls.implements:
+        cfg["implements"] = cls.implements
+    if len(pf.classes) > 1:
+        cfg["also"] = [c.fqcn for c in pf.classes[1:]]
+
+    roles = []
+    for b in _bases(cls, index):
+        short = b.split("\\")[-1]
+        if b == "Shopware\\Core\\Framework\\Plugin":
+            roles.append("plugin-class")
+        elif b in index:
+            continue
+        elif short in ROLE_BY_BASE and (b.startswith(_FRAMEWORK) or "\\" not in b):
+            roles.append(ROLE_BY_BASE[short])
+        elif short.endswith("PaymentHandlerInterface"):
+            roles.append("payment-handler")
+        elif short.endswith("Exception"):
+            roles.append("exception")
+        if b not in index and b.startswith(_FRAMEWORK):
+            node.dep("class:" + b)
+    if plugin_class and cls.fqcn == plugin_class:
+        roles.append("plugin-class")
+    for name, _ in cls.attrs:
+        if name.split("\\")[-1] in ROLE_BY_ATTR:
+            roles.append(ROLE_BY_ATTR[name.split("\\")[-1]])
+    repos, explicit = set(), False
+    if cls.fqcn in ctx.di:
+        cfg["di"] = ctx.di[cls.fqcn]
+    if "service" in cfg or "di" in cfg:
+        repos, tagged, explicit = _service_info(node)
+        roles += tagged
+    routes = phpscan.routes_of(cls)
+    if routes:
+        roles.append("controller")
+    roles = sorted(set(roles), key=lambda r: ROLE_PRIORITY.index(r) if r in ROLE_PRIORITY else 99)
+    if roles:
+        cfg["roles"] = roles
+        node.kind = "php." + roles[0]
+    elif cls.kind != "class":
+        node.kind = "php.contract"
+    elif "service" in cfg or "di" in cfg:
+        node.kind = "php.service"
+
+    if "subscriber" in roles:
+        cfg["events"] = _events(cls, pf, consts)
+        for e in cfg["events"]:
+            node.effect("event:subscribe:" + e["event"])
+    if routes:
+        cfg["routes"] = routes
+        for r in routes:
+            node.effect("route:define:" + r["path"])
+    if roles and roles[0] in ("entity-definition", "entity-translation", "entity-mapping"):
+        cfg["entity"] = _entity(cls, pf, consts)
+        if cfg["entity"].get("name"):
+            node.effect("dal:define:" + cfg["entity"]["name"])
+    if "entity-extension" in roles:
+        target = None
+        if "getDefinitionClass" in cls.methods:
+            target = const_name(phpscan.returned_value(cls.methods["getDefinitionClass"]))
+        if target and target.endswith("::class"):
+            cfg["extendsEntity"] = _entity_guess(pf.resolve(target[:-7]))
+            node.effect("dal:extend:" + cfg["extendsEntity"])
+            cfg["fields"] = _fields(cls.methods.get("extendFields"), pf)
+    if "migration" in roles:
+        ts = phpscan.returned_value(cls.methods["getCreationTimestamp"]) if "getCreationTimestamp" in cls.methods else None
+        cfg["migration"] = {"timestamp": ts if isinstance(ts, int) else None,
+                            "tables": sorted(set("%s %s" % t for t in tables))}
+    for op, table in tables:
+        node.effect("sql:schema:" + table)
+    if "scheduled-task" in roles:
+        name = phpscan.returned_value(cls.methods["getTaskName"]) if "getTaskName" in cls.methods else None
+        interval = phpscan.returned_value(cls.methods["getDefaultInterval"]) if "getDefaultInterval" in cls.methods else None
+        cfg["task"] = {"name": name if isinstance(name, str) else None,
+                       "interval": interval if isinstance(interval, int) else None}
+    if "plugin-class" in roles:
+        cfg["lifecycle"] = [m for m in LIFECYCLE if m in cls.methods]
+
+    # Constructor types only count when the service is autowired; explicit
+    # <argument> elements are the more precise source.
+    autowired = not explicit
+    ctor = cls.methods.get("__construct")
+    for typ, var in (ctor.params if ctor and autowired else []):
+        short = typ.split("\\")[-1]
+        if short in ("EntityRepository", "EntityRepositoryInterface", "SalesChannelRepository") and var.endswith("Repository"):
+            repos.add(_snake(var[1:-len("Repository")]))
+        elif typ.startswith(_FRAMEWORK):
+            node.dep("service:" + typ)
+    _dal(node, repos, methods)
+    node.effect(*effects)
+    for fq in pf.uses.values():
+        if fq.startswith("Shopware\\"):
+            node.dep("class:" + fq)
+    ctx.claim(path, node, "described")
+    return node
+
+
+def _events(cls, pf, consts):
+    out = []
+    method = cls.methods.get("getSubscribedEvents")
+    val = phpscan.returned_value(method) if method else None
+    if isinstance(val, Arr):
+        for key, v in val:
+            name, via = _event_name(key, cls, pf, consts)
+            handlers = []
+            if isinstance(v, str):
+                handlers = [(v, 0)]
+            elif isinstance(v, Arr):
+                vals = v.values()
+                groups = [vals] if vals and isinstance(vals[0], str) else [h.values() for h in vals if isinstance(h, Arr)]
+                for h in groups:
+                    if h and isinstance(h[0], str):
+                        handlers.append((h[0], h[1] if len(h) > 1 and isinstance(h[1], int) else 0))
+            for meth, prio in handlers or [("?", 0)]:
+                out.append({"event": name, "method": meth, "priority": prio, "via": via})
+    elif method:
+        out.append({"event": "?", "method": "?", "priority": 0, "via": "dynamic"})
+    holders = [(cls.attrs, "__invoke")] + [(m.attrs, m.name) for m in cls.methods.values()]
+    for attrs, meth in holders:
+        for name, args in attrs:
+            if name.split("\\")[-1] == "AsEventListener":
+                pos = args.positional()
+                handler = args.get("method") if isinstance(args.get("method"), str) else meth
+                declared = args.get("event", pos[0] if pos else None)
+                target = cls.methods.get(handler)
+                if declared is None and target and target.params and "\\" in target.params[0][0]:
+                    # Symfony takes the event from the type of the handler's first parameter.
+                    declared = {"$const": "\\" + target.params[0][0] + "::class"}
+                ev, via = _event_name(declared, cls, pf, consts)
+                prio = args.get("priority") if isinstance(args.get("priority"), int) else 0
+                out.append({"event": ev, "method": handler, "priority": prio, "via": via})
+    return out
+
+
+def _event_name(key, cls, pf, consts):
+    """-> (event name, how it was established)."""
+    if isinstance(key, str):
+        return key, "literal"
+    c = const_name(key)
+    if not c or "::" not in c:
+        return "?", "dynamic"
+    owner, member = c.rsplit("::", 1)
+    fq = cls.fqcn if owner.lower() in ("self", "static") else pf.resolve(owner)
+    short = fq.split("\\")[-1]
+    if member == "class":
+        if short in EVENT_CLASSES:
+            return EVENT_CLASSES[short], "known-class"
+        return "class:" + fq, "class"
+    if fq + "::" + member in consts:
+        return consts[fq + "::" + member], "constant"
+    if short == "KernelEvents":
+        return "kernel." + member.lower(), "known-constant"
+    if member == "EVENT_NAME" and short in EVENT_CLASSES:
+        return EVENT_CLASSES[short], "known-class"
+    if short.endswith("Events"):
+        base = (member[:-len("_EVENT")] if member.endswith("_EVENT") else member).lower()
+        for suffix in _EVENT_SUFFIX:
+            if base.endswith(suffix):
+                return base[:-len(suffix)] + suffix.replace("_", "."), "inferred-constant"
+    return "const:%s::%s" % (fq, member), "symbolic"
+
+
+def _entity_guess(fqcn):
+    short = fqcn.split("\\")[-1]
+    return _snake(short[:-len("Definition")] if short.endswith("Definition") else short)
+
+
+def _fields(method, pf):
+    out = []
+    for f in (phpscan.fields_of(method) if method else []):
+        strings = [a for a in f["args"] if isinstance(a, str) and not a.endswith("::class")]
+        refs = [pf.resolve(a[:-7]) for a in f["args"] if isinstance(a, str) and a.endswith("::class")]
+        field = {"type": f["type"]}
+        if strings:
+            field["storage"] = strings[0]
+            field["property"] = strings[1] if len(strings) > 1 else strings[0]
+        if refs:
+            field["refs"] = refs
+        if f["flags"]:
+            field["flags"] = f["flags"]
+        out.append(field)
+    return out
+
+
+def _entity(cls, pf, consts):
+    name = cls.consts.get("ENTITY_NAME")
+    if not isinstance(name, str) and "getEntityName" in cls.methods:
+        v = phpscan.returned_value(cls.methods["getEntityName"])
+        c = const_name(v)
+        if isinstance(v, str):
+            name = v
+        elif c and "::" in c:
+            owner, member = c.rsplit("::", 1)
+            fq = cls.fqcn if owner.lower() in ("self", "static") else pf.resolve(owner)
+            name = consts.get(fq + "::" + member)
+    return {"name": name if isinstance(name, str) else None,
+            "fields": _fields(cls.methods.get("defineFields"), pf)}
+
+
+# == everything else ==========================================================
+_INERT = [
+    (re.compile(r"(^|/)(tests?|Tests?|__tests__|__mocks__)/"), "dev.tests"),
+    (re.compile(r"^(\.github|\.gitlab|\.circleci|\.ddev|\.devcontainer|bin|build)/|^\.[^/]+$|"
+                r"(^|/)(phpstan|phpunit|psalm|ecs|rector|infection|\.php-cs-fixer|\.php_cs|Makefile|makefile|"
+                r"composer\.lock|package-lock\.json|\.eslintrc|\.prettierrc|jest\.config|stryker)[^/]*$"),
+     "dev.tooling"),
+    (re.compile(r"(^|/)(README|CHANGELOG|LICEN[SC]E|UPGRADE|CONTRIBUTING|SECURITY|NOTICE)[^/]*$|\.md$|^docs?/",
+                re.I), "meta.docs"),
+]
+_DATA = (".json", ".csv", ".txt", ".xsd")
+_STATIC = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".woff", ".woff2", ".ttf", ".eot")
+
+
+def _inert_kind(path):
+    for rx, kind in _INERT:
+        if rx.search(path):
+            return kind
+    return None
+
+
+def _lift_rest(ctx):
+    g, groups = ctx.g, {}
+    for path in sorted(ctx.left):
+        if path.startswith("vendor/"):
+            key = ("native.vendor", "native", "vendor")
+        elif _inert_kind(path):
+            key = (_inert_kind(path), "inert", _inert_kind(path).split(".")[1])
+        elif path.lower().endswith(_STATIC):
+            key = ("asset.static", "declarative", "files")
+        elif path.lower().endswith(_DATA):
+            key = ("asset.data", "declarative", "data")
+        else:
+            key = ("residual", "opaque", path.split("/")[0] if "/" in path else "(root)")
+        groups.setdefault(key, []).append(path)
+    for (kind, tier, name), paths in groups.items():
+        node = g.add(kind, tier, name, {"files": len(paths)})
+        if kind == "native.vendor":
+            node.config["packages"] = sorted(set("/".join(p.split("/")[1:3]) for p in paths if p.count("/") >= 3))
+            node.effect("code:bundled-dependencies")
+        if kind == "residual":
+            node.notes.append("Not understood. Carried byte for byte; treated as native code when placing.")
+        for path in paths:
+            ctx.claim(path, node, "carried")
