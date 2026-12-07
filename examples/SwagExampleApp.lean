@@ -668,7 +668,7 @@ def cap_card_basic : ZxCap :=
     needs := [],
     grants := [] }
 
-/-- app.script, sandbox. Derived from code: props are read-only -/
+/-- app.script, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
 def cap_script_discount_twig : ZxCap :=
   { key := 27,
     ref := "app.script:cart/discount.twig",
@@ -678,13 +678,14 @@ def cap_script_discount_twig : ZxCap :=
     props := [
       ("hook", "cart"),
       ("file", "cart/discount.twig"),
-      ("services.0", "cart")
+      ("services.0", "cart"),
+      ("source", "{# Ten percent off when the cart holds more than three items. #}\n{% if services.cart.items.count > 3 %}\n    {% set price = services.cart.price.create({\n        'default': { 'gross': -10.0, 'net': -8.4 }\n    }) %}\n    {% do services.cart.discount('swag-example-discount', 'percentage', -10, 'cart.discount.label'|trans) %}\n{% endif %}\n")
     ],
     events := [],
     needs := [],
     grants := [] }
 
-/-- app.script, sandbox. Derived from code: props are read-only -/
+/-- app.script, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
 def cap_script_add_data_twig : ZxCap :=
   { key := 28,
     ref := "app.script:product-page-loaded/add-data.twig",
@@ -695,13 +696,14 @@ def cap_script_add_data_twig : ZxCap :=
       ("hook", "product-page-loaded"),
       ("file", "product-page-loaded/add-data.twig"),
       ("services.0", "repository"),
-      ("services.1", "writer")
+      ("services.1", "writer"),
+      ("source", "{% set criteria = { 'filter': [ { 'type': 'equals', 'field': 'published', 'value': true } ] } %}\n{% set posts = services.repository.search('custom_entity_blog', criteria) %}\n{% do hook.page.addExtension('swagBlogPosts', posts) %}\n{% do services.writer.upsert([ { 'entity': 'product', 'payload': [] } ]) %}\n")
     ],
     events := [],
     needs := [],
     grants := [] }
 
-/-- app.script, sandbox. Derived from code: props are read-only -/
+/-- app.script, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
 def cap_script_custom_condition_twig : ZxCap :=
   { key := 29,
     ref := "app.script:rule-conditions/custom-condition.twig",
@@ -711,13 +713,14 @@ def cap_script_custom_condition_twig : ZxCap :=
     props := [
       ("hook", "rule-conditions"),
       ("file", "rule-conditions/custom-condition.twig"),
-      ("services", "[]")
+      ("services", "[]"),
+      ("source", "{% if scope.salesChannelContext.customer is not defined %}\n    {% return false %}\n{% endif %}\n{% return compare('=', scope.salesChannelContext.customer.firstName, firstName) %}\n")
     ],
     events := [],
     needs := [],
     grants := [] }
 
-/-- storefront.template, sandbox. Derived from code: props are read-only -/
+/-- storefront.template, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
 def cap_template_index_html_twig : ZxCap :=
   { key := 30,
     ref := "storefront.template:storefront/page/product-detail/index.html.twig",
@@ -728,7 +731,8 @@ def cap_template_index_html_twig : ZxCap :=
       ("template", "storefront/page/product-detail/index.html.twig"),
       ("blocks.0", "page_product_detail_headline"),
       ("blocks.1", "page_product_detail_tabs"),
-      ("extends", "@Storefront/storefront/page/product-detail/index.html.twig")
+      ("extends", "@Storefront/storefront/page/product-detail/index.html.twig"),
+      ("source", "{% sw_extends '@Storefront/storefront/page/product-detail/index.html.twig' %}\n\n{% block page_product_detail_headline %}\n    {{ parent() }}\n    <p class=\"swag-example\">{{ 'example.headline'|trans }}</p>\n{% endblock %}\n\n{% block page_product_detail_tabs %}\n    {{ parent() }}\n{% endblock %}\n")
     ],
     events := [],
     needs := [],

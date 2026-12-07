@@ -10,6 +10,10 @@ projected app survives the next projection.
   {"op": "verdict", "ref": id, "verdict": "auto"}
   {"op": "remove",  "ref": id}
   {"op": "add",     "ref": id, "kind": "app.webhook", "tier": "remote", "props": [[path, value], ...]}
+  {"op": "source",  "ref": id, "value": "{% block ... %}"}      replaces the text of the capability's file
+
+A "set" may carry "json": true (the value is JSON, e.g. a whole list) or false (the value is text, whatever
+was there before). Without it the value keeps the JSON type of what it replaces.
 """
 from __future__ import annotations
 
@@ -57,7 +61,7 @@ def _typed(text, old):
     return text
 
 
-def set_path(config, path, text):
+def set_path(config, path, text, as_json=None):
     parts = path.split(SEP)
     cur = config
     for i, part in enumerate(parts[:-1]):
@@ -77,10 +81,47 @@ def set_path(config, path, text):
         idx = int(last)
         while len(cur) <= idx:
             cur.append("")
-        cur[idx] = _typed(text, cur[idx] if cur[idx] != "" else "")
+        cur[idx] = _value(text, cur[idx] if cur[idx] != "" else "", as_json)
     else:
         key = _unesc(last)
-        cur[key] = _typed(text, cur.get(key, ""))
+        cur[key] = _value(text, cur.get(key, ""), as_json)
+
+
+def _value(text, old, as_json):
+    if as_json is None:
+        return _typed(text, old)
+    return json.loads(text) if as_json else text
+
+
+def _join(prefix, key):
+    return prefix + SEP + key if prefix else key
+
+
+def config_ops(ref, old, new, prefix=""):
+    """Operations that turn the configuration `old` into `new`.
+
+    Changed leaves become single "set" operations. A list that grew or shrank, or a value that
+    changed its shape, is replaced as a whole: list positions would not survive otherwise."""
+    def put(path, value):
+        if isinstance(value, str):
+            return {"op": "set", "ref": ref, "path": path, "value": value, "json": False}
+        return {"op": "set", "ref": ref, "path": path, "value": json.dumps(value, ensure_ascii=False), "json": True}
+
+    ops = []
+    if isinstance(old, dict) and isinstance(new, dict) and (prefix or new):
+        for k, v in new.items():
+            if k not in old:
+                ops.append(put(_join(prefix, _esc(k)), v))
+            elif old[k] != v:
+                ops += config_ops(ref, old[k], v, _join(prefix, _esc(k)))
+        ops += [{"op": "unset", "ref": ref, "path": _join(prefix, _esc(k))} for k in old if k not in new]
+    elif isinstance(old, list) and isinstance(new, list) and len(old) == len(new) and prefix:
+        for i, v in enumerate(new):
+            if old[i] != v:
+                ops += config_ops(ref, old[i], v, _join(prefix, str(i)))
+    elif old != new and prefix:
+        ops.append(put(prefix, new))
+    return ops
 
 
 def unset_path(config, path):
@@ -187,8 +228,15 @@ def apply_ops(g, ops, log=None):
         elif what == "verdict":
             g.meta.setdefault("placement", {})[ref] = op["verdict"]
             log.append(("verdict", ref, op["verdict"]))
+        elif what == "source":
+            paths = [p for p in node.files if g.files.get(p, {}).get("mode") == "described"]
+            if len(paths) != 1 or not isinstance(op.get("value"), str):
+                log.append(("skipped", ref, "the capability has no single source file to replace"))
+            else:
+                g.files[paths[0]]["blob"] = g.put_blob(op["value"].encode("utf-8"))
+                log.append(("source", ref, paths[0]))
         elif what == "set":
-            set_path(node.config, op["path"], op["value"])
+            set_path(node.config, op["path"], op["value"], op.get("json"))
             log.append(("set", ref, "%s = %s" % (op["path"], op["value"])))
         elif what == "unset":
             unset_path(node.config, op["path"])

@@ -17,12 +17,18 @@ Studio, in a text editor or by an agent and then applied to the bundle
 """
 from __future__ import annotations
 
+import glob
 import hashlib
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 
 from .cloud import LIFECYCLE_EVENT, entity_renames, own_events, project
 from .compile import compile_graph
 from .ir import TIERS, tree_digest
+from . import studio
 from .patch import flatten
 
 VERDICTS = ("auto", "partial", "remote", "manual", "blocked", "dropped")
@@ -102,6 +108,24 @@ class _Table(object):
         return sorted((i, name) for name, i in self.ids.items())
 
 
+SOURCE_KINDS = ("app.script", "storefront.template")
+SOURCE_LIMIT = 16384
+
+
+def source_text(g, n):
+    """Text of a small sandboxed source file (app script, Twig template), or None. Editable as a prop."""
+    if n.kind not in SOURCE_KINDS or len(n.files) != 1:
+        return None
+    entry = g.files.get(n.files[0]) or {}
+    data = g.blobs.get(entry.get("blob"))
+    if entry.get("mode") != "described" or data is None or len(data) > SOURCE_LIMIT:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 def editable(g, n):
     """Is the node's configuration what its files are generated from?"""
     return any(g.files.get(p, {}).get("mode") == "lifted" for p in n.files)
@@ -135,6 +159,9 @@ def _caps(g, verdicts, prefix, events, privs, renamed, used):
         props = flatten(n.config) if n.config else []
         if not can_edit and len(props) > SUMMARY:
             props = props[:SUMMARY] + [("(more)", "%d further values in the bundle" % (len(props) - SUMMARY))]
+        text = source_text(g, n)
+        if text is not None:
+            props = props + [("source", text)]
         name = ident("%s_%s_%s" % (prefix, n.kind.split(".", 1)[-1], re.split(r"[\\/:]", n.id.rstrip("\\/"))[-1]))
         base, i = name, 1
         while name in used:
@@ -147,7 +174,9 @@ def _caps(g, verdicts, prefix, events, privs, renamed, used):
             "events": [events(e) for e in dict.fromkeys(ev)],
             "needs": [privs(p) for p in dict.fromkeys(needs)],
             "grants": [privs(p) for p in dict.fromkeys(grants)],
-            "doc": "%s, %s%s" % (n.kind, n.tier, "" if can_edit else ". Derived from code: props are read-only"),
+            "doc": "%s, %s%s" % (n.kind, n.tier, "" if can_edit else
+                                 ". The prop \"source\" is the file's text and can be edited; the others are derived from it"
+                                 if text is not None else ". Derived from code: props are read-only"),
         })
     return out
 
@@ -272,40 +301,10 @@ def _nid(name):
     return "zx_" + hashlib.sha1(name.encode("utf-8")).hexdigest()[:12]
 
 
-_LEAN_TYPE = {"int": "Int", "IntField": "Int", "bool": "Bool", "BoolField": "Bool"}
-
-
-def _entities(g):
-    """Entities of the graph, for the Studio's domain view. Read-only."""
-    out = []
-    for n in g.nodes.values():
-        fields = []
-        if n.kind == "php.entity-definition":
-            ent = n.config.get("entity") or {}
-            name = ent.get("name")
-            for f in ent.get("fields") or []:
-                if f.get("storage"):
-                    fields.append((f["storage"], _LEAN_TYPE.get(f.get("type"), "String"),
-                                   "Required" in (f.get("flags") or []), f.get("type") == "IdField"))
-        elif n.kind == "app.custom-entity":
-            name = n.config.get("name")
-            children = (n.config.get("fields") or {})
-            for tag, value in children.items() if isinstance(children, dict) else []:
-                for item in value if isinstance(value, list) else [value]:
-                    if isinstance(item, dict) and isinstance(item.get("@name"), str):
-                        fields.append((item["@name"], _LEAN_TYPE.get(tag, "String"),
-                                       item.get("@required") == "true", False))
-        else:
-            continue
-        if name and not any(primary for _, _, _, primary in fields):
-            fields.insert(0, ("id", "String", True, True))      # Shopware adds the id column itself
-        if name:
-            out.append((n, name, fields))
-    return out
-
-
 def specgraph(g, plan=None, app=None):
-    """-> (LeanUI SpecGraph, model)"""
+    """-> (LeanUI SpecGraph, model). model["view"] binds the Shopware view nodes to configuration."""
+    if plan is None or app is None:
+        app, plan, _ = project(g)
     m = model(g, plan, app)
     holds = check(m)
     nodes, edges, col = [], [], {}       # col: section -> its nodes, in order
@@ -380,37 +379,38 @@ def specgraph(g, plan=None, app=None):
                 "The document compiles back to the package it was read from. The digests are recorded by "
                 "the recompiler; Lean checks that they agree.", True, "rfl")
 
-    # Domain view for the Studio: entities as LeanUI domain nodes. Derived, not read back.
-    for n, name, fields in _entities(g) + ([] if m["same"] else _entities(app or project(g)[0])):
-        seen, defs = set(), []
-        for fname, ftype, required, primary in fields:
-            safe = ident(fname, "field")
-            while safe in seen:
-                safe += "_"
-            seen.add(safe)
-            d = {"name": safe, "type": ftype, "columnName": fname}
-            if required:
-                d["required"] = True
-            if primary:
-                d["primaryKey"] = True
-            defs.append(d)
-        place("domain", ident(name, "entity"), {
-            "category": "domain", "kind": "domain_entity", "entityKind": "entity", "tableName": name,
-            "fields": defs, "invariants": [], "description": "Entity of %s. View only." % n.id})
+    # The Shopware view: forms, tables and cards of the target app, its entities, a plugin's services.
+    view, entities, logic = studio.build(app, lambda n: editable(app, n), None if m["same"] else g)
+    m["view"] = view.bind
+    for section, members in (("domain", entities), ("logic", logic)):
+        for node in members:
+            col.setdefault(section, []).append(node)
+            nodes.append(node)
+    edges += view.edges
 
-    # Layout: one column block per section, left to right; long sections wrap into several columns.
-    x0, labels = 0, {"types": "Types", "rules": "Rules", "tables": "Tables", "source": "Source: " + m["name"],
-                     "target": "Target app", "proofs": "Proof obligations", "domain": "Entities"}
+    # Layout: the Shopware view first, then one column block per section; long sections wrap into columns.
+    labels = {"types": "Types", "rules": "Rules", "tables": "Tables", "source": "Source: " + m["name"],
+              "target": "Target app", "proofs": "Proof obligations", "domain": "Entities",
+              "logic": "Plugin services (PHP), view only"}
+    colors = {"proofs": "#16a34a", "source": "#c2410c", "target": "#2563eb", "domain": "#0ea5e9", "logic": "#8b5cf6"}
+    x0 = 0
+    if view.view_nodes:
+        for node in view.view_nodes:
+            node["x"], node["y"] = node["x"] + 40, node["y"] + 110
+            nodes.append(node)
+        nodes.append({"id": _nid("group/view"), "category": "organization", "kind": "group",
+                      "name": "Shopware view: " + m["name"], "x": 0, "y": 40, "width": view.width + 80,
+                      "height": max(n["y"] for n in view.view_nodes) + 200, "color": "#189eff"})
+        x0 = view.width + 240
     for section, members in col.items():
-        step_y = 240 if section == "domain" else 120
+        step_y = 240 if section in ("domain", "logic") else 120
         rows = max(12, int((len(members) * 1.5) ** 0.5) + 1)
         for i, node in enumerate(members):
             node["x"], node["y"] = x0 + 40 + (i // rows) * 260, 110 + (i % rows) * step_y
         width = 80 + ((len(members) - 1) // rows + 1) * 260
         nodes.append({"id": _nid("group/" + section), "category": "organization", "kind": "group",
                       "name": labels[section], "x": x0, "y": 40, "width": width,
-                      "height": 110 + min(rows, len(members)) * step_y,
-                      "color": {"proofs": "#16a34a", "source": "#c2410c", "target": "#2563eb"}.get(section, "#64748b")})
+                      "height": 110 + min(rows, len(members)) * step_y, "color": colors.get(section, "#64748b")})
         x0 += width + 160
     return {"title": m["title"], "nodes": nodes, "edges": edges}, m
 
@@ -610,3 +610,39 @@ def read(document):
         raise LeanSyntax("the document has no zxSource list")
     return {"caps": caps, "source": members("zxSource"), "target": members("zxTarget"),
             "same": isinstance(lists.get("zxTarget"), tuple)}
+
+
+# -- the Lean kernel ---------------------------------------------------------
+def kernel():
+    """Path of a Lean 4 binary, or None. Looked up in $ZX_LEAN, PATH, ~/.elan/bin and ./.lean/."""
+    found = [os.environ.get("ZX_LEAN"), shutil.which("lean"), os.path.expanduser("~/.elan/bin/lean")]
+    found += sorted(glob.glob(os.path.join(os.getcwd(), ".lean", "*", "bin", "lean")))
+    for path in found:
+        if path and os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def kernel_check(text, binary=None, timeout=900):
+    """Let Lean check a module. -> {"ok", "version", "open", "errors", "output"}; None when there is no Lean.
+
+    ok: Lean accepted every definition and every proof. open: theorems left as `sorry`."""
+    binary = binary or kernel()
+    if not binary:
+        return None
+    folder = tempfile.mkdtemp(prefix="zx-lean-")
+    path = os.path.join(folder, "Document.lean")
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        version = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=60).stdout.strip()
+        run = subprocess.run([binary, path], capture_output=True, text=True, timeout=timeout)
+        output = (run.stdout + run.stderr).replace(path, "Document.lean")
+        errors = [line for line in output.split("\n") if ": error" in line]
+        return {"ok": run.returncode == 0 and not errors, "version": version,
+                "open": output.count("declaration uses `sorry`") + output.count("declaration uses 'sorry'"),
+                "errors": errors, "output": output}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "version": "", "open": 0, "errors": ["Lean did not finish in %d s" % timeout], "output": ""}
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)

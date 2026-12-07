@@ -20,8 +20,10 @@ of truth there, and a changed value is reported, not applied.
 """
 from __future__ import annotations
 
-from . import lean
+from . import lean, studio
 from .cloud import project
+from .compile import compile_graph
+from .decompile import decompile
 from .patch import apply_ops, creatable
 
 
@@ -59,7 +61,10 @@ def diff(old, new, can_edit, side, log):
         if a == b:
             continue
         if ref not in can_edit:
-            log.append(("skipped", ref, "props are derived from code and read-only"))
+            if "source" in a and "source" in b and a["source"] != b["source"]:
+                ops.append({"op": "source", "ref": ref, "value": b["source"]})
+            if any(a.get(k) != b.get(k) for k in set(a) | set(b) if k != "source"):
+                log.append(("skipped", ref, "props are derived from code and read-only"))
             continue
         for path, value in cap["props"]:
             if a.get(path) != value:
@@ -69,6 +74,23 @@ def diff(old, new, can_edit, side, log):
             if path not in b:
                 ops.append({"op": "unset", "ref": ref, "path": path})
     return ops
+
+
+def _refresh(g):
+    """Read the package again after a source file changed, so config, effects and tiers follow the new text.
+
+    Decisions stored in the bundle stay: placements, work on the target, the digest of the original package,
+    and tiers that were set by hand."""
+    fresh = decompile(compile_graph(g), g.meta.get("name") or "", g.meta.get("archiveRoot") or "")
+    for key in ("placement", "appPatch", "sourceDigest"):
+        if key in g.meta:
+            fresh.meta[key] = g.meta[key]
+    touched = g.meta.pop("_touched", set())
+    for nid, node in fresh.nodes.items():
+        if nid in g.nodes and nid not in touched:
+            node.tier = g.nodes[nid].tier
+    g.meta, g.nodes, g.files, g.blobs, g.diagnostics = fresh.meta, fresh.nodes, fresh.files, fresh.blobs, \
+        fresh.diagnostics
 
 
 def apply(g, document):
@@ -81,18 +103,27 @@ def apply(g, document):
     base_doc, base = lean.specgraph(g, base_plan, base_app)
     old, new = lean.read(base_doc), lean.read(document)
     log = []
+    # What the Studio changed in the Shopware view. The view shows the target; for an app that is the source.
+    view_ops = studio.changes(base_doc, document, base["view"], base_app, log) if isinstance(document, dict) else []
 
     editable_source = set(c["ref"] for c in base["source"] if c["editable"])
     source_ops = diff(_by_ref(old, old["source"]), _by_ref(new, new["source"]), editable_source, "source", log)
+    if base["same"]:
+        source_ops += view_ops
     apply_ops(g, source_ops, log)
+    if any(op["op"] == "source" for op in source_ops):
+        g.meta["_touched"] = set(op["ref"] for op in source_ops if op["op"] == "source")
+        _refresh(g)
 
     target_ops = []
-    if not base["same"] and not new["same"]:
-        editable_target = set(c["ref"] for c in base["target"] if c["editable"])
-        target_ops = diff(_by_ref(old, old["target"]), _by_ref(new, new["target"]), editable_target, "target", log)
+    if not base["same"]:
+        if not new["same"]:
+            editable_target = set(c["ref"] for c in base["target"] if c["editable"])
+            target_ops = diff(_by_ref(old, old["target"]), _by_ref(new, new["target"]), editable_target, "target", log)
+        target_ops += view_ops
         if target_ops:
             g.meta["appPatch"] = list(g.meta.get("appPatch") or []) + target_ops
-            log += [("target", op["ref"], " ".join(str(op[k]) for k in ("op", "path", "value", "tier") if k in op))
+            log += [("target", op["ref"], " ".join(str(op[k]) for k in ("op", "path", "value", "tier") if k in op)[:200])
                     for op in target_ops]
 
     app, plan, contract = project(g)

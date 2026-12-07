@@ -10,12 +10,15 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from zx import lean, liftxml, phpscan, schemas  # noqa: E402
+import copy  # noqa: E402
+
+from zx import lean, liftxml, phpscan, schemas, studio, veyndo  # noqa: E402
 from zx.apply import apply  # noqa: E402
 from zx.cloud import project, summarise  # noqa: E402
 from zx.compile import compile_graph  # noqa: E402
 from zx.decompile import decompile  # noqa: E402
 from zx.report import conflicts, html_report, stats  # noqa: E402
+from zx.patch import apply_ops, config_ops  # noqa: E402
 from zx.source import bundle_bytes, load, load_bundle, zip_bytes  # noqa: E402
 from zx.verify import roundtrip  # noqa: E402
 from zx.xmlcodec import X, canon_tree, serialize  # noqa: E402
@@ -542,7 +545,18 @@ services:
 class LeanBridge(unittest.TestCase):
     """ZX graph -> LeanUI SpecGraph and Lean 4 -> edited -> ZX graph -> package."""
     PORTS = {"lean_type": (("deps",), ("type",)), "lean_def": (("deps", "in"), ("fn", "out")),
-             "lean_theorem": (("deps",), ("proof", "proved"))}
+             "lean_theorem": (("deps",), ("proof", "proved")),
+             # LeanUI view, view-model and domain nodes (packages/core/src/graph/ports.ts)
+             "container": (("parent", "style"), ("children",)), "card": (("parent", "style"), ("children",)),
+             "text": (("text", "parent", "style", "res"), ()), "badge": (("text", "parent", "style", "res"), ()),
+             "input": (("value", "parent"), ()), "select": (("value", "parent"), ()),
+             "textarea": (("value", "parent"), ()), "toggle": (("checked", "parent"), ()),
+             "button": (("disabled", "parent", "style", "res"), ("onClick",)),
+             "table": (("rows", "parent"), ("onAction",)), "state": (("mutate",), ("val",)),
+             "collection": (("mutate",), ("items", "count")),
+             "service_class": (("contract", "members", "inject", "data"), ("service", "result")),
+             "service_contract": (("members", "models"), ("contract",)),
+             "domain_entity": (("members", "deps", "res"), ("model", "schema"))}
 
     def export(self, path):
         g, files = graph(path)
@@ -702,6 +716,320 @@ def app_script_bundle : ZxCap :=
             self.assertIn("no changes", r.stdout.decode())
             with open(base + ".roundtrip.zip", "rb") as a, open(os.path.join(out, "SwagExamplePlugin.zip"), "rb") as b:
                 self.assertEqual(a.read(), b.read())
+
+
+class ShopwareView(unittest.TestCase):
+    """The Shopware part of the document: LeanUI view nodes, edited in the Studio, read back into the package."""
+
+    def export(self, path):
+        g, files = graph(path)
+        doc, m = lean.specgraph(g)
+        return g, files, copy.deepcopy(doc), m
+
+    @staticmethod
+    def node(doc, name):
+        return next(n for n in doc["nodes"] if n["name"] == name)
+
+    @staticmethod
+    def add(doc, parent, node):
+        node = dict(node, id="studio_%d" % len(doc["nodes"]), name="new%d" % len(doc["nodes"]), x=0, y=0)
+        doc["nodes"].append(node)
+        doc["edges"].append({"id": "s%d" % len(doc["edges"]), "fromNode": parent["id"], "fromPort": "children",
+                             "toNode": node["id"], "toPort": "parent"})
+
+    def test_what_the_studio_checks(self):
+        for path in (APP, PLUGIN):
+            _, _, doc, m = self.export(path)
+            by_id = dict((n["id"], n) for n in doc["nodes"])
+            names = [n["name"] for n in doc["nodes"] if n["kind"] in ("state", "collection")]
+            self.assertEqual(len(names), len(set(names)))                          # LEAN002
+            for n in doc["nodes"]:
+                if n["kind"] in ("input", "textarea", "select", "toggle", "button", "badge"):
+                    self.assertTrue(n["label"].strip(), n)                         # A11Y002
+                if n["kind"] == "state":                                           # INIT001
+                    self.assertRegex(n["initValue"], {"Int": r"^-?\d+$", "Bool": r"^(true|false)$"}.get(n["leanType"], r"(?s).*"))
+                if n["kind"] == "domain_entity":                                   # DOM001
+                    self.assertTrue(any(f.get("primaryKey") for f in n["fields"]))
+                if n["kind"] == "service_class":                                   # DI002
+                    classes = [x["className"] for x in doc["nodes"] if x["kind"] == "service_class"]
+                    self.assertTrue(set(n["constructorDeps"]) <= set(classes))
+            for nid in m["view"]:
+                self.assertIn(nid, by_id)
+            kids = set(e["toNode"] for e in doc["edges"] if e["toPort"] == "parent")
+            roots = [n for n in doc["nodes"] if n["category"] == "view" and n["id"] not in kids]
+            self.assertEqual([n["name"] for n in roots], ["shopware"])             # one tree, so one preview
+
+    def test_every_shopware_element_has_a_view(self):
+        _, _, doc, m = self.export(APP)
+        shown = set(b["ref"].split(":")[0] for b in m["view"].values())
+        self.assertTrue({"app.meta", "config.card", "app.custom-field-set", "app.action-button", "app.admin-module",
+                         "app.main-module", "app.cms-block", "app.payment-method", "app.tax-provider", "app.cookie",
+                         "app.cookie-group", "app.flow-action", "app.rule-condition", "app.custom-entity"} <= shown)
+        kinds = set(n["kind"] for n in doc["nodes"])
+        self.assertTrue({"container", "card", "text", "badge", "input", "select", "toggle", "button", "table",
+                         "state", "collection", "domain_entity"} <= kinds)
+
+    def test_form_edits_reach_the_package(self):
+        g, _, doc, _ = self.export(APP)
+        self.node(doc, "cfg_basic_apiKey")["label"] = "API secret"
+        self.node(doc, "cfg_basic_apiKey_value")["initValue"] = "abc"
+        self.node(doc, "cfg_basic_mode")["options"] = ["Test", "Live", "Sandbox"]
+        self.node(doc, "config_basic")["title"] = "Basics"
+        self.add(doc, self.node(doc, "config_basic"), {"category": "view", "kind": "toggle", "label": "Send e-mails"})
+        self.node(doc, "cf_swag_example_set_swag_code")["label"] = "Article code"
+        self.add(doc, self.node(doc, "fields_swag_example_set"),
+                 {"category": "view", "kind": "textarea", "label": "Care notes", "placeholder": "", "rows": 3})
+        doc["nodes"].remove(self.node(doc, "cf_swag_example_set_swag_stock"))
+        self.node(doc, "app_title")["staticText"] = "Example app 2"
+        self.node(doc, "button_syncProduct")["label"] = "Sync now"
+        result = apply(g, doc)
+        self.assertFalse([entry for entry in result["log"] if entry[0] == "skipped"])
+        out = compile_graph(g)
+        config = out["Resources/config/config.xml"].decode()
+        for text in ("<title>Basics</title>", "<label>API secret</label>", "<defaultValue>abc</defaultValue>",
+                     '<input-field type="bool">', "<name>sendEMails</name>", "<label>Send e-mails</label>"):
+            self.assertIn(text, config)
+        self.assertLess(config.index("<id>test</id>"), config.index("<id>live</id>"))     # moved, values kept
+        self.assertIn("<id>sandbox</id>", config)
+        manifest = out["manifest.xml"].decode()
+        for text in ("<label>Article code</label>", '<text-area name="swag_example_set_care_notes">',
+                     "<label>Example app 2</label>", "<label>Sync now</label>"):
+            self.assertIn(text, manifest)
+        self.assertNotIn("swag_stock", manifest)
+        again = decompile(out, "again")
+        self.assertEqual(len(again.by_kind("config.card")), 1)
+        self.assertEqual(apply(g, result["document"])["log"], [])                      # the next export is stable
+
+    def test_entity_edits_reach_the_package(self):
+        g, _, doc, _ = self.export(APP)
+        entity = self.node(doc, "custom_entity_blog")
+        entity["fields"] = [f for f in entity["fields"] if f["name"] != "position"]
+        next(f for f in entity["fields"] if f["name"] == "content")["required"] = True
+        next(f for f in entity["fields"] if f["name"] == "published")["type"] = "String"
+        entity["fields"] += [{"name": "subtitle", "type": "String"}, {"name": "views", "type": "Int", "required": True},
+                             {"name": "category", "type": "String",
+                              "foreignKey": {"targetSource": "category", "targetField": "id"}}]
+        apply(g, doc)
+        xml = compile_graph(g)["Resources/entities.xml"].decode()
+        blog = xml[:xml.index("custom_entity_blog_comment")]
+        for text in ('<string name="subtitle" store-api-aware="true"/>',
+                     '<int name="views" store-api-aware="true" required="true"/>',
+                     '<many-to-one name="category" reference="category" on-delete="set-null" store-api-aware="true"/>',
+                     '<string name="published"'):
+            self.assertIn(text, blog)
+        self.assertIn('required="true"', blog[blog.index('name="content"'):blog.index('name="content"') + 120])
+        self.assertNotIn('name="position"', blog)
+        self.assertIn('<many-to-many name="products"', blog)                    # untouched fields keep their type
+        self.assertFalse([d for d in decompile(compile_graph(g), "again").diagnostics
+                          if d["level"] == "error" and d["code"] != "WEBHOOK_PERMISSION"])
+
+    def test_view_edits_of_a_plugin_go_to_the_target(self):
+        g, files, doc, _ = self.export(PLUGIN)
+        self.node(doc, "cfg_erp_erpUrl")["label"] = "ERP base URL"
+        self.node(doc, "custom_entity_swag_bundle")["fields"].append({"name": "valid_until", "type": "String"})
+        result = apply(g, doc)
+        self.assertEqual(compile_graph(g), files)                                # the plugin itself is untouched
+        app = compile_graph(result["app"])
+        self.assertIn(b"<label>ERP base URL</label>", app["Resources/config/config.xml"])
+        self.assertIn(b'<string name="valid_until"', app["Resources/entities.xml"])
+        self.assertEqual(apply(g, result["document"])["log"], [])
+        manifest, _ = veyndo.convert(g)                                          # and the Veyndo package follows
+        self.assertIn("valid_until", [f["name"] for f in manifest["entities"][0]["fields"]])
+
+    def test_script_source_is_an_editable_prop(self):
+        g, _, doc, m = self.export(APP)
+        text = lean.lean_source(doc)
+        cap = next(c for c in m["source"] if c["ref"] == "app.script:cart/discount.twig")
+        self.assertFalse(cap["editable"])
+        old = dict(cap["props"])["source"]
+        new = old + "{% set found = services.repository.search('product', {}) %}\n"
+        edited = text.replace(lean.lstr(old), lean.lstr(new))
+        self.assertNotEqual(edited, text)
+        result = apply(g, edited)
+        self.assertEqual([entry[0] for entry in result["log"]], ["source"])
+        self.assertEqual(compile_graph(g)["Resources/scripts/cart/discount.twig"].decode(), new)
+        node = g.nodes["app.script:cart/discount.twig"]                          # the file was read again
+        self.assertIn("dal:read:product", node.effects)
+        self.assertEqual(node.config["services"], ["cart", "repository"])
+        self.assertEqual(apply(g, result["document"])["log"], [])
+
+    def test_plugin_logic_is_a_dependency_graph(self):
+        _, _, doc, _ = self.export(PLUGIN)
+        services = dict((n["className"], n) for n in doc["nodes"] if n["kind"] == "service_class")
+        self.assertEqual(services["OrderSubscriber"]["constructorDeps"], ["ErpClient"])
+        self.assertIn("on_checkout_order_placed", [m["name"] for m in services["OrderSubscriber"]["methods"]])
+        self.assertEqual(services["PriceDecorator"]["implementsContract"], "ProductPriceCalculator")
+        self.assertIn("ProductPriceCalculator", [n["interfaceName"] for n in doc["nodes"] if n["kind"] == "service_contract"])
+
+    def test_config_ops(self):
+        old = {"a": {"b": "1", "gone": "x"}, "list": [{"n": "1"}, {"n": "2"}], "same": ["x"], "num": 5}
+        new = {"a": {"b": "2", "c": {"d": "e"}}, "list": [{"n": "2"}], "same": ["x"], "num": "5"}
+        g, _ = graph(APP)
+        node = g.add("test.node", "inert", "t", copy.deepcopy(old))
+        ops = config_ops(node.id, old, new)
+        self.assertEqual(sorted(op["path"] for op in ops), ["a.b", "a.c", "a.gone", "list", "num"])
+        apply_ops(g, json.loads(json.dumps(ops)))
+        self.assertEqual(node.config, new)
+        self.assertEqual(config_ops(node.id, new, new), [])
+
+
+class VeyndoTarget(unittest.TestCase):
+    """A Shopware extension as a Veyndo app package."""
+
+    def convert(self, path):
+        g, _ = graph(path)
+        manifest, steps = veyndo.convert(g)
+        return g, manifest, steps
+
+    def test_packages_pass_the_rules(self):
+        for path in (APP, PLUGIN):
+            g, manifest, steps = self.convert(path)
+            self.assertEqual(veyndo.validate(manifest), [])
+            json.dumps(manifest)
+            app, _, _ = project(g)
+            self.assertTrue(set(app.nodes) <= set(s["node"] for s in steps))       # one step per capability
+            for s in steps:
+                self.assertIn(s["verdict"], ("auto", "partial", "remote", "manual", "blocked", "dropped"))
+                self.assertTrue(s["why"])
+
+    def test_an_app_becomes_a_veyndo_app(self):
+        _, m, steps = self.convert(APP)
+        self.assertEqual((m["id"], m["version"], m["coreApi"], m["runtime"]), ("swag_example_app", "1.4.0", "1", "service"))
+        self.assertEqual(m["name"], {"en": "Example app", "de": "Beispiel-App"})
+        entities = dict((e["name"], e) for e in m["entities"])
+        self.assertEqual(sorted(entities), ["blog", "blog_comment", "swag_example_set_order", "swag_example_set_product"])
+        blog = dict((f["name"], f) for f in entities["blog"]["fields"])
+        self.assertEqual((blog["title"]["kind"], blog["title"]["translatable"], blog["title"]["required"]),
+                         ("string", True, True))
+        self.assertEqual((blog["content"]["kind"], blog["position"]["kind"], blog["published"]["kind"]),
+                         ("richtext", "integer", "boolean"))
+        self.assertEqual(dict((f["name"], f) for f in entities["blog_comment"]["fields"])["blog"]["references"], "blog")
+        ext = entities["swag_example_set_product"]
+        self.assertEqual(ext["extends"], {"version": 1, "object": "product", "field": "native_id"})
+        size = dict((f["name"], f) for f in ext["fields"])["swag_size"]
+        self.assertEqual([c["value"] for c in size["choices"]], ["s", "l"])
+        actions = dict((a["name"], a) for a in m["actions"])
+        self.assertEqual((actions["list_blog"]["handler"], actions["save_blog"]["handler"]), ("list", "save"))
+        self.assertEqual(actions["save_swag_example_set_product"]["requiredPermissions"], ["catalog.write"])
+        self.assertEqual((actions["sync_product"]["handler"], actions["slackmessage"]["handler"]), ("service", "emit"))
+        self.assertEqual(sorted(m["events"]), ["app.swag_example_app.slackmessage",
+                                               "app.swag_example_app.swag_blog_published", "customer.updated",
+                                               "order.placed", "product.created", "product.updated"])
+        for p in ("data.read", "data.write", "admin.slot", "storefront.slot", "service.call", "events.publish",
+                  "events:self", "events:order.placed", "products.read"):
+            self.assertIn(p, m["permissions"])
+        places = dict((s["id"], (s["location"], s["uiPath"])) for s in m["surfaces"])
+        self.assertEqual(places["blog"], ("admin.navigation", "native/blog"))
+        self.assertEqual(places["swag_example_set_product"], ("admin.product.tab", "native/swag_example_set_product"))
+        self.assertEqual(places["swag_image_text_reversed"], ("storefront.block", "native/swag_image_text_reversed"))
+        self.assertEqual(places["main"], ("admin.navigation", "ui"))
+        self.assertEqual([s["key"] for s in m["settings"]], ["api_key", "mode", "default_category"])
+        verdict = dict((s["node"], s["verdict"]) for s in steps)
+        self.assertEqual(verdict["app.custom-entity:custom_entity_blog_comment"], "auto")
+        self.assertEqual(verdict["app.payment-method:examplePay"], "manual")
+        self.assertEqual(verdict["app.script:cart/discount.twig"], "manual")
+        self.assertEqual(verdict["app.cookie:swag-example"], "dropped")
+
+    def test_a_plugin_becomes_a_veyndo_app(self):
+        _, m, steps = self.convert(PLUGIN)
+        self.assertEqual(m["runtime"], "service")
+        bundle = m["entities"][0]
+        self.assertEqual(bundle["name"], "swag_bundle")
+        product = dict((f["name"], f) for f in bundle["fields"])["product"]
+        self.assertEqual((product["coreReference"], product["indexed"], product["required"]), ("product", True, True))
+        self.assertEqual([(s["key"], s["kind"]) for s in m["settings"]], [("erp_url", "string"), ("erp_token", "secret")])
+        self.assertEqual(m["events"], ["order.placed", "product.created", "product.updated"])
+        verdict = dict((s["node"].split("\\")[-1], s["verdict"]) for s in steps)
+        self.assertEqual(verdict["app.webhook:customer-deleted"], "manual")        # Veyndo has no such event
+        self.assertEqual(verdict["PriceDecorator"], "blocked")                    # PHP stays what the projection said
+        self.assertEqual(verdict["ErpClient"], "remote")
+
+    def test_the_rules_reject_broken_manifests(self):
+        _, good, _ = self.convert(APP)
+        self.assertEqual(veyndo.validate(good), [])
+
+        def broken(change):
+            m = copy.deepcopy(good)
+            change(m)
+            return veyndo.validate(m)
+
+        self.assertTrue(broken(lambda m: m.update(id="Swag-App")))
+        self.assertTrue(broken(lambda m: m.update(version="1.0")))
+        self.assertTrue(broken(lambda m: m.update(extra=True)))
+        self.assertTrue(broken(lambda m: m.update(runtime="declarative")))          # events and service actions
+        self.assertTrue(broken(lambda m: m["permissions"].remove("admin.slot")))
+        self.assertTrue(broken(lambda m: m["permissions"].remove("events:order.placed")))
+        self.assertTrue(broken(lambda m: m["permissions"].append("root")))
+        self.assertTrue(broken(lambda m: m["entities"][0]["fields"].append({"name": "id", "kind": "string"})))
+        self.assertTrue(broken(lambda m: m["entities"][0]["fields"][0].update(kind="text")))
+        self.assertTrue(broken(lambda m: m["entities"][0].update(fields=[])))
+        self.assertTrue(broken(lambda m: m["actions"][0].update(public=True)))      # a private entity
+        self.assertTrue(broken(lambda m: m["actions"][0]["inputSchema"].update(additionalProperties=True)))
+        self.assertTrue(broken(lambda m: m["surfaces"][0].update(uiPath="native/nowhere")))
+        self.assertTrue(broken(lambda m: m["surfaces"][0].update(location="admin.dashboard")))
+        self.assertTrue(broken(lambda m: m["surfaces"][0].update(actions=[])))      # the view's actions must be carried
+        self.assertTrue(broken(lambda m: m["views"][0]["blocks"][1].pop("writeAction")))
+        self.assertTrue(broken(lambda m: m["settings"][0].update(kind="password")))
+        ext = next(i for i, e in enumerate(good["entities"]) if e.get("extends"))
+        self.assertTrue(broken(lambda m: m["entities"][ext]["fields"][0].pop("unique")))
+
+    def test_limits_are_kept(self):
+        g, _ = graph(APP)
+        entities = g.first("app.custom-entity")
+        for i in range(20):
+            n = g.add("app.custom-entity", "declarative", "custom_entity_more_%d" % i, {
+                "name": "custom_entity_more_%d" % i,
+                "fields": {"string": [{"@name": "field_%d" % k} for k in range(20)]}})
+            n.files = list(entities.files)
+        manifest, steps = veyndo.convert(g)
+        self.assertEqual(veyndo.validate(manifest), [])
+        self.assertLessEqual(len(manifest["entities"]), 12)
+        self.assertLessEqual(len(manifest["actions"]), 24)
+        self.assertTrue(all(len(e["fields"]) <= 16 for e in manifest["entities"]))
+        self.assertIn("blocked", [s["verdict"] for s in steps])
+
+    def test_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = lambda *args: subprocess.run([sys.executable, "-m", "zx"] + list(args), cwd=ROOT,
+                                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            r = run("veyndo", PLUGIN, "-o", tmp)
+            self.assertEqual(r.returncode, 0, r.stderr.decode())
+            with open(os.path.join(tmp, "SwagExamplePlugin.veyndo", "manifest.json")) as fh:
+                self.assertEqual(veyndo.validate(json.load(fh)), [])
+            with open(os.path.join(tmp, "SwagExamplePlugin.veyndo-plan.json")) as fh:
+                self.assertEqual(json.load(fh)["ruleViolations"], [])
+            self.assertEqual(run("decompile", APP, "-o", os.path.join(tmp, "a.zx")).returncode, 0)
+            self.assertEqual(run("compile", os.path.join(tmp, "a.zx"), "--target", "veyndo", "-o",
+                                 os.path.join(tmp, "pkg")).returncode, 0)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "pkg", "manifest.json")))
+
+
+class Kernel(unittest.TestCase):
+    """Runs only where a Lean 4 binary is installed (see lean.kernel)."""
+
+    @unittest.skipUnless(lean.kernel(), "no Lean 4 on this machine")
+    def test_lean_accepts_the_documents(self):
+        for path, open_goals in ((APP, 3), (PLUGIN, 2)):
+            g, _ = graph(path)
+            result = lean.kernel_check(lean.lean_source(lean.specgraph(g)[0]))
+            self.assertTrue(result["ok"], result["errors"])
+            self.assertEqual(result["open"], open_goals)
+
+    @unittest.skipUnless(lean.kernel(), "no Lean 4 on this machine")
+    def test_lean_rejects_a_false_claim(self):
+        g, _ = graph(PLUGIN)
+        text = lean.lean_source(lean.specgraph(g)[0])
+        start = text.index("theorem migration_is_complete")
+        cheat = text[:start] + text[start:].replace("sorry", lean.DECIDE, 1)
+        self.assertFalse(lean.kernel_check(cheat)["ok"])
+
+    @unittest.skipIf(lean.kernel(), "Lean 4 is installed")
+    def test_without_lean_the_check_says_so(self):
+        self.assertIsNone(lean.kernel_check("def x := 1"))
+        r = subprocess.run([sys.executable, "-m", "zx", "check", APP], cwd=ROOT, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE)
+        self.assertEqual(r.returncode, 3)
+        self.assertIn(b"No Lean 4 found", r.stderr)
 
 
 if __name__ == "__main__":

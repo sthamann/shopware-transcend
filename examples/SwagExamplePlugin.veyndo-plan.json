@@ -1,0 +1,195 @@
+{
+  "app": "swag_example_plugin",
+  "summary": {
+    "auto": 4,
+    "dropped": 6,
+    "manual": 5,
+    "remote": 8,
+    "blocked": 3
+  },
+  "ruleViolations": [],
+  "steps": [
+    {
+      "node": "app.custom-entity:custom_entity_swag_bundle",
+      "kind": "app.custom-entity",
+      "verdict": "auto",
+      "into": "entities.swag_bundle, actions.list_swag_bundle, actions.save_swag_bundle, views.swag_bundle",
+      "why": "Owned entity with managed list and save actions and a native admin workspace."
+    },
+    {
+      "node": "app.meta:SwagExamplePlugin",
+      "kind": "app.meta",
+      "verdict": "auto",
+      "into": "id, version, name, presentation",
+      "why": "Identity of the package."
+    },
+    {
+      "node": "app.setup:setup",
+      "kind": "app.setup",
+      "verdict": "dropped",
+      "into": "",
+      "why": "There is no registration handshake: the operator configures the app's service."
+    },
+    {
+      "node": "config.card:erp",
+      "kind": "config.card",
+      "verdict": "auto",
+      "into": "settings.erp_url, settings.erp_token",
+      "why": "Configuration fields become app settings."
+    },
+    {
+      "node": "storefront.template:storefront/page/product-detail/buy-widget.html.twig",
+      "kind": "storefront.template",
+      "verdict": "manual",
+      "into": "",
+      "why": "Veyndo runs no Twig. Rebuild the change as a native view on a storefront surface."
+    },
+    {
+      "node": "i18n.snippets:de-DE/storefront.de-DE.json",
+      "kind": "i18n.snippets",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Labels are part of the manifest; storefront snippets belong to native views."
+    },
+    {
+      "node": "storefront.bundle:storefront",
+      "kind": "storefront.bundle",
+      "verdict": "manual",
+      "into": "",
+      "why": "Veyndo runs no storefront JavaScript from packages."
+    },
+    {
+      "node": "asset.static:public",
+      "kind": "asset.static",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Assets are not packaged; icons and covers are referenced from presentation."
+    },
+    {
+      "node": "asset.static:files",
+      "kind": "asset.static",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Assets are not packaged; icons and covers are referenced from presentation."
+    },
+    {
+      "node": "app.admin-module:swag-bundle",
+      "kind": "app.admin-module",
+      "verdict": "remote",
+      "into": "surfaces.swag_bundle_2",
+      "why": "Admin module shown as an iframe served by the app's operator service (was https://app-backend.invalid/admin/swag-bundle)."
+    },
+    {
+      "node": "app.permissions:permissions",
+      "kind": "app.permissions",
+      "verdict": "auto",
+      "into": "permissions.products.read, permissions.customers.read, permissions.products.write, permissions.data.read, permissions.data.write",
+      "why": "Privileges become Veyndo permissions."
+    },
+    {
+      "node": "app.webhook:checkout-order-placed",
+      "kind": "app.webhook",
+      "verdict": "remote",
+      "into": "events.order.placed",
+      "why": "Subscribed event, delivered to the app's operator service instead of https://app-backend.invalid/webhook/checkout-order-placed. The payload is reduced to ids and states unless the permission customers.pii is added."
+    },
+    {
+      "node": "app.webhook:product-written",
+      "kind": "app.webhook",
+      "verdict": "remote",
+      "into": "events.product.created, events.product.updated",
+      "why": "Subscribed event, delivered to the app's operator service instead of https://app-backend.invalid/webhook/product-written."
+    },
+    {
+      "node": "app.webhook:customer-deleted",
+      "kind": "app.webhook",
+      "verdict": "manual",
+      "into": "",
+      "why": "Veyndo has no event for customer.deleted."
+    },
+    {
+      "node": "app.webhook:app-deleted",
+      "kind": "app.webhook",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Veyndo installs reviewed manifests; there is no install or update callback."
+    },
+    {
+      "node": "app.webhook:app-installed",
+      "kind": "app.webhook",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Veyndo installs reviewed manifests; there is no install or update callback."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\Subscriber\\OrderSubscriber",
+      "kind": "php.subscriber",
+      "verdict": "blocked",
+      "into": "",
+      "why": "From the plugin: Handlers run in the app backend. product.loaded runs at read time; webhooks are asynchronous, so there is no equivalent; ProductPageLoadedEvent: port to an app script in Resources/scripts/product-page-loaded/; swag_bundle.synced is the plugin's own event and stays inside the backend."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\Service\\ErpClient",
+      "kind": "php.service",
+      "verdict": "remote",
+      "into": "",
+      "why": "From the plugin: Supporting service. Moves to the app backend together with the logic that uses it."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\Service\\PriceDecorator",
+      "kind": "php.decorator",
+      "verdict": "blocked",
+      "into": "",
+      "why": "From the plugin: Decorates Shopware\\Core\\Content\\Product\\SalesChannel\\Price\\ProductPriceCalculator. Apps cannot decorate services. For prices, the product-pricing and cart app script hooks are the closest mechanism."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\Storefront\\Controller\\BundleController",
+      "kind": "php.controller",
+      "verdict": "manual",
+      "into": "",
+      "why": "From the plugin: 2 route(s) in scope storefront. Port to app script endpoints (storefront-*, store-api-*, api-*) or serve them from the app backend."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\ScheduledTask\\SyncTask",
+      "kind": "php.scheduled-task",
+      "verdict": "remote",
+      "into": "",
+      "why": "From the plugin: Scheduled job. Runs on a scheduler in the app backend."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\ScheduledTask\\SyncTaskHandler",
+      "kind": "php.task-handler",
+      "verdict": "remote",
+      "into": "",
+      "why": "From the plugin: Scheduled job. Runs on a scheduler in the app backend."
+    },
+    {
+      "node": "php:Monolog\\Logger",
+      "kind": "php.service",
+      "verdict": "remote",
+      "into": "",
+      "why": "From the plugin: Supporting service. Moves to the app backend together with the logic that uses it."
+    },
+    {
+      "node": "php:Swag\\ExamplePlugin\\SwagExamplePlugin",
+      "kind": "php.plugin-class",
+      "verdict": "remote",
+      "into": "",
+      "why": "From the plugin: Lifecycle code becomes handlers for app.deleted, app.installed."
+    },
+    {
+      "node": "admin.bundle:administration",
+      "kind": "admin.bundle",
+      "verdict": "blocked",
+      "into": "",
+      "why": "From the plugin: Overrides core administration components in-process (sw-product-detail-base). Apps cannot; rebuild these as Meteor Admin SDK extensions."
+    },
+    {
+      "node": "residual:legacy",
+      "kind": "residual",
+      "verdict": "manual",
+      "into": "",
+      "why": "From the plugin: Not understood by the decompiler. Review these files by hand."
+    }
+  ]
+}

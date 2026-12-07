@@ -1,10 +1,10 @@
 {
-  "backend": "https://backend.example",
-  "registration": "https://backend.example/register",
+  "backend": "https://app-backend.invalid",
+  "registration": "https://app-backend.invalid/register",
   "webhooks": [
     {
       "event": "checkout.order.placed",
-      "url": "https://backend.example/webhook/checkout-order-placed",
+      "url": "https://app-backend.invalid/webhook/checkout-order-placed",
       "handlers": [
         {
           "class": "Swag\\ExamplePlugin\\Subscriber\\OrderSubscriber",
@@ -15,7 +15,7 @@
     },
     {
       "event": "product.written",
-      "url": "https://backend.example/webhook/product-written",
+      "url": "https://app-backend.invalid/webhook/product-written",
       "handlers": [
         {
           "class": "Swag\\ExamplePlugin\\Subscriber\\OrderSubscriber",
@@ -26,7 +26,7 @@
     },
     {
       "event": "customer.deleted",
-      "url": "https://backend.example/webhook/customer-deleted",
+      "url": "https://app-backend.invalid/webhook/customer-deleted",
       "handlers": [
         {
           "class": "Swag\\ExamplePlugin\\Subscriber\\OrderSubscriber",
@@ -37,7 +37,7 @@
     },
     {
       "event": "app.deleted",
-      "url": "https://backend.example/webhook/app-deleted",
+      "url": "https://app-backend.invalid/webhook/app-deleted",
       "handlers": [
         {
           "class": "Swag\\ExamplePlugin\\SwagExamplePlugin",
@@ -48,7 +48,7 @@
     },
     {
       "event": "app.installed",
-      "url": "https://backend.example/webhook/app-installed",
+      "url": "https://app-backend.invalid/webhook/app-installed",
       "handlers": [
         {
           "class": "Swag\\ExamplePlugin\\SwagExamplePlugin",
@@ -68,7 +68,7 @@
   "adminModules": [
     {
       "name": "swag-bundle",
-      "source": "https://backend.example/admin/swag-bundle"
+      "source": "https://app-backend.invalid/admin/swag-bundle"
     }
   ],
   "code": [

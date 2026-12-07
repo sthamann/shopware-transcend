@@ -1,0 +1,825 @@
+{
+  "id": "swag_example_app",
+  "version": "1.4.0",
+  "coreApi": "1",
+  "runtime": "service",
+  "category": "api",
+  "name": {
+    "en": "Example app",
+    "de": "Beispiel-App"
+  },
+  "permissions": [
+    "data.read",
+    "data.write",
+    "admin.slot",
+    "service.call",
+    "products.read",
+    "orders.read",
+    "products.write",
+    "events:product.created",
+    "events:product.updated",
+    "events:order.placed",
+    "events:customer.updated",
+    "events.publish",
+    "events:self",
+    "storefront.slot"
+  ],
+  "entities": [
+    {
+      "name": "blog",
+      "label": {
+        "en": "Blog",
+        "de": "Blog"
+      },
+      "publicRead": false,
+      "fields": [
+        {
+          "name": "title",
+          "kind": "string",
+          "label": {
+            "en": "Title",
+            "de": "Title"
+          },
+          "required": true,
+          "translatable": true
+        },
+        {
+          "name": "content",
+          "kind": "richtext",
+          "label": {
+            "en": "Content",
+            "de": "Content"
+          }
+        },
+        {
+          "name": "position",
+          "kind": "integer",
+          "label": {
+            "en": "Position",
+            "de": "Position"
+          }
+        },
+        {
+          "name": "published",
+          "kind": "boolean",
+          "label": {
+            "en": "Published",
+            "de": "Published"
+          }
+        },
+        {
+          "name": "author",
+          "kind": "string",
+          "label": {
+            "en": "Author",
+            "de": "Author"
+          }
+        },
+        {
+          "name": "released_at",
+          "kind": "datetime",
+          "label": {
+            "en": "Released At",
+            "de": "Released At"
+          }
+        }
+      ]
+    },
+    {
+      "name": "blog_comment",
+      "label": {
+        "en": "Blog Comment",
+        "de": "Blog Comment"
+      },
+      "publicRead": false,
+      "fields": [
+        {
+          "name": "author_name",
+          "kind": "string",
+          "label": {
+            "en": "Author Name",
+            "de": "Author Name"
+          },
+          "required": true
+        },
+        {
+          "name": "blog",
+          "kind": "string",
+          "label": {
+            "en": "Blog",
+            "de": "Blog"
+          },
+          "references": "blog",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "swag_example_set_order",
+      "label": {
+        "en": "Example set",
+        "de": "Beispiel-Set"
+      },
+      "publicRead": false,
+      "extends": {
+        "version": 1,
+        "object": "order",
+        "field": "native_id"
+      },
+      "fields": [
+        {
+          "name": "native_id",
+          "kind": "string",
+          "required": true,
+          "indexed": true,
+          "unique": true,
+          "coreReference": "order"
+        },
+        {
+          "name": "swag_code",
+          "kind": "string",
+          "label": {
+            "en": "Code",
+            "de": "Code"
+          }
+        },
+        {
+          "name": "swag_size",
+          "kind": "string",
+          "label": {
+            "en": "Size",
+            "de": "Size"
+          },
+          "choices": [
+            {
+              "value": "s",
+              "label": {
+                "en": "Small",
+                "de": "Small"
+              }
+            },
+            {
+              "value": "l",
+              "label": {
+                "en": "Large",
+                "de": "Large"
+              }
+            }
+          ]
+        },
+        {
+          "name": "swag_stock",
+          "kind": "integer",
+          "label": {
+            "en": "Stock",
+            "de": "Stock"
+          }
+        }
+      ]
+    },
+    {
+      "name": "swag_example_set_product",
+      "label": {
+        "en": "Example set",
+        "de": "Beispiel-Set"
+      },
+      "publicRead": false,
+      "extends": {
+        "version": 1,
+        "object": "product",
+        "field": "native_id"
+      },
+      "fields": [
+        {
+          "name": "native_id",
+          "kind": "string",
+          "required": true,
+          "indexed": true,
+          "unique": true,
+          "coreReference": "product"
+        },
+        {
+          "name": "swag_code",
+          "kind": "string",
+          "label": {
+            "en": "Code",
+            "de": "Code"
+          }
+        },
+        {
+          "name": "swag_size",
+          "kind": "string",
+          "label": {
+            "en": "Size",
+            "de": "Size"
+          },
+          "choices": [
+            {
+              "value": "s",
+              "label": {
+                "en": "Small",
+                "de": "Small"
+              }
+            },
+            {
+              "value": "l",
+              "label": {
+                "en": "Large",
+                "de": "Large"
+              }
+            }
+          ]
+        },
+        {
+          "name": "swag_stock",
+          "kind": "integer",
+          "label": {
+            "en": "Stock",
+            "de": "Stock"
+          }
+        }
+      ]
+    }
+  ],
+  "slots": [],
+  "actions": [
+    {
+      "name": "list_blog",
+      "description": "List Blog",
+      "handler": "list",
+      "entity": "blog",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "after": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "public": false,
+      "readOnly": true
+    },
+    {
+      "name": "save_blog",
+      "description": "Save Blog",
+      "handler": "save",
+      "entity": "blog",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "public": false,
+      "flowAllowed": true
+    },
+    {
+      "name": "list_blog_comment",
+      "description": "List Blog Comment",
+      "handler": "list",
+      "entity": "blog_comment",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "after": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "public": false,
+      "readOnly": true
+    },
+    {
+      "name": "save_blog_comment",
+      "description": "Save Blog Comment",
+      "handler": "save",
+      "entity": "blog_comment",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "public": false,
+      "flowAllowed": true
+    },
+    {
+      "name": "sync_product",
+      "description": "Sync product",
+      "handler": "service",
+      "public": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "permission": "catalog.write"
+    },
+    {
+      "name": "list_swag_example_set_order",
+      "description": "List Example set",
+      "handler": "list",
+      "entity": "swag_example_set_order",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "after": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "public": false,
+      "readOnly": true,
+      "permission": "orders.read",
+      "requiredPermissions": [
+        "customers.pii"
+      ]
+    },
+    {
+      "name": "save_swag_example_set_order",
+      "description": "Save Example set",
+      "handler": "save",
+      "entity": "swag_example_set_order",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "public": false,
+      "flowAllowed": true,
+      "permission": "orders.read",
+      "requiredPermissions": [
+        "customers.pii",
+        "orders.write"
+      ]
+    },
+    {
+      "name": "list_swag_example_set_product",
+      "description": "List Example set",
+      "handler": "list",
+      "entity": "swag_example_set_product",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "after": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "public": false,
+      "readOnly": true,
+      "permission": "catalog.read"
+    },
+    {
+      "name": "save_swag_example_set_product",
+      "description": "Save Example set",
+      "handler": "save",
+      "entity": "swag_example_set_product",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "public": false,
+      "flowAllowed": true,
+      "permission": "catalog.read",
+      "requiredPermissions": [
+        "catalog.write"
+      ]
+    },
+    {
+      "name": "swag_blog_published",
+      "description": "Swag.blog.published",
+      "handler": "emit",
+      "public": false,
+      "flowAllowed": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "slackmessage",
+      "description": "Send slack message",
+      "handler": "emit",
+      "public": false,
+      "flowAllowed": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
+  "presentation": {
+    "description": {
+      "en": "Shows what an app can declare",
+      "de": "Zeigt, was eine App deklarieren kann"
+    }
+  },
+  "settings": [
+    {
+      "key": "api_key",
+      "label": {
+        "en": "API key",
+        "de": "API key"
+      },
+      "kind": "string"
+    },
+    {
+      "key": "mode",
+      "label": {
+        "en": "Mode",
+        "de": "Mode"
+      },
+      "kind": "string"
+    },
+    {
+      "key": "default_category",
+      "label": {
+        "en": "Default category",
+        "de": "Default category"
+      },
+      "kind": "string"
+    }
+  ],
+  "events": [
+    "product.created",
+    "product.updated",
+    "order.placed",
+    "customer.updated",
+    "app.swag_example_app.swag_blog_published",
+    "app.swag_example_app.slackmessage"
+  ],
+  "eventDelivery": {
+    "batchSize": 1
+  },
+  "surfaces": [
+    {
+      "id": "blog",
+      "location": "admin.navigation",
+      "label": {
+        "en": "Blog",
+        "de": "Blog"
+      },
+      "uiPath": "native/blog",
+      "actions": [
+        "list_blog",
+        "save_blog"
+      ]
+    },
+    {
+      "id": "blog_comment",
+      "location": "admin.navigation",
+      "label": {
+        "en": "Blog Comment",
+        "de": "Blog Comment"
+      },
+      "uiPath": "native/blog_comment",
+      "actions": [
+        "list_blog_comment",
+        "save_blog_comment"
+      ]
+    },
+    {
+      "id": "sync_product",
+      "location": "admin.product",
+      "label": {
+        "en": "Sync product",
+        "de": "Produkt synchronisieren"
+      },
+      "uiPath": "native/sync_product",
+      "actions": [
+        "sync_product"
+      ],
+      "permission": "catalog.read"
+    },
+    {
+      "id": "example_module",
+      "location": "admin.navigation",
+      "label": {
+        "en": "Example module",
+        "de": "Example module"
+      },
+      "uiPath": "ui/example_module",
+      "actions": []
+    },
+    {
+      "id": "main",
+      "location": "admin.navigation",
+      "label": {
+        "en": "Main Module",
+        "de": "Main Module"
+      },
+      "uiPath": "ui",
+      "actions": []
+    },
+    {
+      "id": "swag_example_set_order",
+      "location": "admin.order",
+      "label": {
+        "en": "Example set",
+        "de": "Beispiel-Set"
+      },
+      "uiPath": "native/swag_example_set_order",
+      "actions": [
+        "list_swag_example_set_order",
+        "save_swag_example_set_order"
+      ],
+      "permission": "orders.read"
+    },
+    {
+      "id": "swag_example_set_product",
+      "location": "admin.product.tab",
+      "label": {
+        "en": "Example set",
+        "de": "Beispiel-Set"
+      },
+      "uiPath": "native/swag_example_set_product",
+      "actions": [
+        "list_swag_example_set_product",
+        "save_swag_example_set_product"
+      ],
+      "permission": "catalog.read"
+    },
+    {
+      "id": "swag_image_text_reversed",
+      "location": "storefront.block",
+      "label": {
+        "en": "Two columns, text and boxed image",
+        "de": "Zwei Spalten, Text und Bild"
+      },
+      "uiPath": "native/swag_image_text_reversed",
+      "actions": []
+    }
+  ],
+  "views": [
+    {
+      "id": "blog",
+      "layout": "stack",
+      "blocks": [
+        {
+          "id": "records",
+          "kind": "table",
+          "title": {
+            "en": "Blog",
+            "de": "Blog"
+          },
+          "entity": "blog",
+          "readAction": "list_blog"
+        },
+        {
+          "id": "editor",
+          "kind": "form",
+          "title": {
+            "en": "Blog",
+            "de": "Blog"
+          },
+          "entity": "blog",
+          "readAction": "list_blog",
+          "writeAction": "save_blog"
+        }
+      ]
+    },
+    {
+      "id": "blog_comment",
+      "layout": "stack",
+      "blocks": [
+        {
+          "id": "records",
+          "kind": "table",
+          "title": {
+            "en": "Blog Comment",
+            "de": "Blog Comment"
+          },
+          "entity": "blog_comment",
+          "readAction": "list_blog_comment"
+        },
+        {
+          "id": "editor",
+          "kind": "form",
+          "title": {
+            "en": "Blog Comment",
+            "de": "Blog Comment"
+          },
+          "entity": "blog_comment",
+          "readAction": "list_blog_comment",
+          "writeAction": "save_blog_comment"
+        }
+      ]
+    },
+    {
+      "id": "sync_product",
+      "layout": "stack",
+      "blocks": [
+        {
+          "id": "run",
+          "kind": "button",
+          "title": {
+            "en": "Sync product",
+            "de": "Produkt synchronisieren"
+          },
+          "handlers": {
+            "click": [
+              {
+                "op": "call",
+                "action": "sync_product",
+                "input": {
+                  "kind": "object",
+                  "fields": {}
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "swag_example_set_order",
+      "layout": "stack",
+      "blocks": [
+        {
+          "id": "records",
+          "kind": "table",
+          "title": {
+            "en": "Example set",
+            "de": "Beispiel-Set"
+          },
+          "entity": "swag_example_set_order",
+          "readAction": "list_swag_example_set_order",
+          "contextBinding": {
+            "field": "native_id",
+            "key": "orderId"
+          }
+        },
+        {
+          "id": "editor",
+          "kind": "form",
+          "title": {
+            "en": "Example set",
+            "de": "Beispiel-Set"
+          },
+          "entity": "swag_example_set_order",
+          "readAction": "list_swag_example_set_order",
+          "writeAction": "save_swag_example_set_order",
+          "contextBinding": {
+            "field": "native_id",
+            "key": "orderId"
+          }
+        }
+      ]
+    },
+    {
+      "id": "swag_example_set_product",
+      "layout": "stack",
+      "blocks": [
+        {
+          "id": "records",
+          "kind": "table",
+          "title": {
+            "en": "Example set",
+            "de": "Beispiel-Set"
+          },
+          "entity": "swag_example_set_product",
+          "readAction": "list_swag_example_set_product",
+          "contextBinding": {
+            "field": "native_id",
+            "key": "productId"
+          }
+        },
+        {
+          "id": "editor",
+          "kind": "form",
+          "title": {
+            "en": "Example set",
+            "de": "Beispiel-Set"
+          },
+          "entity": "swag_example_set_product",
+          "readAction": "list_swag_example_set_product",
+          "writeAction": "save_swag_example_set_product",
+          "contextBinding": {
+            "field": "native_id",
+            "key": "productId"
+          }
+        }
+      ]
+    },
+    {
+      "id": "swag_image_text_reversed",
+      "layout": "stack",
+      "blocks": [
+        {
+          "id": "content",
+          "kind": "text",
+          "title": {
+            "en": "Two columns, text and boxed image",
+            "de": "Zwei Spalten, Text und Bild"
+          },
+          "text": {
+            "en": "Two columns, text and boxed image",
+            "de": "Zwei Spalten, Text und Bild"
+          }
+        }
+      ]
+    }
+  ]
+}

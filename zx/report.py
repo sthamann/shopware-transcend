@@ -115,7 +115,7 @@ def _bar(parts):
     return '<div class="bar">%s</div><div class="legend">%s</div>' % (bar, legend)
 
 
-def html_report(g, proof=None, plan=None, contract=None, obligations=None):
+def html_report(g, proof=None, plan=None, contract=None, obligations=None, veyndo=None):
     e, s = html.escape, stats(g)
     out = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">',
            '<meta name="viewport" content="width=device-width,initial-scale=1">',
@@ -170,6 +170,26 @@ def html_report(g, proof=None, plan=None, contract=None, obligations=None):
                        "<td class=k><code>%s</code></td><td>%s</td></tr>"
                        % ("auto" if o["proved"] else "manual", "proved" if o["proved"] else "open",
                           e(o["name"]), e(o["text"])))
+        out.append("</table></div>")
+
+    if veyndo:
+        manifest, steps, errors = veyndo
+        counts = {}
+        for st in steps:
+            counts[st["verdict"]] = counts.get(st["verdict"], 0) + 1
+        out.append("<h2>As a Veyndo app</h2>" + _bar([(v, counts.get(v, 0)) for v in VERDICTS]))
+        out.append('<p class="sub">Package <code>%s</code> %s, runtime %s: %d entities, %d actions, %d surfaces, '
+                   "%d settings, %d events. Rule check: %s.</p>"
+                   % (e(manifest["id"]), e(manifest["version"]), e(manifest["runtime"]), len(manifest["entities"]),
+                      len(manifest["actions"]), len(manifest.get("surfaces") or []),
+                      len(manifest.get("settings") or []), len(manifest.get("events") or []),
+                      "passed" if not errors else "%d violation(s)" % len(errors)))
+        out.append('<div class="wrap"><table><tr><th>Verdict</th><th>Capability</th><th>Becomes</th><th>What happens</th></tr>')
+        for st in steps:
+            out.append('<tr><td><span class="tag" style="background:var(--%s)">%s</span></td><td class=k><code>%s</code></td>'
+                       "<td><code>%s</code></td><td>%s</td></tr>"
+                       % (st["verdict"], st["verdict"], e(st["node"].split(":", 1)[-1].split("\\")[-1]),
+                          e(st["into"]), e(st["why"])))
         out.append("</table></div>")
 
     if g.diagnostics:

@@ -1,12 +1,15 @@
 # ZX: Shopware extensions as one Lean document
 
 ZX reads a Shopware app or plugin into a typed capability graph, writes that graph as a Lean 4
-document, and builds a Shopware package from the document again.
+document with a visual Shopware view, and builds packages from the document again: the Shopware
+extension, a Shopware cloud app, and a [Veyndo](https://github.com/veyndo/veyndo) app.
 
 ```
 app or plugin  ──decompile──▶  capability graph  ──▶  Lean document (.lean / .leanui.json)
                                      ▲                         │  edit: Studio, editor, agent
-Shopware package  ◀──compile──  capability graph  ◀──apply─────┘
+Shopware package   ◀──compile──      │       ◀──apply──────────┘
+Shopware cloud app ◀──project──  capability graph
+Veyndo app         ◀──convert──
 ```
 
 ```bash
@@ -37,8 +40,8 @@ by one.
 
 | File | What it is |
 |---|---|
-| `<name>.leanui.json` | A [LeanUI](https://github.com/wieslawsoltes/LeanUI) SpecGraph (`{title, nodes, edges}`). It opens in LeanUI Studio. |
-| `<name>.lean` | The Lean 4 module those nodes stand for. No imports. |
+| `<name>.leanui.json` | A [LeanUI](https://github.com/wieslawsoltes/LeanUI) SpecGraph (`{title, nodes, edges}`). It opens in LeanUI Studio and also holds the Shopware view: forms, tables, entities, services. |
+| `<name>.lean` | The Lean 4 module the Lean nodes stand for. No imports. |
 
 Every capability is one definition:
 
@@ -110,6 +113,8 @@ with what the bundle exports today, and applies each difference:
 | Remove a definition or its list entry | The capability and its files leave the package. |
 | Add a definition of a declarative kind (`app.webhook`, `app.custom-entity`, ...) and list it | The entry is written into the matching file. |
 | Add an `app.script` with the props `file` and `source` | The script file is created. |
+| Change the prop `source` of an app script or Twig template | The file gets the new text and is read again, so its hook, services and data access follow. |
+| Change the Shopware view in the Studio (next section) | The configuration behind the view node changes. |
 
 Props of capabilities derived from PHP are read-only; a changed value is reported, not applied.
 Edits to `zxTarget` of a plugin are stored in the plugin's bundle (`meta.appPatch`), so the next
@@ -119,13 +124,80 @@ projection keeps them. The plugin package itself stays byte-identical.
 document with the obligations evaluated again. The loop for an agent is: edit the `.lean` file, run
 `zx apply`, read which obligations are still open.
 
-### LeanUI Studio
+### The Shopware view in LeanUI Studio
 
-![The plugin fixture in LeanUI Studio](docs/leanui-studio.jpg)
+![The app fixture in LeanUI Studio: layers, design canvas and live preview](docs/leanui-shopware-view.jpg)
 
-The SpecGraph uses LeanUI's own node kinds: `lean_type`, `lean_def`, `lean_theorem`, `group`, and
-`domain_entity` for a read-only view of the entities. The Studio's emitter turns these nodes into the
-same Lean text as `<name>.lean`.
+Besides the Lean nodes, the SpecGraph holds a Shopware view built from LeanUI's own view, view-model
+and domain nodes. The Studio renders it in the preview, lists it in the layer tree and edits it on the
+design canvas. The view shows the target: the app itself, or the app a plugin is projected to.
+
+| Shopware element | In the Studio | Editable there |
+|---|---|---|
+| Configuration card (`config.xml`) | Card with one input, toggle, select or textarea per field, and a state per default value | Title, labels, placeholders, default values, select options; adding and removing fields |
+| Custom field set | Card with one control per field | Title, labels, options; adding and removing fields |
+| Custom entity | Domain entity, plus a card with a table bound to a collection | Adding, renaming, retyping and removing fields, `required`, references |
+| Action button | Button | Label |
+| Admin module, main module | Card with the module URL | Label, URL |
+| Flow action | Card with one control per parameter | Label, URL, parameter labels; adding and removing parameters |
+| Rule condition | Card with one control per constraint | Name, constraint labels; adding and removing constraints |
+| Payment method, shipping method, tax provider | Card | Name, description |
+| CMS block | Card with one badge per slot | Label |
+| Cookie, cookie group | Toggles | Snippet names |
+| Storefront template, webhook, flow trigger, app script | Badges | No. Templates and scripts are edited through their `source` prop. |
+| App name and description | Heading and paragraph | Both |
+| PHP services of a plugin | Service classes with their dependencies, handlers and routes; contracts for decorated core services | No. Derived from code. |
+| Entity definitions of a plugin | Domain entities | No. Derived from code. |
+
+A view node is bound to one place in a capability's configuration, for example
+`config.card:erp` → `input-field.0.label.default`. The binding is not stored in the node, because the
+Studio may drop fields it does not know. `zx apply` computes it again from the bundle and finds the
+node by its id. A control that is new under a bound card becomes a new field; a control that is gone
+removes its field. For a plugin these edits are work on the target and are stored in the bundle like
+every other target edit.
+
+LeanUI's field types are `String`, `Int`, `Nat` and `Bool`. A Shopware field keeps its own type
+(`float`, `text`, `date`, `many-to-many`, ...) unless its type is changed in the Studio.
+
+![The plugin fixture as a graph](docs/leanui-studio.jpg)
+
+## Veyndo target
+
+```bash
+python3 -m zx veyndo path/to/Extension.zip -o zx-out
+```
+
+writes `<name>.veyndo/manifest.json`, a Veyndo app package, and `<name>.veyndo-plan.json`, one step
+per capability with a verdict and a reason. `zx recompile` and `zx apply` write both as well, so an
+edit in the Studio reaches the Veyndo package too.
+
+A Veyndo app is a reviewed manifest: owned entities, managed list and save actions, native views on
+admin and storefront surfaces, settings, event subscriptions, and an operator-run service for
+everything that is code. A package holds no PHP, Twig or JavaScript. For a plugin the converter
+starts from the projected app, so the same split applies as for a cloud app.
+
+| Shopware | Veyndo | Verdict |
+|---|---|---|
+| Custom entity; entity definition of a plugin | Entity with fields, `list` and `save` actions, a native table and form on `admin.navigation` | auto, or partial when a field has no counterpart |
+| Custom field set on product, customer, order | Entity that extends the core object, edited on the object's admin tab | auto |
+| Configuration card | Settings (`string`, `secret`, `boolean`, `integer`) | auto, or partial for selections |
+| Permissions | Permissions (`products.read`, `orders.read`, `data.read`, ...) | auto, or partial |
+| Webhook for a business event | Event subscription, delivered to the operator service | remote |
+| Admin module | Iframe surface served by the operator service | remote |
+| Action button | Service action, called from a native button | remote |
+| Flow action, flow trigger | `emit` action that automations may call, plus the app event it raises | remote, partial |
+| CMS block | `storefront.block` surface with a native text block | partial: the markup has to be rebuilt |
+| Payment method, shipping method, tax provider, rule condition, app script, Twig template, storefront JavaScript | Nothing generated. The plan names the Veyndo mechanism (payment provider contract, commerce hook, native view). | manual |
+| Lifecycle webhooks, registration, cookies, snippets, assets | Nothing | dropped |
+| PHP of a plugin | The verdict of the cloud projection is kept: the logic runs in the service, or stays open. | remote, manual, blocked |
+
+Events without a Veyndo counterpart (`product.deleted`, `customer.deleted`) are reported as manual.
+Veyndo's limits (12 entities, 16 fields per entity, 24 actions, 16 surfaces, 16 settings, 12 events)
+are kept: what does not fit is left out and reported.
+
+`zx/veyndo.py` also contains `validate`, a mirror of the rules of Veyndo's manifest compiler
+(identifiers, permissions, entities and fields, actions, surfaces, views, settings, events). It was
+written from the compiler's source. It is not the compiler: see "Not done".
 
 ## How much of a file is understood
 
@@ -204,7 +276,9 @@ handler behind it. The projection does not translate PHP into another language.
 | `zx lean <package\|file.zx> [-o dir]` | Write `<name>.leanui.json` and `<name>.lean`. |
 | `zx apply <file.zx> <document> [-o dir]` | Apply an edited document; write bundle, packages and the re-exported document. |
 | `zx decompile <package> [-o file.zx]` | Package to bundle. |
-| `zx compile <file.zx> -o out.zip [--target origin\|cloud]` | Bundle to package. |
+| `zx compile <file.zx> -o out.zip [--target origin\|cloud\|veyndo]` | Bundle to package. |
+| `zx veyndo <package\|file.zx> [-o dir]` | Write the Veyndo package and its plan. Exit code 1 on a rule violation. |
+| `zx check <file.lean\|package\|file.zx>` | Let a local Lean 4 check the document. Exit code 3 when no Lean is installed. |
 | `zx verify <package>` | Round-trip proof only. Exit code 1 if anything differs. |
 | `zx inspect <package\|file.zx> [--effects] [--json]` | Show capabilities. |
 | `zx surface <package\|file.zx>` | Platform symbols the extension depends on. |
@@ -222,8 +296,10 @@ two fixtures.
 | `zx/decompile.py`, `zx/phpscan.py`, `zx/liftxml.py`, `zx/xmlcodec.py`, `zx/schemas.py` | Package to graph |
 | `zx/compile.py`, `zx/verify.py` | Graph to package, round-trip proof |
 | `zx/cloud.py` | Projection of a plugin to an app |
-| `zx/lean.py` | Graph to SpecGraph and Lean; parser for both spellings |
+| `zx/lean.py` | Graph to SpecGraph and Lean; parser for both spellings; call into a local Lean |
+| `zx/studio.py` | The Shopware view: LeanUI view, view-model and domain nodes, their bindings, reading edits back |
 | `zx/apply.py`, `zx/patch.py` | Edited document to graph |
+| `zx/veyndo.py` | Graph to Veyndo manifest; mirror of Veyndo's manifest rules |
 | `zx/validate.py`, `zx/report.py`, `zx/cli.py` | Findings, reports, command line |
 
 A new declarative capability is one schema entry in `zx/schemas.py`:
@@ -238,17 +314,21 @@ A new declarative capability is one schema entry in `zx/schemas.py`:
 python3 -m unittest discover -s tests
 ```
 
-43 tests. They cover byte-identical round trips, editing, adding and deleting nodes, PHP role and
-value extraction, the service container readers, the cloud projection, the Lean document in both
-spellings, and every edit `apply` supports. Property tests send 400 random manifests, 1,200 random
-documents across the other six schemas, and 1,600 random PHP files through the pipeline, and 500
-random strings through the Lean string codec.
+60 tests, two of which run only where Lean 4 is installed. They cover byte-identical round trips,
+editing, adding and deleting nodes, PHP role and value extraction, the service container readers, the
+cloud projection, the Lean document in both spellings, every edit `apply` supports, the Shopware view
+and its way back into `config.xml`, `manifest.xml` and `entities.xml`, and the Veyndo conversion with
+its rules. Property tests send 400 random manifests, 1,200 random documents across the other six
+schemas, and 1,600 random PHP files through the pipeline, and 500 random strings through the Lean
+string codec.
 
 **Published plugins.** Seven open-source plugins were cloned and run through the pipeline, read-only:
 FroshPlatformMailArchive, FroshPlatformShareBasket, FroshPlatformTemplateMail, FroshTools,
 SwagLanguagePack, SwagMigrationAssistant, SwagPayPal. 5,540 files, 2,280 capabilities. All seven
 round-trip byte for byte, export to a Lean document that reads back identically in both spellings,
-and come back unchanged from `apply` with an unedited document. Each takes about a second or less.
+and come back unchanged from `apply` with an unedited document. Their Shopware views hold 354 view
+nodes (82 bound to configuration) and 199 service nodes. Each converts to a Veyndo manifest that
+passes the rule mirror. Each step takes about a second or less.
 
 **Lean kernel.** The generated Lean was checked with Lean 4.37.0-rc2 on live.lean-lang.org:
 
@@ -259,23 +339,39 @@ and come back unchanged from `apply` with an unedited document. Each takes about
 | Plugin fixture with a subscriber marked `vAuto` and the proof forced to `decide` | Rejected at `no_event_is_lost`, as intended. |
 | Synthetic plugin with 1,225 capabilities | Accepted. Needs the raised recursion limit that every proof now carries. |
 
-**LeanUI Studio.** The plugin fixture's SpecGraph was loaded into the public Studio. It reported
-3 Lean types, 63 definitions, 9 theorems and 2 domain entities as verified, with the two open
-obligations as warnings.
+The two fixtures were checked again after script and template sources became props.
+
+**LeanUI Studio.** Both fixtures were loaded into the public Studio, Shopware view included. Its
+verifier reported no errors: for the app 2 states, 2 collections, 2 domain entities, 56 definitions
+and 9 theorems; for the plugin 2 states, 1 collection, 2 domain entities, 9 services, 63 definitions
+and 9 theorems. The open obligations appear as warnings. The preview and the design canvas render
+the view as in the screenshot above.
+
+**Veyndo rules.** The rule mirror accepts all 40 app manifests in Veyndo's repository
+(`extensions/apps/*/manifest.json`), and rejects the 18 broken variants in the tests.
 
 ## Not done
 
+- **Lean is not installed on the machine this was built on.** `zx check` and the two kernel tests run
+  as soon as a `lean` binary is found (`$ZX_LEAN`, `PATH`, `~/.elan/bin`, `./.lean/*/bin`). Until then
+  the tests check the Python evaluation of each theorem, and the kernel runs above were done by hand.
 - **Lean documents of published plugins** were generated and read back, but not sent through a Lean
   kernel. Only the fixtures and the synthetic plugin were.
-- **Lean is not part of the test suite.** The tests check the Python evaluation of each theorem. The
-  kernel runs above were done by hand.
+- **Edits in the Studio** were tested by changing the exported document the way the Studio does
+  (fields of a node, new nodes with a parent edge, removed nodes), not by clicking in the Studio and
+  saving. The Studio's loader takes a document's node ids as they are; its save path was not exercised.
+- **Veyndo's own compiler was not run.** It needs a Rust toolchain. `validate` mirrors its rules from
+  the source; a manifest that passes here can still be refused there. No package was installed in a
+  Veyndo shop.
+- **Veyndo targets without output:** payment providers, commerce hooks (prices, shipping, tax, cart
+  rules), storefront markup and scheduled tasks. The plan names them; nothing is generated.
+- **PHP is shown, not edited.** The service graph of a plugin is a view. Its logic moves to a backend
+  or service by hand or by an agent; no theorem says that ported code does what the PHP did.
 - **LeanUI's pinned Lean version (4.14)** was not tested separately; the kernel check used 4.37.
-- **Behaviour.** No theorem says that ported code does what the PHP did.
 - **Published apps.** The corpus holds plugins only.
 - **Shopware XSD validation.** Generated manifests are well-formed and re-lift cleanly; they have not
   been validated against Shopware's schema files.
 - **Installation.** No package has been installed in a shop. Runtime parity is untested.
 - **Other systems.** Reading extensions of other shop systems needs a decompiler front end per
-  system. The graph, the Lean document and the Shopware back end would stay as they are.
+  system. The graph, the Lean document and the back ends would stay as they are.
 - **Empty directories and file modes** are not recorded.
-- **The Studio's domain view** (`domain_entity` nodes) is written on export and not read back.

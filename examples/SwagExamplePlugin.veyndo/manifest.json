@@ -1,0 +1,212 @@
+{
+  "id": "swag_example_plugin",
+  "version": "2.1.0",
+  "coreApi": "1",
+  "runtime": "service",
+  "category": "api",
+  "name": {
+    "en": "Product bundles",
+    "de": "Produkt-Bundles"
+  },
+  "permissions": [
+    "data.read",
+    "data.write",
+    "admin.slot",
+    "products.read",
+    "customers.read",
+    "products.write",
+    "events:order.placed",
+    "events:product.created",
+    "events:product.updated"
+  ],
+  "entities": [
+    {
+      "name": "swag_bundle",
+      "label": {
+        "en": "Swag Bundle",
+        "de": "Swag Bundle"
+      },
+      "publicRead": false,
+      "fields": [
+        {
+          "name": "name",
+          "kind": "string",
+          "label": {
+            "en": "Name",
+            "de": "Name"
+          },
+          "required": true
+        },
+        {
+          "name": "discount",
+          "kind": "decimal",
+          "label": {
+            "en": "Discount",
+            "de": "Discount"
+          }
+        },
+        {
+          "name": "active",
+          "kind": "boolean",
+          "label": {
+            "en": "Active",
+            "de": "Active"
+          }
+        },
+        {
+          "name": "product",
+          "kind": "string",
+          "label": {
+            "en": "Product",
+            "de": "Product"
+          },
+          "coreReference": "product",
+          "indexed": true,
+          "required": true
+        }
+      ]
+    }
+  ],
+  "slots": [],
+  "actions": [
+    {
+      "name": "list_swag_bundle",
+      "description": "List Swag Bundle",
+      "handler": "list",
+      "entity": "swag_bundle",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "after": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "public": false,
+      "readOnly": true
+    },
+    {
+      "name": "save_swag_bundle",
+      "description": "Save Swag Bundle",
+      "handler": "save",
+      "entity": "swag_bundle",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "public": false,
+      "flowAllowed": true
+    }
+  ],
+  "presentation": {
+    "description": {
+      "en": "Bundles with ERP sync",
+      "de": "Bundles mit ERP-Abgleich"
+    }
+  },
+  "settings": [
+    {
+      "key": "erp_url",
+      "label": {
+        "en": "ERP endpoint",
+        "de": "ERP-Endpunkt"
+      },
+      "kind": "string"
+    },
+    {
+      "key": "erp_token",
+      "label": {
+        "en": "ERP token",
+        "de": "ERP token"
+      },
+      "kind": "secret"
+    }
+  ],
+  "events": [
+    "order.placed",
+    "product.created",
+    "product.updated"
+  ],
+  "eventDelivery": {
+    "batchSize": 1
+  },
+  "surfaces": [
+    {
+      "id": "swag_bundle",
+      "location": "admin.navigation",
+      "label": {
+        "en": "Swag Bundle",
+        "de": "Swag Bundle"
+      },
+      "uiPath": "native/swag_bundle",
+      "actions": [
+        "list_swag_bundle",
+        "save_swag_bundle"
+      ]
+    },
+    {
+      "id": "swag_bundle_2",
+      "location": "admin.navigation",
+      "label": {
+        "en": "swag-bundle",
+        "de": "swag-bundle"
+      },
+      "uiPath": "ui/swag_bundle_2",
+      "actions": []
+    }
+  ],
+  "views": [
+    {
+      "id": "swag_bundle",
+      "layout": "stack",
+      "blocks": [
+        {
+          "id": "records",
+          "kind": "table",
+          "title": {
+            "en": "Swag Bundle",
+            "de": "Swag Bundle"
+          },
+          "entity": "swag_bundle",
+          "readAction": "list_swag_bundle"
+        },
+        {
+          "id": "editor",
+          "kind": "form",
+          "title": {
+            "en": "Swag Bundle",
+            "de": "Swag Bundle"
+          },
+          "entity": "swag_bundle",
+          "readAction": "list_swag_bundle",
+          "writeAction": "save_swag_bundle"
+        }
+      ]
+    }
+  ]
+}

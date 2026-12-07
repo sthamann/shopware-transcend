@@ -540,7 +540,7 @@ def cap_card_erp : ZxCap :=
     needs := [],
     grants := [] }
 
-/-- storefront.template, sandbox. Derived from code: props are read-only -/
+/-- storefront.template, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
 def cap_template_buy_widget_html_twig : ZxCap :=
   { key := 17,
     ref := "storefront.template:storefront/page/product-detail/buy-widget.html.twig",
@@ -550,7 +550,8 @@ def cap_template_buy_widget_html_twig : ZxCap :=
     props := [
       ("template", "storefront/page/product-detail/buy-widget.html.twig"),
       ("blocks.0", "page_product_detail_buy_container"),
-      ("extends", "@Storefront/storefront/page/product-detail/buy-widget.html.twig")
+      ("extends", "@Storefront/storefront/page/product-detail/buy-widget.html.twig"),
+      ("source", "{% sw_extends '@Storefront/storefront/page/product-detail/buy-widget.html.twig' %}\n\n{% block page_product_detail_buy_container %}\n    {{ parent() }}\n    {% if page.extensions.swagBundles %}\n        <div class=\"swag-bundle\">{{ 'swag-bundle.available'|trans }}</div>\n    {% endif %}\n{% endblock %}\n")
     ],
     events := [],
     needs := [],
@@ -717,7 +718,7 @@ def app_setup_setup : ZxCap :=
     tier := ZxTier.tRemote,
     verdict := ZxVerdict.vAuto,
     props := [
-      ("registrationUrl", "https://backend.example/register")
+      ("registrationUrl", "https://app-backend.invalid/register")
     ],
     events := [],
     needs := [],
@@ -770,7 +771,7 @@ def app_card_erp : ZxCap :=
     needs := [],
     grants := [] }
 
-/-- storefront.template, sandbox. Derived from code: props are read-only -/
+/-- storefront.template, sandbox. The prop "source" is the file's text and can be edited; the others are derived from it -/
 def app_template_buy_widget_html_twig : ZxCap :=
   { key := 5,
     ref := "storefront.template:storefront/page/product-detail/buy-widget.html.twig",
@@ -780,7 +781,8 @@ def app_template_buy_widget_html_twig : ZxCap :=
     props := [
       ("template", "storefront/page/product-detail/buy-widget.html.twig"),
       ("blocks.0", "page_product_detail_buy_container"),
-      ("extends", "@Storefront/storefront/page/product-detail/buy-widget.html.twig")
+      ("extends", "@Storefront/storefront/page/product-detail/buy-widget.html.twig"),
+      ("source", "{% sw_extends '@Storefront/storefront/page/product-detail/buy-widget.html.twig' %}\n\n{% block page_product_detail_buy_container %}\n    {{ parent() }}\n    {% if page.extensions.swagBundles %}\n        <div class=\"swag-bundle\">{{ 'swag-bundle.available'|trans }}</div>\n    {% endif %}\n{% endblock %}\n")
     ],
     events := [],
     needs := [],
@@ -855,7 +857,7 @@ def app_admin_module_swag_bundle : ZxCap :=
     verdict := ZxVerdict.vAuto,
     props := [
       ("name", "swag-bundle"),
-      ("source", "https://backend.example/admin/swag-bundle"),
+      ("source", "https://app-backend.invalid/admin/swag-bundle"),
       ("label.default", "swag-bundle")
     ],
     events := [],
@@ -892,7 +894,7 @@ def app_webhook_checkout_order_placed : ZxCap :=
     verdict := ZxVerdict.vAuto,
     props := [
       ("name", "checkout-order-placed"),
-      ("url", "https://backend.example/webhook/checkout-order-placed"),
+      ("url", "https://app-backend.invalid/webhook/checkout-order-placed"),
       ("event", "checkout.order.placed")
     ],
     events := [1],
@@ -908,7 +910,7 @@ def app_webhook_product_written : ZxCap :=
     verdict := ZxVerdict.vAuto,
     props := [
       ("name", "product-written"),
-      ("url", "https://backend.example/webhook/product-written"),
+      ("url", "https://app-backend.invalid/webhook/product-written"),
       ("event", "product.written")
     ],
     events := [2],
@@ -924,7 +926,7 @@ def app_webhook_customer_deleted : ZxCap :=
     verdict := ZxVerdict.vAuto,
     props := [
       ("name", "customer-deleted"),
-      ("url", "https://backend.example/webhook/customer-deleted"),
+      ("url", "https://app-backend.invalid/webhook/customer-deleted"),
       ("event", "customer.deleted")
     ],
     events := [6],
@@ -940,7 +942,7 @@ def app_webhook_app_deleted : ZxCap :=
     verdict := ZxVerdict.vAuto,
     props := [
       ("name", "app-deleted"),
-      ("url", "https://backend.example/webhook/app-deleted"),
+      ("url", "https://app-backend.invalid/webhook/app-deleted"),
       ("event", "app.deleted")
     ],
     events := [8],
@@ -956,7 +958,7 @@ def app_webhook_app_installed : ZxCap :=
     verdict := ZxVerdict.vAuto,
     props := [
       ("name", "app-installed"),
-      ("url", "https://backend.example/webhook/app-installed"),
+      ("url", "https://app-backend.invalid/webhook/app-installed"),
       ("event", "app.installed")
     ],
     events := [7],

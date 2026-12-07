@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from . import __version__, lean
+from . import __version__, lean, veyndo
 from .apply import apply
 from .cloud import project, summarise
 from .compile import compile_graph
@@ -40,6 +40,57 @@ def _print_obligations(doc):
     print("  obligations   %d proved, %d open" % (sum(o["proved"] for o in found), sum(not o["proved"] for o in found)))
     for o in found:
         print("    %-6s %s" % ("proved" if o["proved"] else "OPEN", o["name"]))
+
+
+def _write_veyndo(base, g, plan=None, app=None):
+    """<base>.veyndo/manifest.json and <base>.veyndo-plan.json -> (manifest, steps, rule violations)"""
+    manifest, steps = veyndo.convert(g, plan, app)
+    errors = veyndo.validate(manifest)
+    for path, data in veyndo.package(manifest).items():
+        _save(os.path.join(base + ".veyndo", path), data)
+    _save(base + ".veyndo-plan.json", json.dumps(
+        {"app": manifest["id"], "summary": veyndo.summarise(steps), "ruleViolations": errors, "steps": steps},
+        indent=2, ensure_ascii=False).encode("utf-8"))
+    return manifest, steps, errors
+
+
+def _print_veyndo(manifest, steps, errors):
+    counts = veyndo.summarise(steps)
+    print("  veyndo        %s %s, runtime %s: %s" % (manifest["id"], manifest["version"], manifest["runtime"], ", ".join(
+        "%d %s" % (counts[v], v) for v in ("auto", "partial", "remote", "manual", "blocked", "dropped") if counts.get(v))))
+    print("  veyndo rules  %s" % ("passed" if not errors else "%d violation(s)" % len(errors)))
+    for err in errors:
+        print("    " + err)
+
+
+def cmd_veyndo(a):
+    g = _open(a.source)
+    base = os.path.join(a.out, g.meta.get("name") or "extension")
+    manifest, steps, errors = _write_veyndo(base, g)
+    print(text(g))
+    _print_veyndo(manifest, steps, errors)
+    for st in steps:
+        print("    %-8s %-46s %s" % (st["verdict"], st["node"].split(":", 1)[-1].split("\\")[-1][:46], st["into"]))
+    print("  written       %s.veyndo/manifest.json, %s.veyndo-plan.json" % (base, base))
+    return 1 if errors else 0
+
+
+def cmd_check(a):
+    if a.source.endswith(".lean"):
+        with open(a.source, "rb") as fh:
+            source = fh.read().decode("utf-8")
+    else:
+        source = lean.lean_source(lean.specgraph(_open(a.source))[0])
+    result = lean.kernel_check(source)
+    if result is None:
+        print("No Lean 4 found (looked in $ZX_LEAN, PATH, ~/.elan/bin, ./.lean/*/bin).\n"
+              "Install it with elan: https://lean-lang.org/install/", file=sys.stderr)
+        return 3
+    for line in result["errors"]:
+        print("  " + line)
+    print("  %s by %s; %d open obligation(s)" % ("accepted" if result["ok"] else "REJECTED", result["version"] or "Lean",
+                                                 result["open"]))
+    return 0 if result["ok"] else 1
 
 
 def cmd_lean(a):
@@ -76,6 +127,7 @@ def cmd_apply(a):
         _save(base + ".backend-contract.json",
               json.dumps(result["contract"], indent=2, ensure_ascii=False).encode("utf-8"))
     _write_lean(base, result["document"])
+    _print_veyndo(*_write_veyndo(base, g, result["plan"], app))
     for d in app.diagnostics:
         if d["level"] == "error":
             print("  error    %s  %s" % (d["code"], d["message"]))
@@ -97,13 +149,16 @@ def cmd_recompile(a):
         _save(base + ".backend-contract.json", json.dumps(contract, indent=2, ensure_ascii=False).encode("utf-8"))
     doc, _ = lean.specgraph(g, plan, app)
     _write_lean(base, doc)
-    _save(base + ".report.html", html_report(g, proof, plan, contract, lean.obligations(doc)))
+    as_veyndo = _write_veyndo(base, g, plan, app)
+    _save(base + ".report.html", html_report(g, proof, plan, contract, lean.obligations(doc), as_veyndo))
     _save(base + ".report.json", json.dumps(
         {"meta": g.meta, "stats": stats(g), "proof": proof, "placement": summarise(plan), "plan": plan,
          "diagnostics": g.diagnostics, "surface": g.surface()}, indent=2, ensure_ascii=False).encode("utf-8"))
     print(text(g, proof, plan))
     _print_obligations(doc)
-    print("  written       %s.{zx,leanui.json,lean,roundtrip.zip,cloud-app.zip,report.html,report.json}" % base)
+    _print_veyndo(*as_veyndo)
+    print("  written       %s.{zx,leanui.json,lean,roundtrip.zip,cloud-app.zip,veyndo/manifest.json,report.html,"
+          "report.json}" % base)
     return 0 if proof["identical"] and proof["modelComplete"] else 1
 
 
@@ -119,6 +174,14 @@ def cmd_decompile(a):
 def cmd_compile(a):
     g = load_bundle(a.bundle)
     root = g.meta.get("archiveRoot", "")
+    if a.target == "veyndo":
+        manifest, _ = veyndo.convert(g)
+        errors = veyndo.validate(manifest)
+        write(a.out, veyndo.package(manifest), manifest["id"] if a.out.endswith(".zip") else "")
+        for err in errors:
+            print("error  VEYNDO_RULE  %s" % err, file=sys.stderr)
+        print("manifest.json -> %s" % a.out)
+        return 1 if errors and a.strict else 0
     if a.target == "cloud":
         g, plan, _ = project(g, a.backend)
         root = g.meta["name"]
@@ -186,7 +249,7 @@ def main(argv=None):
     s = sub.add_parser("compile", help=".zx bundle -> package")
     s.add_argument("bundle")
     s.add_argument("-o", "--out", required=True, help="a .zip file or a directory")
-    s.add_argument("--target", choices=("origin", "cloud"), default="origin")
+    s.add_argument("--target", choices=("origin", "cloud", "veyndo"), default="origin")
     s.add_argument("--backend", default="https://app-backend.invalid")
     s.add_argument("--strict", action="store_true", help="fail when the graph has errors")
     s.set_defaults(fn=cmd_compile)
@@ -201,6 +264,15 @@ def main(argv=None):
     s.add_argument("document", help="a .leanui.json or a .lean file")
     s.add_argument("-o", "--out", default="zx-out")
     s.set_defaults(fn=cmd_apply)
+
+    s = sub.add_parser("veyndo", help="package or bundle -> Veyndo app package (manifest.json) and its plan")
+    s.add_argument("source")
+    s.add_argument("-o", "--out", default="zx-out")
+    s.set_defaults(fn=cmd_veyndo)
+
+    s = sub.add_parser("check", help="let a local Lean 4 check a .lean document (or the document of a package)")
+    s.add_argument("source")
+    s.set_defaults(fn=cmd_check)
 
     s = sub.add_parser("verify", help="prove that a package survives the round trip")
     s.add_argument("source")
