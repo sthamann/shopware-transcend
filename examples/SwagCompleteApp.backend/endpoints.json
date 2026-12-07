@@ -1,0 +1,196 @@
+{
+  "app": "SwagCompleteApp",
+  "registration": "/register",
+  "endpoints": [
+    {
+      "type": "action",
+      "name": "syncBrand",
+      "fn": "action_sync_brand",
+      "path": "/action/sync-brand",
+      "host": "brands.example.com",
+      "ref": "app.action-button:syncBrand",
+      "event": null
+    },
+    {
+      "type": "module",
+      "name": "brandDashboard",
+      "fn": "module_brand_dashboard",
+      "path": "/admin/dashboard",
+      "host": "brands.example.com",
+      "ref": "app.admin-module:brandDashboard",
+      "event": null
+    },
+    {
+      "type": "module",
+      "name": "main",
+      "fn": "module_main",
+      "path": "/admin/main",
+      "host": "brands.example.com",
+      "ref": "app.main-module:main-module",
+      "event": null
+    },
+    {
+      "type": "module",
+      "name": "sdk",
+      "fn": "module_sdk",
+      "path": "/admin/sdk",
+      "host": "brands.example.com",
+      "ref": "app.base-app-url:base-app-url",
+      "event": null
+    },
+    {
+      "type": "webhook",
+      "name": "product-written",
+      "fn": "webhook_product_written",
+      "path": "/webhook/product-written",
+      "host": "brands.example.com",
+      "ref": "app.webhook:product-written",
+      "event": "product.written"
+    },
+    {
+      "type": "webhook",
+      "name": "order-placed",
+      "fn": "webhook_order_placed",
+      "path": "/webhook/order-placed",
+      "host": "brands.example.com",
+      "ref": "app.webhook:order-placed",
+      "event": "checkout.order.placed"
+    },
+    {
+      "type": "webhook",
+      "name": "order-paid",
+      "fn": "webhook_order_paid",
+      "path": "/webhook/order-paid",
+      "host": "brands.example.com",
+      "ref": "app.webhook:order-paid",
+      "event": "state_enter.order_transaction.state.paid"
+    },
+    {
+      "type": "webhook",
+      "name": "app-deleted",
+      "fn": "webhook_app_deleted",
+      "path": "/webhook/app-deleted",
+      "host": "brands.example.com",
+      "ref": "app.webhook:app-deleted",
+      "event": "app.deleted"
+    },
+    {
+      "type": "payment-pay",
+      "name": "brandPay",
+      "fn": "payment_pay_brand_pay",
+      "path": "/payment/pay",
+      "host": "brands.example.com",
+      "ref": "app.payment-method:brandPay",
+      "event": null
+    },
+    {
+      "type": "payment-finalize",
+      "name": "brandPay",
+      "fn": "payment_finalize_brand_pay",
+      "path": "/payment/finalize",
+      "host": "brands.example.com",
+      "ref": "app.payment-method:brandPay",
+      "event": null
+    },
+    {
+      "type": "payment-validate",
+      "name": "brandPay",
+      "fn": "payment_validate_brand_pay",
+      "path": "/payment/validate",
+      "host": "brands.example.com",
+      "ref": "app.payment-method:brandPay",
+      "event": null
+    },
+    {
+      "type": "payment-refund",
+      "name": "brandPay",
+      "fn": "payment_refund_brand_pay",
+      "path": "/payment/refund",
+      "host": "brands.example.com",
+      "ref": "app.payment-method:brandPay",
+      "event": null
+    },
+    {
+      "type": "payment-recurring",
+      "name": "brandPay",
+      "fn": "payment_recurring_brand_pay",
+      "path": "/payment/recurring",
+      "host": "brands.example.com",
+      "ref": "app.payment-method:brandPay",
+      "event": null
+    },
+    {
+      "type": "tax",
+      "name": "brandTax",
+      "fn": "tax_brand_tax",
+      "path": "/tax/process",
+      "host": "brands.example.com",
+      "ref": "app.tax-provider:Brand tax",
+      "event": null
+    },
+    {
+      "type": "gateway-checkout",
+      "name": "checkout",
+      "fn": "gateway_checkout_checkout",
+      "path": "/gateway/checkout",
+      "host": "brands.example.com",
+      "ref": "app.gateways:gateways",
+      "event": null
+    },
+    {
+      "type": "gateway-context",
+      "name": "context",
+      "fn": "gateway_context_context",
+      "path": "/gateway/context",
+      "host": "brands.example.com",
+      "ref": "app.gateways:gateways",
+      "event": null
+    },
+    {
+      "type": "gateway-inAppPurchases",
+      "name": "inAppPurchases",
+      "fn": "gateway_in_app_purchases_in_app_purchases",
+      "path": "/gateway/in-app-purchases",
+      "host": "brands.example.com",
+      "ref": "app.gateways:gateways",
+      "event": null
+    },
+    {
+      "type": "flow-action",
+      "name": "swag.brand.notify",
+      "fn": "flow_action_swag_brand_notify",
+      "path": "/flow/notify",
+      "host": "brands.example.com",
+      "ref": "app.flow-action:swag.brand.notify",
+      "event": null
+    },
+    {
+      "type": "mcp-tool",
+      "name": "find-brand",
+      "fn": "mcp_tool_find_brand",
+      "path": "/mcp/find-brand",
+      "host": "brands.example.com",
+      "ref": "app.mcp-tool:find-brand",
+      "event": null
+    },
+    {
+      "type": "mcp-prompt",
+      "name": "brand-voice",
+      "fn": "mcp_prompt_brand_voice",
+      "path": "/mcp/prompt/brand-voice",
+      "host": "brands.example.com",
+      "ref": "app.mcp-prompt:brand-voice",
+      "event": null
+    },
+    {
+      "type": "mcp-resource",
+      "name": "brand-stats",
+      "fn": "mcp_resource_brand_stats",
+      "path": "/mcp/resource/stats",
+      "host": "brands.example.com",
+      "ref": "app.mcp-resource:brand-stats",
+      "event": null
+    }
+  ],
+  "jobs": []
+}

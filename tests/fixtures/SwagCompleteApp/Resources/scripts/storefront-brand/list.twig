@@ -1,0 +1,2 @@
+{% set brands = services.store.search('custom_entity_brand', { 'limit': 24 }) %}
+{% do hook.setResponse(services.response.render('@SwagCompleteApp/storefront/page/content/brands.html.twig', { 'brands': brands })) %}

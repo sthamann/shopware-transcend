@@ -28,6 +28,7 @@ import tempfile
 from .cloud import LIFECYCLE_EVENT, entity_renames, own_events, project
 from .compile import compile_graph
 from .ir import TIERS, tree_digest
+from . import shopware as sw
 from . import studio
 from .patch import flatten
 
@@ -140,9 +141,11 @@ def _caps(g, verdicts, prefix, events, privs, renamed, used):
             ev += [LIFECYCLE_EVENT[m] for m in n.config.get("lifecycle") or [] if m in LIFECYCLE_EVENT]
         needs, grants = [], []
         if n.kind == "app.webhook":
-            m = _ENTITY_EVENT.match(n.config.get("event") or "")
-            if m and m.group(1) != "app":
-                needs.append(m.group(1) + ":read")
+            # What Shopware demands before it delivers the event.
+            needs += sw.hookable(n.config.get("event") or "") or []
+        elif n.kind == "app.mcp-tool":
+            value = (n.config.get("required-privileges") or {}).get("privilege")
+            needs += [p for p in (value if isinstance(value, list) else [value] if value else []) if isinstance(p, str)]
         elif plugin and (n.kind.startswith("php.") or n.kind == "native.vendor"):
             for e in n.effects:
                 p = e.split(":", 2)
@@ -151,10 +154,8 @@ def _caps(g, verdicts, prefix, events, privs, renamed, used):
                     needs += [entity + ":" + op for op in
                               {"read": ["read"], "write": ["create", "update"], "delete": ["delete"]}.get(p[1], [])]
         if n.kind == "app.permissions":
-            for op in ("read", "create", "update", "delete"):
-                value = n.config.get(op)
-                grants += ["%s:%s" % (e, op) for e in (value if isinstance(value, list) else [value] if value else [])
-                           if isinstance(e, str)]
+            # As Shopware computes them: create, update and delete include read, <crud> is all four.
+            grants += [p for p in sw.granted(n.config) if isinstance(p, str)]
         can_edit = editable(g, n)
         props = flatten(n.config) if n.config else []
         if not can_edit and len(props) > SUMMARY:
@@ -198,6 +199,8 @@ def model(g, plan=None, app=None):
         "hooked": [e for c in target for e in c["events"]],
         "granted": [p for c in target for p in c["grants"]],
         "events": events.rows(), "privileges": privs.rows(),
+        "offered": [i for i, name in events.rows() if sw.hookable(name) is not None],
+        "shopware": sw.version(),
         "sourceDigest": g.meta.get("sourceDigest") or "",
         "outputDigest": tree_digest(compile_graph(g)),
     }
@@ -219,6 +222,7 @@ def check(m):
         "target_is_cloud_safe": all(c["tier"] not in ("native", "opaque") for c in m["target"]),
         "no_event_is_lost": all(c["verdict"] in deferred or set(c["events"]) <= keep for c in m["source"]),
         "data_access_is_granted": all(set(c["needs"]) <= granted for c in m["source"] + m["target"]),
+        "webhooks_exist_in_shopware": set(m["hooked"]) <= set(m["offered"]),
         "everything_is_understood": all(c["tier"] != "opaque" for c in m["source"]),
         "migration_is_complete": all(c["verdict"] not in ("manual", "blocked") for c in m["source"]),
     }
@@ -239,6 +243,8 @@ THEOREMS = (
     ("data_access_is_granted",
      "(zxAll (zxMayAccess zxGranted) zxSource && zxAll (zxMayAccess zxGranted) zxTarget) = true",
      "Every privilege a capability needs is granted by the target."),
+    ("webhooks_exist_in_shopware", "zxSubset zxHooked zxOffered = true",
+     "Every webhook of the target listens to an event that the Shopware version in zxShopware offers."),
     ("everything_is_understood", "zxAll zxUnderstood zxSource = true",
      "No source capability is opaque."),
     ("migration_is_complete", "zxAll zxSettled zxSource = true",
@@ -339,10 +345,14 @@ def specgraph(g, plan=None, app=None):
     define("tables", "zxSourceDigest", "", "String", lstr(m["sourceDigest"]), "Digest of the package that was read.")
     define("tables", "zxOutputDigest", "", "String", lstr(m["outputDigest"]),
            "Digest of the package this document compiles to.")
+    define("tables", "zxShopware", "", "String", lstr(m["shopware"]),
+           "The Shopware version whose events, entities and hooks this document was checked against.")
     tables = {}
     for name, values, doc in (("zxHooked", m["hooked"], "Events the target receives as webhooks."),
                               ("zxInternalEvents", m["internal"], "Events the extension dispatches itself."),
-                              ("zxGranted", m["granted"], "Privileges the target grants.")):
+                              ("zxGranted", m["granted"], "Privileges the target grants."),
+                              ("zxOffered", m["offered"],
+                               "Events of zxEventNames that the Shopware version in zxShopware offers to webhooks.")):
         tables[name] = define("tables", name, "", "List Nat", _nats(values), doc)
 
     lists = {}
@@ -382,6 +392,7 @@ def specgraph(g, plan=None, app=None):
     # The Shopware view: forms, tables and cards of the target app, its entities, a plugin's services.
     view, entities, logic = studio.build(app, lambda n: editable(app, n), None if m["same"] else g)
     m["view"] = view.bind
+    m["shown"] = sorted(view.shown)
     for section, members in (("domain", entities), ("logic", logic)):
         for node in members:
             col.setdefault(section, []).append(node)

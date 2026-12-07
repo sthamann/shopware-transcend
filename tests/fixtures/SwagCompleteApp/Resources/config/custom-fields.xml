@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<custom-fields xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/CustomField/Schema/custom-fields-1.0.xsd">
+    <custom-field-set>
+        <name>swag_brand</name>
+        <label>Brand</label>
+        <label lang="de-DE">Marke</label>
+        <related-entities>
+            <product/>
+            <customer/>
+        </related-entities>
+        <fields>
+            <text name="swag_brand_code">
+                <label>Brand code</label>
+                <label lang="de-DE">Markencode</label>
+                <position>1</position>
+            </text>
+            <bool name="swag_brand_featured">
+                <label>Featured</label>
+            </bool>
+            <single-select name="swag_brand_tier">
+                <label>Tier</label>
+                <options>
+                    <option value="gold">
+                        <name>Gold</name>
+                    </option>
+                    <option value="silver">
+                        <name>Silver</name>
+                    </option>
+                </options>
+            </single-select>
+        </fields>
+    </custom-field-set>
+</custom-fields>

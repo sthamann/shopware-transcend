@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<entities xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/CustomEntity/Xml/entity-1.0.xsd">
+    <entity name="custom_entity_brand" custom-fields-aware="true" label-property="name">
+        <fields>
+            <string name="name" required="true" translatable="true" store-api-aware="true"/>
+            <text name="story" allow-html="true" translatable="true" store-api-aware="true"/>
+            <int name="founded" store-api-aware="true"/>
+            <bool name="featured" store-api-aware="true" default="false"/>
+            <many-to-one name="logo" reference="media" store-api-aware="true" on-delete="set-null"/>
+            <many-to-many name="products" reference="product" store-api-aware="true"/>
+        </fields>
+    </entity>
+</entities>

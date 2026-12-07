@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/SystemConfig/Schema/config.xsd">
+    <tab>
+        <title>General</title>
+        <title lang="de-DE">Allgemein</title>
+        <name>general</name>
+        <card>
+            <title>Brand service</title>
+            <title lang="de-DE">Markendienst</title>
+            <subtitle>How the shop talks to the brand service</subtitle>
+            <name>service</name>
+            <input-field type="text">
+                <name>apiKey</name>
+                <label>API key</label>
+                <label lang="de-DE">API-Schlüssel</label>
+                <placeholder>Paste the key</placeholder>
+                <required>true</required>
+            </input-field>
+            <input-field type="bool">
+                <name>sandbox</name>
+                <label>Sandbox</label>
+                <defaultValue>true</defaultValue>
+            </input-field>
+            <component name="sw-entity-single-select">
+                <name>fallbackBrandProduct</name>
+                <entity>product</entity>
+                <label>Fallback product</label>
+            </component>
+        </card>
+    </tab>
+    <tab>
+        <title>Display</title>
+        <title lang="de-DE">Darstellung</title>
+        <name>display</name>
+        <card>
+            <title>Storefront</title>
+            <name>storefront</name>
+            <input-field type="single-select">
+                <name>layout</name>
+                <label>Layout</label>
+                <defaultValue>grid</defaultValue>
+                <options>
+                    <option>
+                        <id>grid</id>
+                        <name>Grid</name>
+                        <name lang="de-DE">Raster</name>
+                    </option>
+                    <option>
+                        <id>list</id>
+                        <name>List</name>
+                        <name lang="de-DE">Liste</name>
+                    </option>
+                </options>
+            </input-field>
+            <input-field type="int">
+                <name>perPage</name>
+                <label>Brands per page</label>
+                <defaultValue>12</defaultValue>
+            </input-field>
+        </card>
+    </tab>
+</config>

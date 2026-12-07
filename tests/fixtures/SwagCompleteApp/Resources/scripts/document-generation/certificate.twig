@@ -1,0 +1,3 @@
+{% if hook.documentType == 'swag_brand_certificate' %}
+    {% do hook.setTemplate('@SwagCompleteApp/documents/brand_certificate.html.twig') %}
+{% endif %}

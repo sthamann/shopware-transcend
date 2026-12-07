@@ -1,0 +1,4003 @@
+{
+ "title": "SwagCompleteApp",
+ "nodes": [
+  {
+   "category": "lean",
+   "kind": "lean_type",
+   "declKind": "inductive",
+   "typeParams": "",
+   "body": "| tDeclarative\n| tSandbox\n| tRemote\n| tNative\n| tInert\n| tOpaque",
+   "derivingList": "DecidableEq, Repr",
+   "docComment": "Where a capability runs.",
+   "id": "zx_01fba6c977be",
+   "name": "ZxTier",
+   "x": 25280,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_type",
+   "declKind": "inductive",
+   "typeParams": "",
+   "body": "| vAuto\n| vPartial\n| vRemote\n| vManual\n| vBlocked\n| vDropped",
+   "derivingList": "DecidableEq, Repr",
+   "docComment": "What the projection to an app decided for a capability.",
+   "id": "zx_c63a9bf286da",
+   "name": "ZxVerdict",
+   "x": 25280,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_type",
+   "declKind": "structure",
+   "typeParams": "",
+   "body": "key : Nat\nref : String\nkind : String\ntier : ZxTier\nverdict : ZxVerdict\nprops : List (String × String)\nevents : List Nat\nneeds : List Nat\ngrants : List Nat",
+   "derivingList": "",
+   "docComment": "One capability. events, needs and grants index zxEventNames and zxPrivilegeNames.",
+   "id": "zx_bb1de989aae3",
+   "name": "ZxCap",
+   "x": 25280,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(p : ZxCap → Bool) (cs : List ZxCap)",
+   "returnType": "Bool",
+   "body": "match cs with\n| [] => true\n| c :: rest => p c && zxAll p rest",
+   "docComment": "",
+   "id": "zx_d9f75fb3d3b9",
+   "name": "zxAll",
+   "x": 25780,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(x : Nat) (xs : List Nat)",
+   "returnType": "Bool",
+   "body": "match xs with\n| [] => false\n| y :: rest => Nat.beq x y || zxHas x rest",
+   "docComment": "",
+   "id": "zx_b391fd000141",
+   "name": "zxHas",
+   "x": 25780,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(xs ys : List Nat)",
+   "returnType": "Bool",
+   "body": "match xs with\n| [] => true\n| x :: rest => zxHas x ys && zxSubset rest ys",
+   "docComment": "",
+   "id": "zx_7fca06c673b0",
+   "name": "zxSubset",
+   "x": 25780,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(xs ys : List Nat)",
+   "returnType": "Bool",
+   "body": "match xs, ys with\n| [], [] => true\n| x :: xr, y :: yr => Nat.beq x y && zxSame xr yr\n| _, _ => false",
+   "docComment": "",
+   "id": "zx_2688a2ae7151",
+   "name": "zxSame",
+   "x": 25780,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(cs : List ZxCap)",
+   "returnType": "List Nat",
+   "body": "match cs with\n| [] => []\n| c :: rest => c.events ++ zxEvents rest",
+   "docComment": "",
+   "id": "zx_90beb13a43d9",
+   "name": "zxEvents",
+   "x": 25780,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(cs : List ZxCap)",
+   "returnType": "List Nat",
+   "body": "match cs with\n| [] => []\n| c :: rest => c.grants ++ zxGrants rest",
+   "docComment": "",
+   "id": "zx_6a6086566b0d",
+   "name": "zxGrants",
+   "x": 25780,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(prev : Nat) (cs : List ZxCap)",
+   "returnType": "Bool",
+   "body": "match cs with\n| [] => true\n| c :: rest => Nat.blt prev c.key && zxAbove c.key rest",
+   "docComment": "",
+   "id": "zx_090b9c4d01c5",
+   "name": "zxAbove",
+   "x": 25780,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(c : ZxCap)",
+   "returnType": "Bool",
+   "body": "match c.tier with\n| ZxTier.tNative => false\n| ZxTier.tOpaque => false\n| _ => true",
+   "docComment": "",
+   "id": "zx_4fc9054c9913",
+   "name": "zxCloudSafe",
+   "x": 25780,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(c : ZxCap)",
+   "returnType": "Bool",
+   "body": "match c.tier with\n| ZxTier.tOpaque => false\n| _ => true",
+   "docComment": "",
+   "id": "zx_c399989a4cae",
+   "name": "zxUnderstood",
+   "x": 25780,
+   "y": 1070
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(c : ZxCap)",
+   "returnType": "Bool",
+   "body": "match c.verdict with\n| ZxVerdict.vManual => false\n| ZxVerdict.vBlocked => false\n| _ => true",
+   "docComment": "",
+   "id": "zx_1c25cdde1563",
+   "name": "zxSettled",
+   "x": 25780,
+   "y": 1190
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(c : ZxCap)",
+   "returnType": "Bool",
+   "body": "match c.verdict with\n| ZxVerdict.vManual => true\n| ZxVerdict.vBlocked => true\n| ZxVerdict.vDropped => true\n| _ => false",
+   "docComment": "",
+   "id": "zx_ebefb364d47e",
+   "name": "zxDeferred",
+   "x": 25780,
+   "y": 1310
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(kept : List Nat) (c : ZxCap)",
+   "returnType": "Bool",
+   "body": "zxDeferred c || zxSubset c.events kept",
+   "docComment": "",
+   "id": "zx_4bb3b861ba5a",
+   "name": "zxKeepsEvents",
+   "x": 25780,
+   "y": 1430
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "(granted : List Nat) (c : ZxCap)",
+   "returnType": "Bool",
+   "body": "zxSubset c.needs granted",
+   "docComment": "",
+   "id": "zx_8cd54a997b3c",
+   "name": "zxMayAccess",
+   "x": 26040,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List (Nat × String)",
+   "body": "[\n  (1, \"product.written\"),\n  (2, \"checkout.order.placed\"),\n  (3, \"state_enter.order_transaction.state.paid\"),\n  (4, \"app.deleted\")\n]",
+   "docComment": "Event behind each event number.",
+   "id": "zx_569a79552119",
+   "name": "zxEventNames",
+   "x": 26540,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List (Nat × String)",
+   "body": "[\n  (1, \"product:read\"),\n  (2, \"customer:read\"),\n  (3, \"product:update\"),\n  (4, \"order:read\"),\n  (5, \"order:create\"),\n  (6, \"order:update\"),\n  (7, \"order:delete\"),\n  (8, \"custom_entity_brand:read\"),\n  (9, \"custom_entity_brand:create\"),\n  (10, \"custom_entity_brand:update\"),\n  (11, \"custom_entity_brand:delete\"),\n  (12, \"system_config:read\")\n]",
+   "docComment": "Privilege behind each privilege number.",
+   "id": "zx_384d9cde58bb",
+   "name": "zxPrivilegeNames",
+   "x": 26540,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "String",
+   "body": "\"f9a4b4a2fb3e009227253dcc7d7f0c4d061ad9e93c7632a2d96bd895f9b34be9\"",
+   "docComment": "Digest of the package that was read.",
+   "id": "zx_bf85d9e73a9c",
+   "name": "zxSourceDigest",
+   "x": 26540,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "String",
+   "body": "\"f9a4b4a2fb3e009227253dcc7d7f0c4d061ad9e93c7632a2d96bd895f9b34be9\"",
+   "docComment": "Digest of the package this document compiles to.",
+   "id": "zx_31f12b217466",
+   "name": "zxOutputDigest",
+   "x": 26540,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "String",
+   "body": "\"shopware/shopware@d4111d6908\"",
+   "docComment": "The Shopware version whose events, entities and hooks this document was checked against.",
+   "id": "zx_e3fa67ae2be4",
+   "name": "zxShopware",
+   "x": 26540,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List Nat",
+   "body": "[1, 2, 3, 4]",
+   "docComment": "Events the target receives as webhooks.",
+   "id": "zx_cf0e1fdb4af1",
+   "name": "zxHooked",
+   "x": 26540,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List Nat",
+   "body": "[]",
+   "docComment": "Events the extension dispatches itself.",
+   "id": "zx_98c8f6e92fd0",
+   "name": "zxInternalEvents",
+   "x": 26540,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List Nat",
+   "body": "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]",
+   "docComment": "Privileges the target grants.",
+   "id": "zx_62c250057b88",
+   "name": "zxGranted",
+   "x": 26540,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List Nat",
+   "body": "[1, 2, 3, 4]",
+   "docComment": "Events of zxEventNames that the Shopware version in zxShopware offers to webhooks.",
+   "id": "zx_c409fd8bf17b",
+   "name": "zxOffered",
+   "x": 26540,
+   "y": 1070
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 1,\n  ref := \"app.meta:SwagCompleteApp\",\n  kind := \"app.meta\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"SwagCompleteApp\"),\n    (\"label.default\", \"Complete app\"),\n    (\"label.de-DE\", \"Vollständige App\"),\n    (\"description.default\", \"Uses every extension point of the app system\"),\n    (\"description.de-DE\", \"Nutzt jeden Erweiterungspunkt des App-Systems\"),\n    (\"author\", \"shopware AG\"),\n    (\"copyright\", \"(c) shopware AG\"),\n    (\"version\", \"2.0.0\"),\n    (\"icon\", \"Resources/config/plugin.png\"),\n    (\"license\", \"MIT\"),\n    (\"compatibility\", \"~6.7.0\"),\n    (\"privacy\", \"https://brands.example.com/privacy\"),\n    (\"privacyPolicyExtensions.default\", \"Brand data is sent to brands.example.com\"),\n    (\"privacyPolicyExtensions.de-DE\", \"Markendaten werden an brands.example.com gesendet\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.meta, declarative",
+   "id": "zx_035199c8451a",
+   "name": "cap_meta_SwagCompleteApp",
+   "x": 27040,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 2,\n  ref := \"app.setup:setup\",\n  kind := \"app.setup\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"registrationUrl\", \"https://brands.example.com/register\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.setup, remote",
+   "id": "zx_28825ee34701",
+   "name": "cap_setup_setup",
+   "x": 27040,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 3,\n  ref := \"app.action-button:syncBrand\",\n  kind := \"app.action-button\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"action\", \"syncBrand\"),\n    (\"entity\", \"product\"),\n    (\"view\", \"detail\"),\n    (\"url\", \"https://brands.example.com/action/sync-brand\"),\n    (\"label.default\", \"Sync brand\"),\n    (\"label.de-DE\", \"Marke abgleichen\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.action-button, remote",
+   "id": "zx_ee8ce2aa6fe5",
+   "name": "cap_action_button_syncBrand",
+   "x": 27040,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 4,\n  ref := \"app.admin-module:brandDashboard\",\n  kind := \"app.admin-module\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"brandDashboard\"),\n    (\"source\", \"https://brands.example.com/admin/dashboard\"),\n    (\"parent\", \"sw-catalogue\"),\n    (\"position\", \"50\"),\n    (\"label.default\", \"Brand dashboard\"),\n    (\"label.de-DE\", \"Marken-Dashboard\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.admin-module, remote",
+   "id": "zx_6a6bc4562ff1",
+   "name": "cap_admin_module_brandDashboard",
+   "x": 27040,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 5,\n  ref := \"app.main-module:main-module\",\n  kind := \"app.main-module\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"source\", \"https://brands.example.com/admin/main\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.main-module, remote",
+   "id": "zx_c1f94ee16dd1",
+   "name": "cap_main_module_main_module",
+   "x": 27040,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 6,\n  ref := \"app.base-app-url:base-app-url\",\n  kind := \"app.base-app-url\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"url\", \"https://brands.example.com/admin/sdk\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.base-app-url, remote",
+   "id": "zx_b9ecd4902b6e",
+   "name": "cap_base_app_url_base_app_url",
+   "x": 27040,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 7,\n  ref := \"app.storefront:storefront\",\n  kind := \"app.storefront\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template-load-priority\", \"100\"),\n    (\"seo-url.0.name\", \"brand-list\"),\n    (\"seo-url.0.hook\", \"brand\"),\n    (\"seo-url.0.path.default\", \"brands\"),\n    (\"seo-url.0.path.de-DE\", \"marken\"),\n    (\"entity-seo-url.0.name\", \"brand-detail\"),\n    (\"entity-seo-url.0.entity\", \"custom_entity_brand\"),\n    (\"entity-seo-url.0.default-template\", \"brand/{{ custom_entity_brand.name }}\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.storefront, declarative",
+   "id": "zx_c0a9352f2c39",
+   "name": "cap_storefront_storefront",
+   "x": 27040,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 8,\n  ref := \"app.permissions:permissions\",\n  kind := \"app.permissions\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"read.0\", \"product\"),\n    (\"read.1\", \"customer\"),\n    (\"update.0\", \"product\"),\n    (\"crud.0\", \"order\"),\n    (\"crud.1\", \"custom_entity_brand\"),\n    (\"permission.0\", \"system_config:read\"),\n    (\"_order.0\", \"read\"),\n    (\"_order.1\", \"update\"),\n    (\"_order.2\", \"read\"),\n    (\"_order.3\", \"crud\"),\n    (\"_order.4\", \"crud\"),\n    (\"_order.5\", \"permission\")\n  ],\n  events := [],\n  needs := [],\n  grants := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }",
+   "docComment": "app.permissions, declarative",
+   "id": "zx_f67010c31cf6",
+   "name": "cap_permissions_permissions",
+   "x": 27040,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 9,\n  ref := \"app.allowed-hosts:allowed-hosts\",\n  kind := \"app.allowed-hosts\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"host.0\", \"brands.example.com\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.allowed-hosts, declarative",
+   "id": "zx_788475882a7d",
+   "name": "cap_allowed_hosts_allowed_hosts",
+   "x": 27040,
+   "y": 1070
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 10,\n  ref := \"app.webhook:product-written\",\n  kind := \"app.webhook\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"product-written\"),\n    (\"url\", \"https://brands.example.com/webhook/product-written\"),\n    (\"event\", \"product.written\"),\n    (\"onlyLiveVersion\", \"true\")\n  ],\n  events := [1],\n  needs := [1],\n  grants := [] }",
+   "docComment": "app.webhook, remote",
+   "id": "zx_508471908d10",
+   "name": "cap_webhook_product_written",
+   "x": 27040,
+   "y": 1190
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 11,\n  ref := \"app.webhook:order-placed\",\n  kind := \"app.webhook\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"order-placed\"),\n    (\"url\", \"https://brands.example.com/webhook/order-placed\"),\n    (\"event\", \"checkout.order.placed\")\n  ],\n  events := [2],\n  needs := [4],\n  grants := [] }",
+   "docComment": "app.webhook, remote",
+   "id": "zx_8e0df8b14f05",
+   "name": "cap_webhook_order_placed",
+   "x": 27040,
+   "y": 1310
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 12,\n  ref := \"app.webhook:order-paid\",\n  kind := \"app.webhook\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"order-paid\"),\n    (\"url\", \"https://brands.example.com/webhook/order-paid\"),\n    (\"event\", \"state_enter.order_transaction.state.paid\")\n  ],\n  events := [3],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.webhook, remote",
+   "id": "zx_67e6c3754ed5",
+   "name": "cap_webhook_order_paid",
+   "x": 27040,
+   "y": 1430
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 13,\n  ref := \"app.webhook:app-deleted\",\n  kind := \"app.webhook\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"app-deleted\"),\n    (\"url\", \"https://brands.example.com/webhook/app-deleted\"),\n    (\"event\", \"app.deleted\")\n  ],\n  events := [4],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.webhook, remote",
+   "id": "zx_d9b50f136677",
+   "name": "cap_webhook_app_deleted",
+   "x": 27300,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 14,\n  ref := \"app.cookie:swag-brand\",\n  kind := \"app.cookie\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"cookie\", \"swag-brand\"),\n    (\"snippet-name\", \"swagBrand.cookie.name\"),\n    (\"snippet-description\", \"swagBrand.cookie.description\"),\n    (\"value\", \"1\"),\n    (\"expiration\", \"30\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.cookie, declarative",
+   "id": "zx_ea8ded586a41",
+   "name": "cap_cookie_swag_brand",
+   "x": 27300,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 15,\n  ref := \"app.cookie-group:swagBrand.cookie.group\",\n  kind := \"app.cookie-group\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"snippet-name\", \"swagBrand.cookie.group\"),\n    (\"entries.cookie.cookie\", \"swag-brand-tracking\"),\n    (\"entries.cookie.snippet-name\", \"swagBrand.cookie.tracking\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.cookie-group, declarative",
+   "id": "zx_5da5feed9bac",
+   "name": "cap_cookie_group_swagBrand_cookie_group",
+   "x": 27300,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 16,\n  ref := \"app.payment-method:brandPay\",\n  kind := \"app.payment-method\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"identifier\", \"brandPay\"),\n    (\"name.default\", \"Brand pay\"),\n    (\"name.de-DE\", \"Markenzahlung\"),\n    (\"description.default\", \"Pay with your brand account\"),\n    (\"pay-url\", \"https://brands.example.com/payment/pay\"),\n    (\"finalize-url\", \"https://brands.example.com/payment/finalize\"),\n    (\"validate-url\", \"https://brands.example.com/payment/validate\"),\n    (\"refund-url\", \"https://brands.example.com/payment/refund\"),\n    (\"recurring-url\", \"https://brands.example.com/payment/recurring\"),\n    (\"icon\", \"Resources/config/plugin.png\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.payment-method, remote",
+   "id": "zx_61d822ef5e26",
+   "name": "cap_payment_method_brandPay",
+   "x": 27300,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 17,\n  ref := \"app.shipping-method:brandExpress\",\n  kind := \"app.shipping-method\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"identifier\", \"brandExpress\"),\n    (\"name.default\", \"Brand express\"),\n    (\"name.de-DE\", \"Marken-Express\"),\n    (\"description.default\", \"Delivered by the brand\"),\n    (\"active\", \"true\"),\n    (\"delivery-time.id\", \"c8864e36a4d84bd4a16cc31b5953431b\"),\n    (\"delivery-time.name\", \"1-2 days\"),\n    (\"delivery-time.min\", \"1\"),\n    (\"delivery-time.max\", \"2\"),\n    (\"delivery-time.unit\", \"day\"),\n    (\"position\", \"3\"),\n    (\"tracking-url.default\", \"https://brands.example.com/track/%s\"),\n    (\"_order.0\", \"identifier\"),\n    (\"_order.1\", \"name\"),\n    (\"_order.2\", \"name\"),\n    (\"_order.3\", \"description\"),\n    (\"_order.4\", \"active\"),\n    (\"_order.5\", \"delivery-time\"),\n    (\"_order.6\", \"position\"),\n    (\"_order.7\", \"tracking-url\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.shipping-method, declarative",
+   "id": "zx_0cd380cff500",
+   "name": "cap_shipping_method_brandExpress",
+   "x": 27300,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 18,\n  ref := \"app.rule-condition:swag_brand_fan\",\n  kind := \"app.rule-condition\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"identifier\", \"swag_brand_fan\"),\n    (\"name.default\", \"Customer follows a brand\"),\n    (\"name.de-DE\", \"Kunde folgt einer Marke\"),\n    (\"group\", \"customer\"),\n    (\"script\", \"brand-fan.twig\"),\n    (\"constraints.text.@name\", \"brand\"),\n    (\"constraints.text.label\", \"Brand\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.rule-condition, sandbox",
+   "id": "zx_b2c3cdf30e46",
+   "name": "cap_rule_condition_swag_brand_fan",
+   "x": 27300,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 19,\n  ref := \"app.tax-provider:Brand tax\",\n  kind := \"app.tax-provider\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"identifier\", \"brandTax\"),\n    (\"name\", \"Brand tax\"),\n    (\"priority\", \"1\"),\n    (\"process-url\", \"https://brands.example.com/tax/process\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.tax-provider, remote",
+   "id": "zx_bc6d45922422",
+   "name": "cap_tax_provider_Brand_tax",
+   "x": 27300,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 20,\n  ref := \"app.gateways:gateways\",\n  kind := \"app.gateways\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"checkout\", \"https://brands.example.com/gateway/checkout\"),\n    (\"context\", \"https://brands.example.com/gateway/context\"),\n    (\"inAppPurchases\", \"https://brands.example.com/gateway/in-app-purchases\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.gateways, remote",
+   "id": "zx_0f839da000a9",
+   "name": "cap_gateways_gateways",
+   "x": 27300,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 21,\n  ref := \"app.document-type:swag_brand_certificate\",\n  kind := \"app.document-type\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"identifier\", \"swag_brand_certificate\"),\n    (\"label.default\", \"Brand certificate\"),\n    (\"label.de-DE\", \"Markenzertifikat\"),\n    (\"formats.format.0\", \"html\"),\n    (\"formats.format.1\", \"pdf\"),\n    (\"config.page-size\", \"a4\"),\n    (\"config.page-orientation\", \"portrait\"),\n    (\"config.display-header\", \"true\"),\n    (\"config.display-footer\", \"true\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.document-type, declarative",
+   "id": "zx_933f758f092e",
+   "name": "cap_document_type_swag_brand_certificate",
+   "x": 27300,
+   "y": 1070
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 22,\n  ref := \"app.requirements:requirements\",\n  kind := \"app.requirements\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"requirements.0\", \"public-access\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.requirements, declarative",
+   "id": "zx_9b9def3ce24a",
+   "name": "cap_requirements_requirements",
+   "x": 27300,
+   "y": 1190
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 23,\n  ref := \"app.custom-field-set:swag_brand\",\n  kind := \"app.custom-field-set\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"swag_brand\"),\n    (\"label.default\", \"Brand\"),\n    (\"label.de-DE\", \"Marke\"),\n    (\"related-entities.product\", \"\"),\n    (\"related-entities.customer\", \"\"),\n    (\"fields.text.@name\", \"swag_brand_code\"),\n    (\"fields.text.label.0\", \"Brand code\"),\n    (\"fields.text.label.1.@lang\", \"de-DE\"),\n    (\"fields.text.label.1.#\", \"Markencode\"),\n    (\"fields.text.position\", \"1\"),\n    (\"fields.bool.@name\", \"swag_brand_featured\"),\n    (\"fields.bool.label\", \"Featured\"),\n    (\"fields.single-select.@name\", \"swag_brand_tier\"),\n    (\"fields.single-select.label\", \"Tier\"),\n    (\"fields.single-select.options.option.0.@value\", \"gold\"),\n    (\"fields.single-select.options.option.0.name\", \"Gold\"),\n    (\"fields.single-select.options.option.1.@value\", \"silver\"),\n    (\"fields.single-select.options.option.1.name\", \"Silver\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.custom-field-set, declarative",
+   "id": "zx_a65810cc9caa",
+   "name": "cap_custom_field_set_swag_brand",
+   "x": 27300,
+   "y": 1310
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 24,\n  ref := \"app.custom-entity:custom_entity_brand\",\n  kind := \"app.custom-entity\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"custom_entity_brand\"),\n    (\"custom-fields-aware\", \"true\"),\n    (\"label-property\", \"name\"),\n    (\"fields.string.@name\", \"name\"),\n    (\"fields.string.@required\", \"true\"),\n    (\"fields.string.@translatable\", \"true\"),\n    (\"fields.string.@store-api-aware\", \"true\"),\n    (\"fields.text.@name\", \"story\"),\n    (\"fields.text.@allow-html\", \"true\"),\n    (\"fields.text.@translatable\", \"true\"),\n    (\"fields.text.@store-api-aware\", \"true\"),\n    (\"fields.int.@name\", \"founded\"),\n    (\"fields.int.@store-api-aware\", \"true\"),\n    (\"fields.bool.@name\", \"featured\"),\n    (\"fields.bool.@store-api-aware\", \"true\"),\n    (\"fields.bool.@default\", \"false\"),\n    (\"fields.many-to-one.@name\", \"logo\"),\n    (\"fields.many-to-one.@reference\", \"media\"),\n    (\"fields.many-to-one.@store-api-aware\", \"true\"),\n    (\"fields.many-to-one.@on-delete\", \"set-null\"),\n    (\"fields.many-to-many.@name\", \"products\"),\n    (\"fields.many-to-many.@reference\", \"product\"),\n    (\"fields.many-to-many.@store-api-aware\", \"true\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.custom-entity, declarative",
+   "id": "zx_af2878590458",
+   "name": "cap_custom_entity_custom_entity_brand",
+   "x": 27300,
+   "y": 1430
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 25,\n  ref := \"app.entity-admin-ui:custom_entity_brand\",\n  kind := \"app.entity-admin-ui\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"custom_entity_brand\"),\n    (\"navigation-parent\", \"sw-catalogue\"),\n    (\"position\", \"60\"),\n    (\"icon\", \"regular-tag\"),\n    (\"color\", \"#189eff\"),\n    (\"listing.columns.column.0.@ref\", \"name\"),\n    (\"listing.columns.column.1.@ref\", \"founded\"),\n    (\"listing.columns.column.2.@ref\", \"featured\"),\n    (\"listing.columns.column.2.@hidden\", \"true\"),\n    (\"detail.tabs.tab.@name\", \"general\"),\n    (\"detail.tabs.tab.card.0.@name\", \"basics\"),\n    (\"detail.tabs.tab.card.0.field.0.@ref\", \"name\"),\n    (\"detail.tabs.tab.card.0.field.1.@ref\", \"founded\"),\n    (\"detail.tabs.tab.card.0.field.2.@ref\", \"featured\"),\n    (\"detail.tabs.tab.card.1.@name\", \"content\"),\n    (\"detail.tabs.tab.card.1.field.@ref\", \"story\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.entity-admin-ui, declarative",
+   "id": "zx_e88b00e2cc6d",
+   "name": "cap_entity_admin_ui_custom_entity_brand",
+   "x": 27560,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 26,\n  ref := \"app.flow-trigger:swag.brand.followed\",\n  kind := \"app.flow-trigger\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"swag.brand.followed\"),\n    (\"aware.0\", \"customerAware\"),\n    (\"aware.1\", \"orderAware\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.flow-trigger, declarative",
+   "id": "zx_30c66692921b",
+   "name": "cap_flow_trigger_swag_brand_followed",
+   "x": 27560,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 27,\n  ref := \"app.flow-action:swag.brand.notify\",\n  kind := \"app.flow-action\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"meta.name\", \"swag.brand.notify\"),\n    (\"meta.label.default\", \"Notify the brand\"),\n    (\"meta.label.de-DE\", \"Marke benachrichtigen\"),\n    (\"meta.description.default\", \"Sends the order to the brand\"),\n    (\"meta.url\", \"https://brands.example.com/flow/notify\"),\n    (\"meta.sw-icon\", \"regular-envelope\"),\n    (\"meta.requirements.0\", \"orderAware\"),\n    (\"meta.delayable\", \"true\"),\n    (\"headers.parameter.@type\", \"string\"),\n    (\"headers.parameter.@name\", \"content-type\"),\n    (\"headers.parameter.@value\", \"application/json\"),\n    (\"parameters.parameter.0.@type\", \"string\"),\n    (\"parameters.parameter.0.@name\", \"orderNumber\"),\n    (\"parameters.parameter.0.@value\", \"{{ order.orderNumber }}\"),\n    (\"parameters.parameter.1.@type\", \"string\"),\n    (\"parameters.parameter.1.@name\", \"message\"),\n    (\"parameters.parameter.1.@value\", \"{{ message }}\"),\n    (\"config.input-field.@type\", \"text\"),\n    (\"config.input-field.name\", \"message\"),\n    (\"config.input-field.label.0\", \"Message\"),\n    (\"config.input-field.label.1.@lang\", \"de-DE\"),\n    (\"config.input-field.label.1.#\", \"Nachricht\"),\n    (\"config.input-field.required\", \"true\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.flow-action, remote",
+   "id": "zx_aaa72f925739",
+   "name": "cap_flow_action_swag_brand_notify",
+   "x": 27560,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 28,\n  ref := \"app.cms-block:swag-hero\",\n  kind := \"app.cms-block\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"swag-hero\"),\n    (\"category\", \"text-image\"),\n    (\"label.default\", \"Brand hero\"),\n    (\"label.de-DE\", \"Marken-Bühne\"),\n    (\"slots.slot.0.@name\", \"left\"),\n    (\"slots.slot.0.@type\", \"image\"),\n    (\"slots.slot.0.config.config-value.@name\", \"displayMode\"),\n    (\"slots.slot.0.config.config-value.@source\", \"static\"),\n    (\"slots.slot.0.config.config-value.@value\", \"cover\"),\n    (\"slots.slot.1.@name\", \"right\"),\n    (\"slots.slot.1.@type\", \"text\"),\n    (\"slots.slot.1.config.config-value.@name\", \"content\"),\n    (\"slots.slot.1.config.config-value.@source\", \"static\"),\n    (\"slots.slot.1.config.config-value.@value\", \"Our brands\"),\n    (\"default-config.margin-bottom\", \"20px\"),\n    (\"default-config.margin-top\", \"20px\"),\n    (\"default-config.sizing-mode\", \"boxed\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.cms-block, declarative",
+   "id": "zx_7341cd07a0c2",
+   "name": "cap_cms_block_swag_hero",
+   "x": 27560,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 29,\n  ref := \"app.mcp-tool:find-brand\",\n  kind := \"app.mcp-tool\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"find-brand\"),\n    (\"url\", \"https://brands.example.com/mcp/find-brand\"),\n    (\"label.default\", \"Find brand\"),\n    (\"label.de-DE\", \"Marke finden\"),\n    (\"description.default\", \"Looks up a brand by name\"),\n    (\"input-schema.property.0.@name\", \"name\"),\n    (\"input-schema.property.0.@type\", \"string\"),\n    (\"input-schema.property.0.@description\", \"Brand name\"),\n    (\"input-schema.property.0.@required\", \"true\"),\n    (\"input-schema.property.1.@name\", \"limit\"),\n    (\"input-schema.property.1.@type\", \"integer\"),\n    (\"required-privileges.privilege.0\", \"product:read\"),\n    (\"required-privileges.privilege.1\", \"custom_entity_brand:read\")\n  ],\n  events := [],\n  needs := [1, 8],\n  grants := [] }",
+   "docComment": "app.mcp-tool, remote",
+   "id": "zx_51924082bb95",
+   "name": "cap_mcp_tool_find_brand",
+   "x": 27560,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 30,\n  ref := \"app.mcp-prompt:brand-voice\",\n  kind := \"app.mcp-prompt\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"brand-voice\"),\n    (\"url\", \"https://brands.example.com/mcp/prompt/brand-voice\"),\n    (\"label.default\", \"Brand voice\"),\n    (\"description.default\", \"How to write about a brand\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.mcp-prompt, remote",
+   "id": "zx_35a9c242e92a",
+   "name": "cap_mcp_prompt_brand_voice",
+   "x": 27560,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 31,\n  ref := \"app.mcp-resource:brand-stats\",\n  kind := \"app.mcp-resource\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"brand-stats\"),\n    (\"uri\", \"swag-brand://stats\"),\n    (\"url\", \"https://brands.example.com/mcp/resource/stats\"),\n    (\"mime-type\", \"application/json\"),\n    (\"label.default\", \"Brand statistics\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.mcp-resource, remote",
+   "id": "zx_e9fc02470b93",
+   "name": "cap_mcp_resource_brand_stats",
+   "x": 27560,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 32,\n  ref := \"config.tab:general\",\n  kind := \"config.tab\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"title.default\", \"General\"),\n    (\"title.de-DE\", \"Allgemein\"),\n    (\"name\", \"general\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "config.tab, declarative",
+   "id": "zx_36b088a70e7b",
+   "name": "cap_tab_general",
+   "x": 27560,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 33,\n  ref := \"config.card:service\",\n  kind := \"config.card\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"title.default\", \"Brand service\"),\n    (\"title.de-DE\", \"Markendienst\"),\n    (\"subtitle.default\", \"How the shop talks to the brand service\"),\n    (\"name\", \"service\"),\n    (\"input-field.0.type\", \"text\"),\n    (\"input-field.0.name\", \"apiKey\"),\n    (\"input-field.0.label.default\", \"API key\"),\n    (\"input-field.0.label.de-DE\", \"API-Schlüssel\"),\n    (\"input-field.0.placeholder.default\", \"Paste the key\"),\n    (\"input-field.0.required\", \"true\"),\n    (\"input-field.1.type\", \"bool\"),\n    (\"input-field.1.name\", \"sandbox\"),\n    (\"input-field.1.label.default\", \"Sandbox\"),\n    (\"input-field.1.defaultValue\", \"true\"),\n    (\"component.0.component\", \"sw-entity-single-select\"),\n    (\"component.0.name\", \"fallbackBrandProduct\"),\n    (\"component.0.entity\", \"product\"),\n    (\"component.0.label.default\", \"Fallback product\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "config.card, declarative",
+   "id": "zx_6ff2e4e4c829",
+   "name": "cap_card_service",
+   "x": 27560,
+   "y": 1070
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 34,\n  ref := \"config.tab:display\",\n  kind := \"config.tab\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"title.default\", \"Display\"),\n    (\"title.de-DE\", \"Darstellung\"),\n    (\"name\", \"display\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "config.tab, declarative",
+   "id": "zx_e08197f29051",
+   "name": "cap_tab_display",
+   "x": 27560,
+   "y": 1190
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 35,\n  ref := \"config.card:storefront\",\n  kind := \"config.card\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"title.default\", \"Storefront\"),\n    (\"name\", \"storefront\"),\n    (\"input-field.0.type\", \"single-select\"),\n    (\"input-field.0.name\", \"layout\"),\n    (\"input-field.0.label.default\", \"Layout\"),\n    (\"input-field.0.defaultValue\", \"grid\"),\n    (\"input-field.0.options.option.0.id\", \"grid\"),\n    (\"input-field.0.options.option.0.name.0\", \"Grid\"),\n    (\"input-field.0.options.option.0.name.1.@lang\", \"de-DE\"),\n    (\"input-field.0.options.option.0.name.1.#\", \"Raster\"),\n    (\"input-field.0.options.option.1.id\", \"list\"),\n    (\"input-field.0.options.option.1.name.0\", \"List\"),\n    (\"input-field.0.options.option.1.name.1.@lang\", \"de-DE\"),\n    (\"input-field.0.options.option.1.name.1.#\", \"Liste\"),\n    (\"input-field.1.type\", \"int\"),\n    (\"input-field.1.name\", \"perPage\"),\n    (\"input-field.1.label.default\", \"Brands per page\"),\n    (\"input-field.1.defaultValue\", \"12\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "config.card, declarative",
+   "id": "zx_d73eccd1c590",
+   "name": "cap_card_storefront",
+   "x": 27560,
+   "y": 1310
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 36,\n  ref := \"app.script:cart/brand-discount.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"cart\"),\n    (\"file\", \"cart/brand-discount.twig\"),\n    (\"services.0\", \"cart\"),\n    (\"services.1\", \"config\"),\n    (\"source\", \"{% if services.cart.items.count > 0 and services.config.app('sandbox') == false %}\\n    {% do services.cart.discount('swag-brand-discount', 'percentage', -5, 'Brand discount') %}\\n{% endif %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
+   "id": "zx_4d85f5004994",
+   "name": "cap_script_brand_discount_twig",
+   "x": 27560,
+   "y": 1430
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 37,\n  ref := \"app.script:document-generation/certificate.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"document-generation\"),\n    (\"file\", \"document-generation/certificate.twig\"),\n    (\"services\", \"[]\"),\n    (\"source\", \"{% if hook.documentType == 'swag_brand_certificate' %}\\n    {% do hook.setTemplate('@SwagCompleteApp/documents/brand_certificate.html.twig') %}\\n{% endif %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
+   "id": "zx_dabc26032978",
+   "name": "cap_script_certificate_twig",
+   "x": 27820,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 38,\n  ref := \"app.script:include/brand-helpers.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"include\"),\n    (\"file\", \"include/brand-helpers.twig\"),\n    (\"services\", \"[]\"),\n    (\"source\", \"{% macro label(brand) %}{{ brand.name }}{% endmacro %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
+   "id": "zx_c20dfd996b9e",
+   "name": "cap_script_brand_helpers_twig",
+   "x": 27820,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 39,\n  ref := \"app.script:product-page-loaded/brand.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"product-page-loaded\"),\n    (\"file\", \"product-page-loaded/brand.twig\"),\n    (\"services.0\", \"repository\"),\n    (\"source\", \"{% set criteria = { 'filter': [ { 'type': 'equals', 'field': 'products.id', 'value': hook.page.product.id } ] } %}\\n{% set brands = services.repository.search('custom_entity_brand', criteria) %}\\n{% do hook.page.addArrayExtension('swagBrands', { 'brands': brands }) %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
+   "id": "zx_e6522b299952",
+   "name": "cap_script_brand_twig",
+   "x": 27820,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 40,\n  ref := \"app.script:rule-conditions/brand-fan.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"rule-conditions\"),\n    (\"file\", \"rule-conditions/brand-fan.twig\"),\n    (\"services\", \"[]\"),\n    (\"source\", \"{% if scope.salesChannelContext.customer is not defined %}\\n    {% return false %}\\n{% endif %}\\n{% return compare(operator, scope.salesChannelContext.customer.customFields.swag_brand_code, brand) %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
+   "id": "zx_02509d2137b4",
+   "name": "cap_script_brand_fan_twig",
+   "x": 27820,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 41,\n  ref := \"app.script:store-api-brands/list.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"store-api-brands\"),\n    (\"file\", \"store-api-brands/list.twig\"),\n    (\"services.0\", \"response\"),\n    (\"services.1\", \"store\"),\n    (\"source\", \"{% set brands = services.store.search('custom_entity_brand', hook.request) %}\\n{% do hook.setResponse(services.response.json({ 'brands': brands })) %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
+   "id": "zx_6cc992b65fc2",
+   "name": "cap_script_list_twig",
+   "x": 27820,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 42,\n  ref := \"app.script:storefront-brand/list.twig\",\n  kind := \"app.script\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"hook\", \"storefront-brand\"),\n    (\"file\", \"storefront-brand/list.twig\"),\n    (\"services.0\", \"response\"),\n    (\"services.1\", \"store\"),\n    (\"source\", \"{% set brands = services.store.search('custom_entity_brand', { 'limit': 24 }) %}\\n{% do hook.setResponse(services.response.render('@SwagCompleteApp/storefront/page/content/brands.html.twig', { 'brands': brands })) %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
+   "id": "zx_24b067442079",
+   "name": "cap_script_list_twig_2",
+   "x": 27820,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 43,\n  ref := \"storefront.template:components/Brand/Badge.html.twig\",\n  kind := \"storefront.template\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template\", \"components/Brand/Badge.html.twig\"),\n    (\"blocks\", \"[]\"),\n    (\"area\", \"components\"),\n    (\"source\", \"<span class=\\\"swag-brand-badge\\\">{{ label }}</span>\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "storefront.template, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
+   "id": "zx_888fa9cc7869",
+   "name": "cap_template_Badge_html_twig",
+   "x": 27820,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 44,\n  ref := \"storefront.template:documents/brand_certificate.html.twig\",\n  kind := \"storefront.template\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template\", \"documents/brand_certificate.html.twig\"),\n    (\"blocks.0\", \"document_headline\"),\n    (\"area\", \"documents\"),\n    (\"extends\", \"@Framework/documents/base.html.twig\"),\n    (\"overrides.0\", \"document_headline\"),\n    (\"source\", \"{% sw_extends '@Framework/documents/base.html.twig' %}\\n\\n{% block document_headline %}\\n    <h1>Brand certificate {{ order.orderNumber }}</h1>\\n{% endblock %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "storefront.template, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
+   "id": "zx_40bf3d871f4b",
+   "name": "cap_template_brand_certificate_html_twig",
+   "x": 27820,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 45,\n  ref := \"storefront.template:storefront/page/content/brands.html.twig\",\n  kind := \"storefront.template\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template\", \"storefront/page/content/brands.html.twig\"),\n    (\"blocks.0\", \"base_main_inner\"),\n    (\"blocks.1\", \"swag_brand_list\"),\n    (\"area\", \"storefront\"),\n    (\"extends\", \"@Storefront/storefront/base.html.twig\"),\n    (\"overrides.0\", \"base_main_inner\"),\n    (\"source\", \"{% sw_extends '@Storefront/storefront/base.html.twig' %}\\n\\n{% block base_main_inner %}\\n    <h1>{{ 'swagBrand.title'|trans }}</h1>\\n    {% block swag_brand_list %}\\n        <ul>\\n            {% for brand in brands %}\\n                <li>{{ brand.name }}</li>\\n            {% endfor %}\\n        </ul>\\n    {% endblock %}\\n{% endblock %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "storefront.template, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
+   "id": "zx_f820b913953e",
+   "name": "cap_template_brands_html_twig",
+   "x": 27820,
+   "y": 1070
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 46,\n  ref := \"storefront.component-assets:components\",\n  kind := \"storefront.component-assets\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"root\", \"Resources/views/components/\"),\n    (\"files\", \"1\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "storefront.component-assets, sandbox. Derived from code: props are read-only",
+   "id": "zx_3e04bb48dea0",
+   "name": "cap_component_assets_components",
+   "x": 27820,
+   "y": 1190
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 47,\n  ref := \"i18n.snippets:storefront.de-DE.json\",\n  kind := \"i18n.snippets\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"file\", \"storefront.de-DE.json\"),\n    (\"locale\", \"de-DE\"),\n    (\"keys\", \"5\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "i18n.snippets, declarative. Derived from code: props are read-only",
+   "id": "zx_94759510c1ca",
+   "name": "cap_snippets_storefront_de_DE_json",
+   "x": 27820,
+   "y": 1310
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 48,\n  ref := \"i18n.snippets:storefront.en-GB.json\",\n  kind := \"i18n.snippets\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"file\", \"storefront.en-GB.json\"),\n    (\"locale\", \"en-GB\"),\n    (\"keys\", \"5\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "i18n.snippets, declarative. Derived from code: props are read-only",
+   "id": "zx_4e1e65e66872",
+   "name": "cap_snippets_storefront_en_GB_json",
+   "x": 27820,
+   "y": 1430
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 49,\n  ref := \"theme.config:theme\",\n  kind := \"theme.config\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"SwagCompleteApp\"),\n    (\"views.0\", \"@Storefront\"),\n    (\"views.1\", \"@Plugins\"),\n    (\"views.2\", \"@SwagCompleteApp\"),\n    (\"configFields\", \"1\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "theme.config, declarative. Derived from code: props are read-only",
+   "id": "zx_cdd8bd6929ac",
+   "name": "cap_config_theme",
+   "x": 28080,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "ZxCap",
+   "body": "{ key := 50,\n  ref := \"storefront.bundle:storefront\",\n  kind := \"storefront.bundle\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"root\", \"Resources/app/storefront/\"),\n    (\"files\", \"2\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "docComment": "storefront.bundle, sandbox. Derived from code: props are read-only",
+   "id": "zx_c95f4cf9dd7d",
+   "name": "cap_bundle_storefront",
+   "x": 28080,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List ZxCap",
+   "body": "[\n  cap_meta_SwagCompleteApp, cap_setup_setup, cap_action_button_syncBrand, cap_admin_module_brandDashboard,\n  cap_main_module_main_module, cap_base_app_url_base_app_url, cap_storefront_storefront, cap_permissions_permissions,\n  cap_allowed_hosts_allowed_hosts, cap_webhook_product_written, cap_webhook_order_placed, cap_webhook_order_paid,\n  cap_webhook_app_deleted, cap_cookie_swag_brand, cap_cookie_group_swagBrand_cookie_group, cap_payment_method_brandPay,\n  cap_shipping_method_brandExpress, cap_rule_condition_swag_brand_fan, cap_tax_provider_Brand_tax, cap_gateways_gateways,\n  cap_document_type_swag_brand_certificate, cap_requirements_requirements, cap_custom_field_set_swag_brand, cap_custom_entity_custom_entity_brand,\n  cap_entity_admin_ui_custom_entity_brand, cap_flow_trigger_swag_brand_followed, cap_flow_action_swag_brand_notify, cap_cms_block_swag_hero,\n  cap_mcp_tool_find_brand, cap_mcp_prompt_brand_voice, cap_mcp_resource_brand_stats, cap_tab_general,\n  cap_card_service, cap_tab_display, cap_card_storefront, cap_script_brand_discount_twig,\n  cap_script_certificate_twig, cap_script_brand_helpers_twig, cap_script_brand_twig, cap_script_brand_fan_twig,\n  cap_script_list_twig, cap_script_list_twig_2, cap_template_Badge_html_twig, cap_template_brand_certificate_html_twig,\n  cap_template_brands_html_twig, cap_component_assets_components, cap_snippets_storefront_de_DE_json, cap_snippets_storefront_en_GB_json,\n  cap_config_theme, cap_bundle_storefront\n]",
+   "docComment": "The extension as it was read.",
+   "id": "zx_637cae33c668",
+   "name": "zxSource",
+   "x": 28080,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List ZxCap",
+   "body": "zxSource",
+   "docComment": "The extension is an app already: source and target are the same.",
+   "id": "zx_3e82a238bf36",
+   "name": "zxTarget",
+   "x": 28580,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxSame (zxEvents zxTarget) zxHooked = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "zxHooked lists exactly the events the target capabilities declare.",
+   "id": "zx_e8baacad56fc",
+   "name": "hooked_is_what_the_target_declares",
+   "x": 29080,
+   "y": 110
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxSame (zxGrants zxTarget) zxGranted = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "zxGranted lists exactly the privileges the target capabilities grant.",
+   "id": "zx_332315f11ec4",
+   "name": "granted_is_what_the_target_declares",
+   "x": 29080,
+   "y": 230
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "(zxAbove 0 zxSource && zxAbove 0 zxTarget) = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "Keys rise strictly, so no two capabilities of a list share one.",
+   "id": "zx_2215ebbfc97f",
+   "name": "keys_identify_capabilities",
+   "x": 29080,
+   "y": 350
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxAll zxCloudSafe zxTarget = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "Nothing in the target runs native or unknown code inside the shop.",
+   "id": "zx_d6b585925fc8",
+   "name": "target_is_cloud_safe",
+   "x": 29080,
+   "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxAll (zxKeepsEvents (zxHooked ++ zxInternalEvents)) zxSource = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "Every event a source capability subscribes to is a webhook of the target or an internal event, unless the capability is deferred (manual, blocked, dropped).",
+   "id": "zx_9d42507cbb41",
+   "name": "no_event_is_lost",
+   "x": 29080,
+   "y": 590
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "(zxAll (zxMayAccess zxGranted) zxSource && zxAll (zxMayAccess zxGranted) zxTarget) = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "Every privilege a capability needs is granted by the target.",
+   "id": "zx_8d6072173b08",
+   "name": "data_access_is_granted",
+   "x": 29080,
+   "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxSubset zxHooked zxOffered = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "Every webhook of the target listens to an event that the Shopware version in zxShopware offers.",
+   "id": "zx_b0233310bf99",
+   "name": "webhooks_exist_in_shopware",
+   "x": 29080,
+   "y": 830
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxAll zxUnderstood zxSource = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "No source capability is opaque.",
+   "id": "zx_167f98014332",
+   "name": "everything_is_understood",
+   "x": 29080,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxAll zxSettled zxSource = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "No source capability is left manual or blocked.",
+   "id": "zx_a6e3ed826116",
+   "name": "migration_is_complete",
+   "x": 29080,
+   "y": 1070
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxSourceDigest = zxOutputDigest",
+   "proofMode": "tactic",
+   "tactics": "rfl",
+   "description": "The document compiles back to the package it was read from. The digests are recorded by the recompiler; Lean checks that they agree.",
+   "id": "zx_a0e8d9573439",
+   "name": "round_trip_is_lossless",
+   "x": 29080,
+   "y": 1190
+  },
+  {
+   "category": "domain",
+   "kind": "domain_entity",
+   "entityKind": "entity",
+   "tableName": "custom_entity_brand",
+   "fields": [
+    {
+     "name": "id",
+     "type": "String",
+     "columnName": "id",
+     "required": true,
+     "primaryKey": true
+    },
+    {
+     "name": "name",
+     "type": "String",
+     "columnName": "name",
+     "required": true
+    },
+    {
+     "name": "story",
+     "type": "String",
+     "columnName": "story"
+    },
+    {
+     "name": "founded",
+     "type": "Int",
+     "columnName": "founded"
+    },
+    {
+     "name": "featured",
+     "type": "Bool",
+     "columnName": "featured"
+    },
+    {
+     "name": "logo",
+     "type": "String",
+     "columnName": "logo",
+     "foreignKey": {
+      "targetSource": "media",
+      "targetField": "id"
+     }
+    },
+    {
+     "name": "products",
+     "type": "String",
+     "columnName": "products"
+    }
+   ],
+   "invariants": [],
+   "description": "Entity of app.custom-entity:custom_entity_brand. Fields can be added, renamed, retyped and removed.",
+   "id": "zxv_6d7b0d8dbf4f",
+   "name": "custom_entity_brand",
+   "x": 29580,
+   "y": 110
+  },
+  {
+   "category": "view",
+   "kind": "container",
+   "tag": "main",
+   "layout": "col",
+   "styleVariant": "plain",
+   "id": "zxv_dc76e9f0c000",
+   "name": "shopware",
+   "x": 40,
+   "y": 110
+  },
+  {
+   "category": "view",
+   "kind": "text",
+   "tag": "h1",
+   "staticText": "Complete app",
+   "prefixText": "",
+   "suffixText": "",
+   "id": "zxv_67996fd03e42",
+   "name": "app_title",
+   "x": 310,
+   "y": 110
+  },
+  {
+   "category": "view",
+   "kind": "text",
+   "tag": "p",
+   "staticText": "Uses every extension point of the app system",
+   "prefixText": "",
+   "suffixText": "",
+   "id": "zxv_555cacde4fa7",
+   "name": "app_description",
+   "x": 580,
+   "y": 110
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Registration",
+   "subtitle": "Handshake between shop and app backend",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_45192e4903a2",
+   "name": "card_Registration",
+   "x": 22230,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "container",
+   "tag": "section",
+   "layout": "col",
+   "styleVariant": "bordered",
+   "id": "zxv_ecc58cf432bd",
+   "name": "area_data",
+   "x": 21360,
+   "y": 350
+  },
+  {
+   "category": "view",
+   "kind": "text",
+   "tag": "h2",
+   "staticText": "Data",
+   "prefixText": "",
+   "suffixText": "",
+   "id": "zxv_9d1fbd9c20c0",
+   "name": "title_data",
+   "x": 21630,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "brands.example.com/register",
+   "variant": "info",
+   "id": "zxv_79a4d815b02e",
+   "name": "registration",
+   "x": 22230,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Action buttons",
+   "subtitle": "Buttons in the Administration that call the app",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_c5987183f3ad",
+   "name": "card_Action_buttons",
+   "x": 910,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "container",
+   "tag": "section",
+   "layout": "col",
+   "styleVariant": "bordered",
+   "id": "zxv_2d22afbb5ebd",
+   "name": "area_admin",
+   "x": 40,
+   "y": 350
+  },
+  {
+   "category": "view",
+   "kind": "text",
+   "tag": "h2",
+   "staticText": "Administration",
+   "prefixText": "",
+   "suffixText": "",
+   "id": "zxv_7a6d96ec1fe6",
+   "name": "title_admin",
+   "x": 310,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "button",
+   "label": "Sync brand",
+   "variant": "primary",
+   "id": "zxv_8d83c242091b",
+   "name": "button_syncBrand",
+   "x": 910,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "product detail",
+   "variant": "neutral",
+   "id": "zxv_b2b7750c544b",
+   "name": "on_syncBrand",
+   "x": 910,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Brand dashboard",
+   "subtitle": "https://brands.example.com/admin/dashboard",
+   "footerText": "parent: sw-catalogue position: 50",
+   "elevated": true,
+   "id": "zxv_493899f5bebf",
+   "name": "module_brandDashboard",
+   "x": 1510,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "Administration module (iframe)",
+   "variant": "info",
+   "id": "zxv_d4b7fd1d17ad",
+   "name": "iframe_brandDashboard",
+   "x": 1510,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Main module",
+   "subtitle": "https://brands.example.com/admin/main",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_f7787f1c798d",
+   "name": "module_main",
+   "x": 2110,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "Administration module (iframe)",
+   "variant": "info",
+   "id": "zxv_2940776a95d0",
+   "name": "iframe_main",
+   "x": 2110,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Templates",
+   "subtitle": "How the app's templates are loaded",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_8a0c6dc86dff",
+   "name": "card_Templates",
+   "x": 5790,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "container",
+   "tag": "section",
+   "layout": "col",
+   "styleVariant": "bordered",
+   "id": "zxv_6b9d0f29fb3a",
+   "name": "area_storefront",
+   "x": 4920,
+   "y": 350
+  },
+  {
+   "category": "view",
+   "kind": "text",
+   "tag": "h2",
+   "staticText": "Storefront",
+   "prefixText": "",
+   "suffixText": "",
+   "id": "zxv_7cfee90db33b",
+   "name": "title_storefront",
+   "x": 5190,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "load priority 100",
+   "variant": "neutral",
+   "id": "zxv_074fe2c8acd1",
+   "name": "template_priority",
+   "x": 5790,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "SEO URLs",
+   "subtitle": "Readable URLs the app adds",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_2ec6b2c93fd8",
+   "name": "card_SEO_URLs",
+   "x": 6390,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "brand-list: brands",
+   "variant": "info",
+   "id": "zxv_58d58c15e0fb",
+   "name": "seo_brand_list",
+   "x": 6390,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "brand-detail (custom_entity_brand): brand/{{ custom_entity_brand.name }}",
+   "variant": "info",
+   "id": "zxv_858f290bec93",
+   "name": "seo_brand_detail",
+   "x": 6390,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Permissions",
+   "subtitle": "What the app may read and write",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_801ced65b4ab",
+   "name": "card_Permissions",
+   "x": 22830,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "custom_entity_brand: crud",
+   "variant": "warning",
+   "id": "zxv_3194c1d3aa80",
+   "name": "may_custom_entity_brand",
+   "x": 22830,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "customer: read",
+   "variant": "info",
+   "id": "zxv_981c0ae80a19",
+   "name": "may_customer",
+   "x": 22830,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "order: crud",
+   "variant": "warning",
+   "id": "zxv_5740aedc33e5",
+   "name": "may_order",
+   "x": 22830,
+   "y": 940
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "product: read, update",
+   "variant": "warning",
+   "id": "zxv_d2862a6fbfeb",
+   "name": "may_product",
+   "x": 22830,
+   "y": 1090
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "system_config:read",
+   "variant": "warning",
+   "id": "zxv_13fedb298da8",
+   "name": "may_system_config_read",
+   "x": 22830,
+   "y": 1240
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Allowed hosts",
+   "subtitle": "Hosts the shop may call for this app",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_bbf128cdec82",
+   "name": "card_Allowed_hosts",
+   "x": 23430,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "brands.example.com",
+   "variant": "neutral",
+   "id": "zxv_06b587f566d4",
+   "name": "host_brands_example_com",
+   "x": 23430,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Webhooks",
+   "subtitle": "Events the shop sends to the app",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_e07159523840",
+   "name": "card_Webhooks",
+   "x": 16750,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "container",
+   "tag": "section",
+   "layout": "col",
+   "styleVariant": "bordered",
+   "id": "zxv_9f7cb1b8a6d4",
+   "name": "area_automation",
+   "x": 15880,
+   "y": 350
+  },
+  {
+   "category": "view",
+   "kind": "text",
+   "tag": "h2",
+   "staticText": "Automation",
+   "prefixText": "",
+   "suffixText": "",
+   "id": "zxv_c52175381418",
+   "name": "title_automation",
+   "x": 16150,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "product.written -> brands.example.com",
+   "variant": "info",
+   "id": "zxv_19b9d19356ab",
+   "name": "webhook_product_written",
+   "x": 16750,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "checkout.order.placed -> brands.example.com",
+   "variant": "info",
+   "id": "zxv_d61d2d2694d5",
+   "name": "webhook_order_placed",
+   "x": 16750,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "state_enter.order_transaction.state.paid -> brands.example.com",
+   "variant": "info",
+   "id": "zxv_95b5b5910069",
+   "name": "webhook_order_paid",
+   "x": 16750,
+   "y": 940
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "app.deleted -> brands.example.com",
+   "variant": "info",
+   "id": "zxv_1263cb63c003",
+   "name": "webhook_app_deleted",
+   "x": 16750,
+   "y": 1090
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Cookies",
+   "subtitle": "Cookie consent entries",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_d266033bdec6",
+   "name": "card_Cookies",
+   "x": 6990,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "toggle",
+   "label": "swagBrand.cookie.name",
+   "id": "zxv_04be44e383e3",
+   "name": "cookie_swag_brand",
+   "x": 6990,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "swagBrand.cookie.group",
+   "subtitle": "",
+   "footerText": "Cookie consent",
+   "elevated": true,
+   "id": "zxv_b30b869aa1e0",
+   "name": "cookies_swagBrand_cookie_group",
+   "x": 7590,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "toggle",
+   "label": "swagBrand.cookie.tracking",
+   "id": "zxv_65a047189ec6",
+   "name": "cookie_swag_brand_tracking",
+   "x": 7590,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Brand pay",
+   "subtitle": "Pay with your brand account",
+   "footerText": "brandPay",
+   "elevated": true,
+   "id": "zxv_612a1135eaa2",
+   "name": "payment_method_brandPay",
+   "x": 13070,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "container",
+   "tag": "section",
+   "layout": "col",
+   "styleVariant": "bordered",
+   "id": "zxv_33070f4a9939",
+   "name": "area_checkout",
+   "x": 12200,
+   "y": 350
+  },
+  {
+   "category": "view",
+   "kind": "text",
+   "tag": "h2",
+   "staticText": "Checkout",
+   "prefixText": "",
+   "suffixText": "",
+   "id": "zxv_dce5bd65be03",
+   "name": "title_checkout",
+   "x": 12470,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "Payment method: pay, finalize, validate, refund, recurring",
+   "variant": "success",
+   "id": "zxv_fb926829714f",
+   "name": "payment_method_kind_brandPay",
+   "x": 13070,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Brand express",
+   "subtitle": "Delivered by the brand",
+   "footerText": "brandExpress",
+   "elevated": true,
+   "id": "zxv_5c27c033db61",
+   "name": "shipping_method_brandExpress",
+   "x": 13670,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "Shipping method: tracking",
+   "variant": "success",
+   "id": "zxv_ceadb91f29fa",
+   "name": "shipping_method_kind_brandExpress",
+   "x": 13670,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Customer follows a brand",
+   "subtitle": "Rule condition in customer",
+   "footerText": "script brand-fan.twig",
+   "elevated": true,
+   "id": "zxv_6f3df9afb263",
+   "name": "rule_swag_brand_fan",
+   "x": 17350,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "input",
+   "inputType": "text",
+   "label": "Brand",
+   "placeholder": "",
+   "id": "zxv_5d8afd70cea7",
+   "name": "rule_swag_brand_fan_brand",
+   "x": 17350,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Brand tax",
+   "subtitle": "",
+   "footerText": "brandTax",
+   "elevated": true,
+   "id": "zxv_b4a1593864e8",
+   "name": "tax_provider_brandTax",
+   "x": 14270,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "Tax provider: process",
+   "variant": "success",
+   "id": "zxv_166247e75b79",
+   "name": "tax_provider_kind_brandTax",
+   "x": 14270,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Gateways",
+   "subtitle": "Backend calls during checkout",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_7066aac33984",
+   "name": "card_Gateways",
+   "x": 14870,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "checkout -> brands.example.com",
+   "variant": "success",
+   "id": "zxv_410183de7ed9",
+   "name": "gateway_checkout",
+   "x": 14870,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "context -> brands.example.com",
+   "variant": "success",
+   "id": "zxv_58146f9b7203",
+   "name": "gateway_context",
+   "x": 14870,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "inAppPurchases -> brands.example.com",
+   "variant": "success",
+   "id": "zxv_35d1713863a0",
+   "name": "gateway_inAppPurchases",
+   "x": 14870,
+   "y": 940
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Brand certificate",
+   "subtitle": "Document type",
+   "footerText": "swag_brand_certificate",
+   "elevated": true,
+   "id": "zxv_f9ca3c12b285",
+   "name": "document_swag_brand_certificate",
+   "x": 15470,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "html",
+   "variant": "info",
+   "id": "zxv_134ce3f2a1f7",
+   "name": "format_swag_brand_certificate_html",
+   "x": 15470,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "pdf",
+   "variant": "info",
+   "id": "zxv_c5e924c87e11",
+   "name": "format_swag_brand_certificate_pdf",
+   "x": 15470,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Requirements",
+   "subtitle": "What the shop has to offer",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_8be0f7a3a91f",
+   "name": "card_Requirements",
+   "x": 24030,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "public-access",
+   "variant": "warning",
+   "id": "zxv_7120817cc3b9",
+   "name": "requires_public_access",
+   "x": 24030,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Brand",
+   "subtitle": "Custom fields on product, customer",
+   "footerText": "swag_brand",
+   "elevated": true,
+   "id": "zxv_54f9e7f3d1f2",
+   "name": "fields_swag_brand",
+   "x": 2710,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "input",
+   "inputType": "text",
+   "label": "Brand code",
+   "placeholder": "",
+   "id": "zxv_ebc18b56a3b3",
+   "name": "cf_swag_brand_swag_brand_code",
+   "x": 2710,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "toggle",
+   "label": "Featured",
+   "id": "zxv_b40876091ce8",
+   "name": "cf_swag_brand_swag_brand_featured",
+   "x": 2710,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "select",
+   "label": "Tier",
+   "options": [
+    "Gold",
+    "Silver"
+   ],
+   "id": "zxv_fede836f881c",
+   "name": "cf_swag_brand_swag_brand_tier",
+   "x": 2710,
+   "y": 940
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "custom_entity_brand",
+   "subtitle": "Custom entity",
+   "footerText": "7 fields",
+   "elevated": true,
+   "id": "zxv_39a37c7ed6a1",
+   "name": "data_custom_entity_brand",
+   "x": 24630,
+   "y": 490
+  },
+  {
+   "category": "viewmodel",
+   "kind": "collection",
+   "itemName": "row",
+   "schema": [
+    {
+     "name": "id",
+     "type": "String"
+    },
+    {
+     "name": "name",
+     "type": "String"
+    },
+    {
+     "name": "story",
+     "type": "String"
+    },
+    {
+     "name": "founded",
+     "type": "Int"
+    },
+    {
+     "name": "featured",
+     "type": "Bool"
+    },
+    {
+     "name": "logo",
+     "type": "String"
+    },
+    {
+     "name": "products",
+     "type": "String"
+    }
+   ],
+   "initialRows": [],
+   "id": "zxv_a55fec84c61a",
+   "name": "rows_custom_entity_brand",
+   "x": 24360,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "table",
+   "striped": true,
+   "sortable": true,
+   "emptyText": "No custom_entity_brand yet",
+   "columns": [
+    {
+     "key": "name",
+     "header": "name"
+    },
+    {
+     "key": "story",
+     "header": "story"
+    },
+    {
+     "key": "founded",
+     "header": "founded"
+    },
+    {
+     "key": "featured",
+     "header": "featured"
+    },
+    {
+     "key": "logo",
+     "header": "logo"
+    },
+    {
+     "key": "products",
+     "header": "products"
+    }
+   ],
+   "id": "zxv_bc63908a3b45",
+   "name": "table_custom_entity_brand",
+   "x": 24630,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "custom_entity_brand",
+   "subtitle": "Administration pages for a custom entity",
+   "footerText": "navigation-parent: sw-catalogue position: 60 icon: regular-tag",
+   "elevated": true,
+   "id": "zxv_efd76ba64832",
+   "name": "pages_custom_entity_brand",
+   "x": 3310,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "list column name",
+   "variant": "info",
+   "id": "zxv_5f67d84ec52a",
+   "name": "column_custom_entity_brand_name",
+   "x": 3310,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "list column founded",
+   "variant": "info",
+   "id": "zxv_45aa7402d2c9",
+   "name": "column_custom_entity_brand_founded",
+   "x": 3310,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "list column featured",
+   "variant": "neutral",
+   "id": "zxv_b64925b99918",
+   "name": "column_custom_entity_brand_featured",
+   "x": 3310,
+   "y": 940
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "general / basics: name, founded, featured",
+   "variant": "success",
+   "id": "zxv_eeaa82d70180",
+   "name": "detail_custom_entity_brand_general_basics",
+   "x": 3310,
+   "y": 1090
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "general / content: story",
+   "variant": "success",
+   "id": "zxv_7df31b353452",
+   "name": "detail_custom_entity_brand_general_content",
+   "x": 3310,
+   "y": 1240
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Flow triggers",
+   "subtitle": "Events the app adds to the Flow Builder",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_dc0cd41af741",
+   "name": "card_Flow_triggers",
+   "x": 17950,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "swag.brand.followed",
+   "variant": "success",
+   "id": "zxv_eccac3f4196d",
+   "name": "trigger_swag_brand_followed",
+   "x": 17950,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Notify the brand",
+   "subtitle": "https://brands.example.com/flow/notify",
+   "footerText": "Flow action",
+   "elevated": true,
+   "id": "zxv_c4bdd71c20b1",
+   "name": "flow_swag_brand_notify",
+   "x": 18550,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "input",
+   "inputType": "text",
+   "label": "Message",
+   "placeholder": "",
+   "id": "zxv_867be8905d1a",
+   "name": "flow_swag_brand_notify_message",
+   "x": 18550,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Brand hero",
+   "subtitle": "CMS block in text-image",
+   "footerText": "swag-hero",
+   "elevated": true,
+   "id": "zxv_51d0cb532746",
+   "name": "cms_swag_hero",
+   "x": 8190,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "slot left: image",
+   "variant": "info",
+   "id": "zxv_9bc241c597ca",
+   "name": "slot_swag_hero_left",
+   "x": 8190,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "slot right: text",
+   "variant": "info",
+   "id": "zxv_2290f6bb7b9c",
+   "name": "slot_swag_hero_right",
+   "x": 8190,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Find brand",
+   "subtitle": "Looks up a brand by name",
+   "footerText": "MCP tool find-brand",
+   "elevated": true,
+   "id": "zxv_d1947025c7da",
+   "name": "mcp_tool_find_brand",
+   "x": 19150,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "name: string (required)",
+   "variant": "info",
+   "id": "zxv_76a6b3bff286",
+   "name": "input_find_brand_name",
+   "x": 19150,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "limit: integer",
+   "variant": "info",
+   "id": "zxv_7e1b2aec0ed0",
+   "name": "input_find_brand_limit",
+   "x": 19150,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "needs product:read",
+   "variant": "warning",
+   "id": "zxv_acbde1618ae6",
+   "name": "needs_find_brand_product_read",
+   "x": 19150,
+   "y": 940
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "needs custom_entity_brand:read",
+   "variant": "warning",
+   "id": "zxv_a54d81d29924",
+   "name": "needs_find_brand_custom_entity_brand_read",
+   "x": 19150,
+   "y": 1090
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Brand voice",
+   "subtitle": "How to write about a brand",
+   "footerText": "MCP prompt brand-voice",
+   "elevated": true,
+   "id": "zxv_54c5246c57ec",
+   "name": "mcp_prompt_brand_voice",
+   "x": 19750,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Brand statistics",
+   "subtitle": "",
+   "footerText": "MCP resource brand-stats",
+   "elevated": true,
+   "id": "zxv_3b2ff4bbb67b",
+   "name": "mcp_resource_brand_stats",
+   "x": 20350,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Brand service",
+   "subtitle": "Settings of the extension",
+   "footerText": "config.xml",
+   "elevated": true,
+   "id": "zxv_74c58ad73e60",
+   "name": "config_service",
+   "x": 3910,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "input",
+   "inputType": "text",
+   "label": "API key",
+   "placeholder": "Paste the key",
+   "id": "zxv_5e2039f50771",
+   "name": "cfg_service_apiKey",
+   "x": 3910,
+   "y": 640
+  },
+  {
+   "category": "viewmodel",
+   "kind": "state",
+   "leanType": "String",
+   "initValue": "",
+   "id": "zxv_289ba8cd2d7f",
+   "name": "cfg_service_apiKey_value",
+   "x": 3640,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "toggle",
+   "label": "Sandbox",
+   "id": "zxv_223995fd0aeb",
+   "name": "cfg_service_sandbox",
+   "x": 3910,
+   "y": 790
+  },
+  {
+   "category": "viewmodel",
+   "kind": "state",
+   "leanType": "Bool",
+   "initValue": "true",
+   "id": "zxv_cb1dda6ba117",
+   "name": "cfg_service_sandbox_value",
+   "x": 3640,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "input",
+   "inputType": "text",
+   "label": "Fallback product",
+   "placeholder": "sw-entity-single-select product",
+   "id": "zxv_90a880f42fe1",
+   "name": "cfg_service_fallbackBrandProduct",
+   "x": 3910,
+   "y": 940
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Storefront",
+   "subtitle": "Settings of the extension",
+   "footerText": "config.xml",
+   "elevated": true,
+   "id": "zxv_e1591d87b355",
+   "name": "config_storefront",
+   "x": 4510,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "select",
+   "label": "Layout",
+   "options": [
+    "Grid",
+    "List"
+   ],
+   "id": "zxv_7f7ccc9df7e1",
+   "name": "cfg_storefront_layout",
+   "x": 4510,
+   "y": 640
+  },
+  {
+   "category": "viewmodel",
+   "kind": "state",
+   "leanType": "String",
+   "initValue": "grid",
+   "id": "zxv_d4b214d47c08",
+   "name": "cfg_storefront_layout_value",
+   "x": 4240,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "input",
+   "inputType": "number",
+   "label": "Brands per page",
+   "placeholder": "",
+   "id": "zxv_8260c205bc22",
+   "name": "cfg_storefront_perPage",
+   "x": 4510,
+   "y": 790
+  },
+  {
+   "category": "viewmodel",
+   "kind": "state",
+   "leanType": "Int",
+   "initValue": "12",
+   "id": "zxv_363faed44f07",
+   "name": "cfg_storefront_perPage_value",
+   "x": 4240,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "App scripts",
+   "subtitle": "Twig scripts that run inside the shop",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_05d09534fbb9",
+   "name": "card_App_scripts",
+   "x": 20950,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "cart: cart/brand-discount.twig",
+   "variant": "warning",
+   "id": "zxv_4870a695a981",
+   "name": "script_cart_brand_discount_twig",
+   "x": 20950,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "document-generation: document-generation/certificate.twig",
+   "variant": "warning",
+   "id": "zxv_6ddf14317cc6",
+   "name": "script_document_generation_certificate_twig",
+   "x": 20950,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "include: include/brand-helpers.twig",
+   "variant": "warning",
+   "id": "zxv_b0b600414429",
+   "name": "script_include_brand_helpers_twig",
+   "x": 20950,
+   "y": 940
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "product-page-loaded: product-page-loaded/brand.twig",
+   "variant": "warning",
+   "id": "zxv_17855d49e3f0",
+   "name": "script_product_page_loaded_brand_twig",
+   "x": 20950,
+   "y": 1090
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "rule-conditions: rule-conditions/brand-fan.twig",
+   "variant": "warning",
+   "id": "zxv_e55c8872bf5c",
+   "name": "script_rule_conditions_brand_fan_twig",
+   "x": 20950,
+   "y": 1240
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "store-api-brands: store-api-brands/list.twig",
+   "variant": "warning",
+   "id": "zxv_47c6e61d0bc8",
+   "name": "script_store_api_brands_list_twig",
+   "x": 20950,
+   "y": 1390
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "storefront-brand: storefront-brand/list.twig",
+   "variant": "warning",
+   "id": "zxv_a1156a315bcf",
+   "name": "script_storefront_brand_list_twig",
+   "x": 20950,
+   "y": 1540
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Badge.html.twig",
+   "subtitle": "components/Brand/Badge.html.twig",
+   "footerText": "Twig template",
+   "elevated": true,
+   "id": "zxv_59fe5384db68",
+   "name": "template_Badge_html_twig",
+   "x": 8790,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "brand_certificate.html.twig",
+   "subtitle": "documents/brand_certificate.html.twig",
+   "footerText": "extends @Framework/documents/base.html.twig",
+   "elevated": true,
+   "id": "zxv_ff99588b8517",
+   "name": "template_brand_certificate_html_twig",
+   "x": 9390,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "block document_headline",
+   "variant": "neutral",
+   "id": "zxv_54e85a6378fe",
+   "name": "block_document_headline",
+   "x": 9390,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "brands.html.twig",
+   "subtitle": "storefront/page/content/brands.html.twig",
+   "footerText": "extends @Storefront/storefront/base.html.twig",
+   "elevated": true,
+   "id": "zxv_55670358d4f8",
+   "name": "template_brands_html_twig",
+   "x": 9990,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "block base_main_inner",
+   "variant": "neutral",
+   "id": "zxv_072906b32041",
+   "name": "block_base_main_inner",
+   "x": 9990,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "block swag_brand_list",
+   "variant": "neutral",
+   "id": "zxv_f3c00b1cbc04",
+   "name": "block_swag_brand_list",
+   "x": 9990,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Code",
+   "subtitle": "Source files, carried as they are",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_38ec0f753872",
+   "name": "card_Code",
+   "x": 10590,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "Component scripts and styles: 1 files",
+   "variant": "neutral",
+   "id": "zxv_e140b56c7a0c",
+   "name": "code_storefront_component_assets",
+   "x": 10590,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Snippets",
+   "subtitle": "Translations",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_7ea7be752990",
+   "name": "card_Snippets",
+   "x": 11190,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "de-DE: 5 keys",
+   "variant": "neutral",
+   "id": "zxv_c5b9cb92e117",
+   "name": "snippets_storefront_de_DE_json",
+   "x": 11190,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "en-GB: 5 keys",
+   "variant": "neutral",
+   "id": "zxv_6f8fbb141a30",
+   "name": "snippets_storefront_en_GB_json",
+   "x": 11190,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Theme",
+   "subtitle": "Theme configuration",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_6cc2464d7180",
+   "name": "card_Theme",
+   "x": 11790,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "SwagCompleteApp: 1 config fields",
+   "variant": "success",
+   "id": "zxv_ab1a0db0c07a",
+   "name": "theme_SwagCompleteApp",
+   "x": 11790,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "Storefront JavaScript and styles: 2 files",
+   "variant": "neutral",
+   "id": "zxv_35cfb1266bb3",
+   "name": "code_storefront_bundle",
+   "x": 10590,
+   "y": 790
+  },
+  {
+   "id": "zx_1080106def8c",
+   "category": "organization",
+   "kind": "group",
+   "name": "Shopware view: SwagCompleteApp",
+   "x": 0,
+   "y": 40,
+   "width": 25080,
+   "height": 1740,
+   "color": "#189eff"
+  },
+  {
+   "id": "zx_466d6a31adde",
+   "category": "organization",
+   "kind": "group",
+   "name": "Types",
+   "x": 25240,
+   "y": 40,
+   "width": 340,
+   "height": 470,
+   "color": "#64748b"
+  },
+  {
+   "id": "zx_dab09e0352b1",
+   "category": "organization",
+   "kind": "group",
+   "name": "Rules",
+   "x": 25740,
+   "y": 40,
+   "width": 600,
+   "height": 1550,
+   "color": "#64748b"
+  },
+  {
+   "id": "zx_33ed56654ca8",
+   "category": "organization",
+   "kind": "group",
+   "name": "Tables",
+   "x": 26500,
+   "y": 40,
+   "width": 340,
+   "height": 1190,
+   "color": "#64748b"
+  },
+  {
+   "id": "zx_2aa68fd4f347",
+   "category": "organization",
+   "kind": "group",
+   "name": "Source: SwagCompleteApp",
+   "x": 27000,
+   "y": 40,
+   "width": 1380,
+   "height": 1550,
+   "color": "#c2410c"
+  },
+  {
+   "id": "zx_c01ddad71324",
+   "category": "organization",
+   "kind": "group",
+   "name": "Target app",
+   "x": 28540,
+   "y": 40,
+   "width": 340,
+   "height": 230,
+   "color": "#2563eb"
+  },
+  {
+   "id": "zx_8e0a3b2d5d5a",
+   "category": "organization",
+   "kind": "group",
+   "name": "Proof obligations",
+   "x": 29040,
+   "y": 40,
+   "width": 340,
+   "height": 1310,
+   "color": "#16a34a"
+  },
+  {
+   "id": "zx_a8fa8dc32745",
+   "category": "organization",
+   "kind": "group",
+   "name": "Entities",
+   "x": 29540,
+   "y": 40,
+   "width": 340,
+   "height": 350,
+   "color": "#0ea5e9"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "fromNode": "zx_01fba6c977be",
+   "fromPort": "type",
+   "toNode": "zx_bb1de989aae3",
+   "toPort": "deps"
+  },
+  {
+   "id": "e2",
+   "fromNode": "zx_c63a9bf286da",
+   "fromPort": "type",
+   "toNode": "zx_bb1de989aae3",
+   "toPort": "deps"
+  },
+  {
+   "id": "e3",
+   "fromNode": "zx_bb1de989aae3",
+   "fromPort": "type",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e4",
+   "fromNode": "zx_035199c8451a",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e5",
+   "fromNode": "zx_28825ee34701",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e6",
+   "fromNode": "zx_ee8ce2aa6fe5",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e7",
+   "fromNode": "zx_6a6bc4562ff1",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e8",
+   "fromNode": "zx_c1f94ee16dd1",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e9",
+   "fromNode": "zx_b9ecd4902b6e",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e10",
+   "fromNode": "zx_c0a9352f2c39",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e11",
+   "fromNode": "zx_f67010c31cf6",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e12",
+   "fromNode": "zx_788475882a7d",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e13",
+   "fromNode": "zx_508471908d10",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e14",
+   "fromNode": "zx_8e0df8b14f05",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e15",
+   "fromNode": "zx_67e6c3754ed5",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e16",
+   "fromNode": "zx_d9b50f136677",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e17",
+   "fromNode": "zx_ea8ded586a41",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e18",
+   "fromNode": "zx_5da5feed9bac",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e19",
+   "fromNode": "zx_61d822ef5e26",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e20",
+   "fromNode": "zx_0cd380cff500",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e21",
+   "fromNode": "zx_b2c3cdf30e46",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e22",
+   "fromNode": "zx_bc6d45922422",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e23",
+   "fromNode": "zx_0f839da000a9",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e24",
+   "fromNode": "zx_933f758f092e",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e25",
+   "fromNode": "zx_9b9def3ce24a",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e26",
+   "fromNode": "zx_a65810cc9caa",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e27",
+   "fromNode": "zx_af2878590458",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e28",
+   "fromNode": "zx_e88b00e2cc6d",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e29",
+   "fromNode": "zx_30c66692921b",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e30",
+   "fromNode": "zx_aaa72f925739",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e31",
+   "fromNode": "zx_7341cd07a0c2",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e32",
+   "fromNode": "zx_51924082bb95",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e33",
+   "fromNode": "zx_35a9c242e92a",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e34",
+   "fromNode": "zx_e9fc02470b93",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e35",
+   "fromNode": "zx_36b088a70e7b",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e36",
+   "fromNode": "zx_6ff2e4e4c829",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e37",
+   "fromNode": "zx_e08197f29051",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e38",
+   "fromNode": "zx_d73eccd1c590",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e39",
+   "fromNode": "zx_4d85f5004994",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e40",
+   "fromNode": "zx_dabc26032978",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e41",
+   "fromNode": "zx_c20dfd996b9e",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e42",
+   "fromNode": "zx_e6522b299952",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e43",
+   "fromNode": "zx_02509d2137b4",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e44",
+   "fromNode": "zx_6cc992b65fc2",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e45",
+   "fromNode": "zx_24b067442079",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e46",
+   "fromNode": "zx_888fa9cc7869",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e47",
+   "fromNode": "zx_40bf3d871f4b",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e48",
+   "fromNode": "zx_f820b913953e",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e49",
+   "fromNode": "zx_3e04bb48dea0",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e50",
+   "fromNode": "zx_94759510c1ca",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e51",
+   "fromNode": "zx_4e1e65e66872",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e52",
+   "fromNode": "zx_cdd8bd6929ac",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e53",
+   "fromNode": "zx_c95f4cf9dd7d",
+   "fromPort": "fn",
+   "toNode": "zx_637cae33c668",
+   "toPort": "deps"
+  },
+  {
+   "id": "e54",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_3e82a238bf36",
+   "toPort": "deps"
+  },
+  {
+   "id": "e55",
+   "fromNode": "zx_3e82a238bf36",
+   "fromPort": "fn",
+   "toNode": "zx_e8baacad56fc",
+   "toPort": "deps"
+  },
+  {
+   "id": "e56",
+   "fromNode": "zx_cf0e1fdb4af1",
+   "fromPort": "fn",
+   "toNode": "zx_e8baacad56fc",
+   "toPort": "deps"
+  },
+  {
+   "id": "e57",
+   "fromNode": "zx_3e82a238bf36",
+   "fromPort": "fn",
+   "toNode": "zx_332315f11ec4",
+   "toPort": "deps"
+  },
+  {
+   "id": "e58",
+   "fromNode": "zx_62c250057b88",
+   "fromPort": "fn",
+   "toNode": "zx_332315f11ec4",
+   "toPort": "deps"
+  },
+  {
+   "id": "e59",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_2215ebbfc97f",
+   "toPort": "deps"
+  },
+  {
+   "id": "e60",
+   "fromNode": "zx_3e82a238bf36",
+   "fromPort": "fn",
+   "toNode": "zx_2215ebbfc97f",
+   "toPort": "deps"
+  },
+  {
+   "id": "e61",
+   "fromNode": "zx_3e82a238bf36",
+   "fromPort": "fn",
+   "toNode": "zx_d6b585925fc8",
+   "toPort": "deps"
+  },
+  {
+   "id": "e62",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_9d42507cbb41",
+   "toPort": "deps"
+  },
+  {
+   "id": "e63",
+   "fromNode": "zx_cf0e1fdb4af1",
+   "fromPort": "fn",
+   "toNode": "zx_9d42507cbb41",
+   "toPort": "deps"
+  },
+  {
+   "id": "e64",
+   "fromNode": "zx_98c8f6e92fd0",
+   "fromPort": "fn",
+   "toNode": "zx_9d42507cbb41",
+   "toPort": "deps"
+  },
+  {
+   "id": "e65",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_8d6072173b08",
+   "toPort": "deps"
+  },
+  {
+   "id": "e66",
+   "fromNode": "zx_3e82a238bf36",
+   "fromPort": "fn",
+   "toNode": "zx_8d6072173b08",
+   "toPort": "deps"
+  },
+  {
+   "id": "e67",
+   "fromNode": "zx_62c250057b88",
+   "fromPort": "fn",
+   "toNode": "zx_8d6072173b08",
+   "toPort": "deps"
+  },
+  {
+   "id": "e68",
+   "fromNode": "zx_cf0e1fdb4af1",
+   "fromPort": "fn",
+   "toNode": "zx_b0233310bf99",
+   "toPort": "deps"
+  },
+  {
+   "id": "e69",
+   "fromNode": "zx_c409fd8bf17b",
+   "fromPort": "fn",
+   "toNode": "zx_b0233310bf99",
+   "toPort": "deps"
+  },
+  {
+   "id": "e70",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_167f98014332",
+   "toPort": "deps"
+  },
+  {
+   "id": "e71",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_a6e3ed826116",
+   "toPort": "deps"
+  },
+  {
+   "id": "e72",
+   "fromNode": "zx_637cae33c668",
+   "fromPort": "fn",
+   "toNode": "zx_a0e8d9573439",
+   "toPort": "deps"
+  },
+  {
+   "id": "v1",
+   "fromNode": "zxv_dc76e9f0c000",
+   "fromPort": "children",
+   "toNode": "zxv_67996fd03e42",
+   "toPort": "parent"
+  },
+  {
+   "id": "v2",
+   "fromNode": "zxv_dc76e9f0c000",
+   "fromPort": "children",
+   "toNode": "zxv_555cacde4fa7",
+   "toPort": "parent"
+  },
+  {
+   "id": "v3",
+   "fromNode": "zxv_dc76e9f0c000",
+   "fromPort": "children",
+   "toNode": "zxv_ecc58cf432bd",
+   "toPort": "parent"
+  },
+  {
+   "id": "v4",
+   "fromNode": "zxv_ecc58cf432bd",
+   "fromPort": "children",
+   "toNode": "zxv_9d1fbd9c20c0",
+   "toPort": "parent"
+  },
+  {
+   "id": "v5",
+   "fromNode": "zxv_ecc58cf432bd",
+   "fromPort": "children",
+   "toNode": "zxv_45192e4903a2",
+   "toPort": "parent"
+  },
+  {
+   "id": "v6",
+   "fromNode": "zxv_45192e4903a2",
+   "fromPort": "children",
+   "toNode": "zxv_79a4d815b02e",
+   "toPort": "parent"
+  },
+  {
+   "id": "v7",
+   "fromNode": "zxv_dc76e9f0c000",
+   "fromPort": "children",
+   "toNode": "zxv_2d22afbb5ebd",
+   "toPort": "parent"
+  },
+  {
+   "id": "v8",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_7a6d96ec1fe6",
+   "toPort": "parent"
+  },
+  {
+   "id": "v9",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_c5987183f3ad",
+   "toPort": "parent"
+  },
+  {
+   "id": "v10",
+   "fromNode": "zxv_c5987183f3ad",
+   "fromPort": "children",
+   "toNode": "zxv_8d83c242091b",
+   "toPort": "parent"
+  },
+  {
+   "id": "v11",
+   "fromNode": "zxv_c5987183f3ad",
+   "fromPort": "children",
+   "toNode": "zxv_b2b7750c544b",
+   "toPort": "parent"
+  },
+  {
+   "id": "v12",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_493899f5bebf",
+   "toPort": "parent"
+  },
+  {
+   "id": "v13",
+   "fromNode": "zxv_493899f5bebf",
+   "fromPort": "children",
+   "toNode": "zxv_d4b7fd1d17ad",
+   "toPort": "parent"
+  },
+  {
+   "id": "v14",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_f7787f1c798d",
+   "toPort": "parent"
+  },
+  {
+   "id": "v15",
+   "fromNode": "zxv_f7787f1c798d",
+   "fromPort": "children",
+   "toNode": "zxv_2940776a95d0",
+   "toPort": "parent"
+  },
+  {
+   "id": "v16",
+   "fromNode": "zxv_dc76e9f0c000",
+   "fromPort": "children",
+   "toNode": "zxv_6b9d0f29fb3a",
+   "toPort": "parent"
+  },
+  {
+   "id": "v17",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_7cfee90db33b",
+   "toPort": "parent"
+  },
+  {
+   "id": "v18",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_8a0c6dc86dff",
+   "toPort": "parent"
+  },
+  {
+   "id": "v19",
+   "fromNode": "zxv_8a0c6dc86dff",
+   "fromPort": "children",
+   "toNode": "zxv_074fe2c8acd1",
+   "toPort": "parent"
+  },
+  {
+   "id": "v20",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_2ec6b2c93fd8",
+   "toPort": "parent"
+  },
+  {
+   "id": "v21",
+   "fromNode": "zxv_2ec6b2c93fd8",
+   "fromPort": "children",
+   "toNode": "zxv_58d58c15e0fb",
+   "toPort": "parent"
+  },
+  {
+   "id": "v22",
+   "fromNode": "zxv_2ec6b2c93fd8",
+   "fromPort": "children",
+   "toNode": "zxv_858f290bec93",
+   "toPort": "parent"
+  },
+  {
+   "id": "v23",
+   "fromNode": "zxv_ecc58cf432bd",
+   "fromPort": "children",
+   "toNode": "zxv_801ced65b4ab",
+   "toPort": "parent"
+  },
+  {
+   "id": "v24",
+   "fromNode": "zxv_801ced65b4ab",
+   "fromPort": "children",
+   "toNode": "zxv_3194c1d3aa80",
+   "toPort": "parent"
+  },
+  {
+   "id": "v25",
+   "fromNode": "zxv_801ced65b4ab",
+   "fromPort": "children",
+   "toNode": "zxv_981c0ae80a19",
+   "toPort": "parent"
+  },
+  {
+   "id": "v26",
+   "fromNode": "zxv_801ced65b4ab",
+   "fromPort": "children",
+   "toNode": "zxv_5740aedc33e5",
+   "toPort": "parent"
+  },
+  {
+   "id": "v27",
+   "fromNode": "zxv_801ced65b4ab",
+   "fromPort": "children",
+   "toNode": "zxv_d2862a6fbfeb",
+   "toPort": "parent"
+  },
+  {
+   "id": "v28",
+   "fromNode": "zxv_801ced65b4ab",
+   "fromPort": "children",
+   "toNode": "zxv_13fedb298da8",
+   "toPort": "parent"
+  },
+  {
+   "id": "v29",
+   "fromNode": "zxv_ecc58cf432bd",
+   "fromPort": "children",
+   "toNode": "zxv_bbf128cdec82",
+   "toPort": "parent"
+  },
+  {
+   "id": "v30",
+   "fromNode": "zxv_bbf128cdec82",
+   "fromPort": "children",
+   "toNode": "zxv_06b587f566d4",
+   "toPort": "parent"
+  },
+  {
+   "id": "v31",
+   "fromNode": "zxv_dc76e9f0c000",
+   "fromPort": "children",
+   "toNode": "zxv_9f7cb1b8a6d4",
+   "toPort": "parent"
+  },
+  {
+   "id": "v32",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_c52175381418",
+   "toPort": "parent"
+  },
+  {
+   "id": "v33",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_e07159523840",
+   "toPort": "parent"
+  },
+  {
+   "id": "v34",
+   "fromNode": "zxv_e07159523840",
+   "fromPort": "children",
+   "toNode": "zxv_19b9d19356ab",
+   "toPort": "parent"
+  },
+  {
+   "id": "v35",
+   "fromNode": "zxv_e07159523840",
+   "fromPort": "children",
+   "toNode": "zxv_d61d2d2694d5",
+   "toPort": "parent"
+  },
+  {
+   "id": "v36",
+   "fromNode": "zxv_e07159523840",
+   "fromPort": "children",
+   "toNode": "zxv_95b5b5910069",
+   "toPort": "parent"
+  },
+  {
+   "id": "v37",
+   "fromNode": "zxv_e07159523840",
+   "fromPort": "children",
+   "toNode": "zxv_1263cb63c003",
+   "toPort": "parent"
+  },
+  {
+   "id": "v38",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_d266033bdec6",
+   "toPort": "parent"
+  },
+  {
+   "id": "v39",
+   "fromNode": "zxv_d266033bdec6",
+   "fromPort": "children",
+   "toNode": "zxv_04be44e383e3",
+   "toPort": "parent"
+  },
+  {
+   "id": "v40",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_b30b869aa1e0",
+   "toPort": "parent"
+  },
+  {
+   "id": "v41",
+   "fromNode": "zxv_b30b869aa1e0",
+   "fromPort": "children",
+   "toNode": "zxv_65a047189ec6",
+   "toPort": "parent"
+  },
+  {
+   "id": "v42",
+   "fromNode": "zxv_dc76e9f0c000",
+   "fromPort": "children",
+   "toNode": "zxv_33070f4a9939",
+   "toPort": "parent"
+  },
+  {
+   "id": "v43",
+   "fromNode": "zxv_33070f4a9939",
+   "fromPort": "children",
+   "toNode": "zxv_dce5bd65be03",
+   "toPort": "parent"
+  },
+  {
+   "id": "v44",
+   "fromNode": "zxv_33070f4a9939",
+   "fromPort": "children",
+   "toNode": "zxv_612a1135eaa2",
+   "toPort": "parent"
+  },
+  {
+   "id": "v45",
+   "fromNode": "zxv_612a1135eaa2",
+   "fromPort": "children",
+   "toNode": "zxv_fb926829714f",
+   "toPort": "parent"
+  },
+  {
+   "id": "v46",
+   "fromNode": "zxv_33070f4a9939",
+   "fromPort": "children",
+   "toNode": "zxv_5c27c033db61",
+   "toPort": "parent"
+  },
+  {
+   "id": "v47",
+   "fromNode": "zxv_5c27c033db61",
+   "fromPort": "children",
+   "toNode": "zxv_ceadb91f29fa",
+   "toPort": "parent"
+  },
+  {
+   "id": "v48",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_6f3df9afb263",
+   "toPort": "parent"
+  },
+  {
+   "id": "v49",
+   "fromNode": "zxv_6f3df9afb263",
+   "fromPort": "children",
+   "toNode": "zxv_5d8afd70cea7",
+   "toPort": "parent"
+  },
+  {
+   "id": "v50",
+   "fromNode": "zxv_33070f4a9939",
+   "fromPort": "children",
+   "toNode": "zxv_b4a1593864e8",
+   "toPort": "parent"
+  },
+  {
+   "id": "v51",
+   "fromNode": "zxv_b4a1593864e8",
+   "fromPort": "children",
+   "toNode": "zxv_166247e75b79",
+   "toPort": "parent"
+  },
+  {
+   "id": "v52",
+   "fromNode": "zxv_33070f4a9939",
+   "fromPort": "children",
+   "toNode": "zxv_7066aac33984",
+   "toPort": "parent"
+  },
+  {
+   "id": "v53",
+   "fromNode": "zxv_7066aac33984",
+   "fromPort": "children",
+   "toNode": "zxv_410183de7ed9",
+   "toPort": "parent"
+  },
+  {
+   "id": "v54",
+   "fromNode": "zxv_7066aac33984",
+   "fromPort": "children",
+   "toNode": "zxv_58146f9b7203",
+   "toPort": "parent"
+  },
+  {
+   "id": "v55",
+   "fromNode": "zxv_7066aac33984",
+   "fromPort": "children",
+   "toNode": "zxv_35d1713863a0",
+   "toPort": "parent"
+  },
+  {
+   "id": "v56",
+   "fromNode": "zxv_33070f4a9939",
+   "fromPort": "children",
+   "toNode": "zxv_f9ca3c12b285",
+   "toPort": "parent"
+  },
+  {
+   "id": "v57",
+   "fromNode": "zxv_f9ca3c12b285",
+   "fromPort": "children",
+   "toNode": "zxv_134ce3f2a1f7",
+   "toPort": "parent"
+  },
+  {
+   "id": "v58",
+   "fromNode": "zxv_f9ca3c12b285",
+   "fromPort": "children",
+   "toNode": "zxv_c5e924c87e11",
+   "toPort": "parent"
+  },
+  {
+   "id": "v59",
+   "fromNode": "zxv_ecc58cf432bd",
+   "fromPort": "children",
+   "toNode": "zxv_8be0f7a3a91f",
+   "toPort": "parent"
+  },
+  {
+   "id": "v60",
+   "fromNode": "zxv_8be0f7a3a91f",
+   "fromPort": "children",
+   "toNode": "zxv_7120817cc3b9",
+   "toPort": "parent"
+  },
+  {
+   "id": "v61",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_54f9e7f3d1f2",
+   "toPort": "parent"
+  },
+  {
+   "id": "v62",
+   "fromNode": "zxv_54f9e7f3d1f2",
+   "fromPort": "children",
+   "toNode": "zxv_ebc18b56a3b3",
+   "toPort": "parent"
+  },
+  {
+   "id": "v63",
+   "fromNode": "zxv_54f9e7f3d1f2",
+   "fromPort": "children",
+   "toNode": "zxv_b40876091ce8",
+   "toPort": "parent"
+  },
+  {
+   "id": "v64",
+   "fromNode": "zxv_54f9e7f3d1f2",
+   "fromPort": "children",
+   "toNode": "zxv_fede836f881c",
+   "toPort": "parent"
+  },
+  {
+   "id": "v65",
+   "fromNode": "zxv_ecc58cf432bd",
+   "fromPort": "children",
+   "toNode": "zxv_39a37c7ed6a1",
+   "toPort": "parent"
+  },
+  {
+   "id": "v66",
+   "fromNode": "zxv_39a37c7ed6a1",
+   "fromPort": "children",
+   "toNode": "zxv_bc63908a3b45",
+   "toPort": "parent"
+  },
+  {
+   "id": "v67",
+   "fromNode": "zxv_a55fec84c61a",
+   "fromPort": "items",
+   "toNode": "zxv_bc63908a3b45",
+   "toPort": "rows"
+  },
+  {
+   "id": "v68",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_efd76ba64832",
+   "toPort": "parent"
+  },
+  {
+   "id": "v69",
+   "fromNode": "zxv_efd76ba64832",
+   "fromPort": "children",
+   "toNode": "zxv_5f67d84ec52a",
+   "toPort": "parent"
+  },
+  {
+   "id": "v70",
+   "fromNode": "zxv_efd76ba64832",
+   "fromPort": "children",
+   "toNode": "zxv_45aa7402d2c9",
+   "toPort": "parent"
+  },
+  {
+   "id": "v71",
+   "fromNode": "zxv_efd76ba64832",
+   "fromPort": "children",
+   "toNode": "zxv_b64925b99918",
+   "toPort": "parent"
+  },
+  {
+   "id": "v72",
+   "fromNode": "zxv_efd76ba64832",
+   "fromPort": "children",
+   "toNode": "zxv_eeaa82d70180",
+   "toPort": "parent"
+  },
+  {
+   "id": "v73",
+   "fromNode": "zxv_efd76ba64832",
+   "fromPort": "children",
+   "toNode": "zxv_7df31b353452",
+   "toPort": "parent"
+  },
+  {
+   "id": "v74",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_dc0cd41af741",
+   "toPort": "parent"
+  },
+  {
+   "id": "v75",
+   "fromNode": "zxv_dc0cd41af741",
+   "fromPort": "children",
+   "toNode": "zxv_eccac3f4196d",
+   "toPort": "parent"
+  },
+  {
+   "id": "v76",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_c4bdd71c20b1",
+   "toPort": "parent"
+  },
+  {
+   "id": "v77",
+   "fromNode": "zxv_c4bdd71c20b1",
+   "fromPort": "children",
+   "toNode": "zxv_867be8905d1a",
+   "toPort": "parent"
+  },
+  {
+   "id": "v78",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_51d0cb532746",
+   "toPort": "parent"
+  },
+  {
+   "id": "v79",
+   "fromNode": "zxv_51d0cb532746",
+   "fromPort": "children",
+   "toNode": "zxv_9bc241c597ca",
+   "toPort": "parent"
+  },
+  {
+   "id": "v80",
+   "fromNode": "zxv_51d0cb532746",
+   "fromPort": "children",
+   "toNode": "zxv_2290f6bb7b9c",
+   "toPort": "parent"
+  },
+  {
+   "id": "v81",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_d1947025c7da",
+   "toPort": "parent"
+  },
+  {
+   "id": "v82",
+   "fromNode": "zxv_d1947025c7da",
+   "fromPort": "children",
+   "toNode": "zxv_76a6b3bff286",
+   "toPort": "parent"
+  },
+  {
+   "id": "v83",
+   "fromNode": "zxv_d1947025c7da",
+   "fromPort": "children",
+   "toNode": "zxv_7e1b2aec0ed0",
+   "toPort": "parent"
+  },
+  {
+   "id": "v84",
+   "fromNode": "zxv_d1947025c7da",
+   "fromPort": "children",
+   "toNode": "zxv_acbde1618ae6",
+   "toPort": "parent"
+  },
+  {
+   "id": "v85",
+   "fromNode": "zxv_d1947025c7da",
+   "fromPort": "children",
+   "toNode": "zxv_a54d81d29924",
+   "toPort": "parent"
+  },
+  {
+   "id": "v86",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_54c5246c57ec",
+   "toPort": "parent"
+  },
+  {
+   "id": "v87",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_3b2ff4bbb67b",
+   "toPort": "parent"
+  },
+  {
+   "id": "v88",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_74c58ad73e60",
+   "toPort": "parent"
+  },
+  {
+   "id": "v89",
+   "fromNode": "zxv_74c58ad73e60",
+   "fromPort": "children",
+   "toNode": "zxv_5e2039f50771",
+   "toPort": "parent"
+  },
+  {
+   "id": "v90",
+   "fromNode": "zxv_289ba8cd2d7f",
+   "fromPort": "val",
+   "toNode": "zxv_5e2039f50771",
+   "toPort": "value"
+  },
+  {
+   "id": "v91",
+   "fromNode": "zxv_74c58ad73e60",
+   "fromPort": "children",
+   "toNode": "zxv_223995fd0aeb",
+   "toPort": "parent"
+  },
+  {
+   "id": "v92",
+   "fromNode": "zxv_cb1dda6ba117",
+   "fromPort": "val",
+   "toNode": "zxv_223995fd0aeb",
+   "toPort": "checked"
+  },
+  {
+   "id": "v93",
+   "fromNode": "zxv_74c58ad73e60",
+   "fromPort": "children",
+   "toNode": "zxv_90a880f42fe1",
+   "toPort": "parent"
+  },
+  {
+   "id": "v94",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_e1591d87b355",
+   "toPort": "parent"
+  },
+  {
+   "id": "v95",
+   "fromNode": "zxv_e1591d87b355",
+   "fromPort": "children",
+   "toNode": "zxv_7f7ccc9df7e1",
+   "toPort": "parent"
+  },
+  {
+   "id": "v96",
+   "fromNode": "zxv_d4b214d47c08",
+   "fromPort": "val",
+   "toNode": "zxv_7f7ccc9df7e1",
+   "toPort": "value"
+  },
+  {
+   "id": "v97",
+   "fromNode": "zxv_e1591d87b355",
+   "fromPort": "children",
+   "toNode": "zxv_8260c205bc22",
+   "toPort": "parent"
+  },
+  {
+   "id": "v98",
+   "fromNode": "zxv_363faed44f07",
+   "fromPort": "val",
+   "toNode": "zxv_8260c205bc22",
+   "toPort": "value"
+  },
+  {
+   "id": "v99",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_05d09534fbb9",
+   "toPort": "parent"
+  },
+  {
+   "id": "v100",
+   "fromNode": "zxv_05d09534fbb9",
+   "fromPort": "children",
+   "toNode": "zxv_4870a695a981",
+   "toPort": "parent"
+  },
+  {
+   "id": "v101",
+   "fromNode": "zxv_05d09534fbb9",
+   "fromPort": "children",
+   "toNode": "zxv_6ddf14317cc6",
+   "toPort": "parent"
+  },
+  {
+   "id": "v102",
+   "fromNode": "zxv_05d09534fbb9",
+   "fromPort": "children",
+   "toNode": "zxv_b0b600414429",
+   "toPort": "parent"
+  },
+  {
+   "id": "v103",
+   "fromNode": "zxv_05d09534fbb9",
+   "fromPort": "children",
+   "toNode": "zxv_17855d49e3f0",
+   "toPort": "parent"
+  },
+  {
+   "id": "v104",
+   "fromNode": "zxv_05d09534fbb9",
+   "fromPort": "children",
+   "toNode": "zxv_e55c8872bf5c",
+   "toPort": "parent"
+  },
+  {
+   "id": "v105",
+   "fromNode": "zxv_05d09534fbb9",
+   "fromPort": "children",
+   "toNode": "zxv_47c6e61d0bc8",
+   "toPort": "parent"
+  },
+  {
+   "id": "v106",
+   "fromNode": "zxv_05d09534fbb9",
+   "fromPort": "children",
+   "toNode": "zxv_a1156a315bcf",
+   "toPort": "parent"
+  },
+  {
+   "id": "v107",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_59fe5384db68",
+   "toPort": "parent"
+  },
+  {
+   "id": "v108",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_ff99588b8517",
+   "toPort": "parent"
+  },
+  {
+   "id": "v109",
+   "fromNode": "zxv_ff99588b8517",
+   "fromPort": "children",
+   "toNode": "zxv_54e85a6378fe",
+   "toPort": "parent"
+  },
+  {
+   "id": "v110",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_55670358d4f8",
+   "toPort": "parent"
+  },
+  {
+   "id": "v111",
+   "fromNode": "zxv_55670358d4f8",
+   "fromPort": "children",
+   "toNode": "zxv_072906b32041",
+   "toPort": "parent"
+  },
+  {
+   "id": "v112",
+   "fromNode": "zxv_55670358d4f8",
+   "fromPort": "children",
+   "toNode": "zxv_f3c00b1cbc04",
+   "toPort": "parent"
+  },
+  {
+   "id": "v113",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_38ec0f753872",
+   "toPort": "parent"
+  },
+  {
+   "id": "v114",
+   "fromNode": "zxv_38ec0f753872",
+   "fromPort": "children",
+   "toNode": "zxv_e140b56c7a0c",
+   "toPort": "parent"
+  },
+  {
+   "id": "v115",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_7ea7be752990",
+   "toPort": "parent"
+  },
+  {
+   "id": "v116",
+   "fromNode": "zxv_7ea7be752990",
+   "fromPort": "children",
+   "toNode": "zxv_c5b9cb92e117",
+   "toPort": "parent"
+  },
+  {
+   "id": "v117",
+   "fromNode": "zxv_7ea7be752990",
+   "fromPort": "children",
+   "toNode": "zxv_6f8fbb141a30",
+   "toPort": "parent"
+  },
+  {
+   "id": "v118",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_6cc2464d7180",
+   "toPort": "parent"
+  },
+  {
+   "id": "v119",
+   "fromNode": "zxv_6cc2464d7180",
+   "fromPort": "children",
+   "toNode": "zxv_ab1a0db0c07a",
+   "toPort": "parent"
+  },
+  {
+   "id": "v120",
+   "fromNode": "zxv_38ec0f753872",
+   "fromPort": "children",
+   "toNode": "zxv_35cfb1266bb3",
+   "toPort": "parent"
+  }
+ ]
+}

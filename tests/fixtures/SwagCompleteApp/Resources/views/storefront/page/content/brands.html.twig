@@ -1,0 +1,12 @@
+{% sw_extends '@Storefront/storefront/base.html.twig' %}
+
+{% block base_main_inner %}
+    <h1>{{ 'swagBrand.title'|trans }}</h1>
+    {% block swag_brand_list %}
+        <ul>
+            {% for brand in brands %}
+                <li>{{ brand.name }}</li>
+            {% endfor %}
+        </ul>
+    {% endblock %}
+{% endblock %}

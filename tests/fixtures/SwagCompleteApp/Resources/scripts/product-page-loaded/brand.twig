@@ -1,0 +1,3 @@
+{% set criteria = { 'filter': [ { 'type': 'equals', 'field': 'products.id', 'value': hook.page.product.id } ] } %}
+{% set brands = services.repository.search('custom_entity_brand', criteria) %}
+{% do hook.page.addArrayExtension('swagBrands', { 'brands': brands }) %}

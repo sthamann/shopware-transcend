@@ -1,0 +1,66 @@
+{
+  "app": "SwagExamplePlugin",
+  "registration": "/register",
+  "endpoints": [
+    {
+      "type": "module",
+      "name": "swag-bundle",
+      "fn": "module_swag_bundle",
+      "path": "/admin/swag-bundle",
+      "host": "app-backend.invalid",
+      "ref": "app.admin-module:swag-bundle",
+      "event": null
+    },
+    {
+      "type": "webhook",
+      "name": "checkout-order-placed",
+      "fn": "webhook_checkout_order_placed",
+      "path": "/webhook/checkout-order-placed",
+      "host": "app-backend.invalid",
+      "ref": "app.webhook:checkout-order-placed",
+      "event": "checkout.order.placed"
+    },
+    {
+      "type": "webhook",
+      "name": "product-written",
+      "fn": "webhook_product_written",
+      "path": "/webhook/product-written",
+      "host": "app-backend.invalid",
+      "ref": "app.webhook:product-written",
+      "event": "product.written"
+    },
+    {
+      "type": "webhook",
+      "name": "customer-deleted",
+      "fn": "webhook_customer_deleted",
+      "path": "/webhook/customer-deleted",
+      "host": "app-backend.invalid",
+      "ref": "app.webhook:customer-deleted",
+      "event": "customer.deleted"
+    },
+    {
+      "type": "webhook",
+      "name": "app-deleted",
+      "fn": "webhook_app_deleted",
+      "path": "/webhook/app-deleted",
+      "host": "app-backend.invalid",
+      "ref": "app.webhook:app-deleted",
+      "event": "app.deleted"
+    },
+    {
+      "type": "webhook",
+      "name": "app-installed",
+      "fn": "webhook_app_installed",
+      "path": "/webhook/app-installed",
+      "host": "app-backend.invalid",
+      "ref": "app.webhook:app-installed",
+      "event": "app.installed"
+    }
+  ],
+  "jobs": [
+    {
+      "fn": "job_swag_example_sync",
+      "interval": 3600
+    }
+  ]
+}

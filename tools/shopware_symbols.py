@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Read a Shopware checkout and write what ZX needs to know about that version.
+
+    python3 tools/shopware_symbols.py /path/to/shopware [zx/shopware]
+
+Copies the XSD files of the app system and writes symbols.json: entities,
+webhook events with the privileges they need, script hooks, flow "aware"
+names, storefront templates with their blocks. Nothing of the checkout is
+executed; PHP and Twig are read as text.
+
+The checkout needs src/Core and src/Storefront (a sparse clone is enough).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+XSD = {
+    "manifest": "src/Core/Framework/App/Manifest/Schema/manifest-3.0.xsd",
+    "custom-fields": "src/Core/System/CustomField/Schema/custom-fields-1.0.xsd",
+    "entities": "src/Core/System/CustomEntity/Xml/entity-1.0.xsd",
+    "admin-ui": "src/Core/System/CustomEntity/Xml/Config/AdminUi/admin-ui-1.0.xsd",
+    "flow": "src/Core/Framework/App/Flow/Schema/flow-1.0.xsd",
+    "cms": "src/Core/Framework/App/Cms/Schema/cms-1.0.xsd",
+    "mcp": "src/Core/Framework/App/Mcp/Schema/mcp-1.0.xsd",
+    "config": "src/Core/System/SystemConfig/Schema/config.xsd",
+}
+
+_NS = re.compile(r"^namespace\s+([\w\\]+)\s*;", re.M)
+_USE = re.compile(r"^use\s+([\w\\]+)(?:\s+as\s+(\w+))?\s*;", re.M)
+_CLASS = re.compile(r"^(?:abstract\s+|final\s+|readonly\s+)*(?:class|interface)\s+(\w+)(?:\s+extends\s+([\w\\]+))?", re.M)
+_CONST = re.compile(r"const\s+(?:string\s+)?(\w+)\s*=\s*'([^']*)'")
+_ENTITY_ATTR = re.compile(r"#\[(?:\w+\\)*Entity(?:Attribute)?\(\s*(?:name:\s*)?'([a-z0-9_]+)'")
+_GET_NAME = re.compile(r"function\s+getEntityName\(\)[^{]*\{\s*return\s+'([a-z0-9_]+)'")
+_DATA = re.compile(r"new\s+Entity(?:Collection)?Type\(\s*(\w+)::class")
+_BLOCK = re.compile(r"\{%-?\s*block\s+([A-Za-z0-9_]+)")
+_EXTENDS = re.compile(r"\{%-?\s*(?:sw_extends|extends)\s+(?:\{\s*template:\s*)?['\"]([^'\"]+)['\"]")
+
+
+class Php(object):
+    def __init__(self, path, text):
+        self.path, self.text = path, text
+        m = _NS.search(text)
+        self.ns = m.group(1) if m else ""
+        self.uses = {}
+        for fq, alias in _USE.findall(text):
+            self.uses[alias or fq.split("\\")[-1]] = fq
+        m = _CLASS.search(text)
+        self.name = m.group(1) if m else ""
+        self.parent = self.resolve(m.group(2)) if m and m.group(2) else ""
+        self.consts = dict(_CONST.findall(text))
+
+    @property
+    def fqcn(self):
+        return (self.ns + "\\" if self.ns else "") + self.name
+
+    def resolve(self, name):
+        name = name.lstrip("\\")
+        head = name.split("\\")[0]
+        if head in self.uses:
+            return self.uses[head] + name[len(head):]
+        return (self.ns + "\\" if self.ns and "\\" not in name else "") + name
+
+
+def read_php(root):
+    index = {}
+    for base, dirs, names in os.walk(os.path.join(root, "src")):
+        dirs[:] = sorted(d for d in dirs if d not in ("node_modules", "Resources", "Test"))
+        for name in sorted(names):
+            if name.endswith(".php"):
+                path = os.path.join(base, name)
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    php = Php(os.path.relpath(path, root), fh.read())
+                if php.name:
+                    index.setdefault(php.fqcn, php)
+    return index
+
+
+def const_of(index, fqcn, name, seen=()):
+    """Value of a string constant, following `extends`."""
+    php = index.get(fqcn)
+    if php is None or fqcn in seen:
+        return None
+    if name in php.consts:
+        return php.consts[name]
+    return const_of(index, php.parent, name, seen + (fqcn,)) if php.parent else None
+
+
+def entity_name(php):
+    for rx in (_ENTITY_ATTR, _GET_NAME):
+        m = rx.search(php.text)
+        if m:
+            return m.group(1)
+    name = php.consts.get("ENTITY_NAME")
+    return name if name and re.match(r"^[a-z0-9_]+$", name) else None
+
+
+def entities(index):
+    out = {}
+    for fqcn, php in index.items():
+        if php.name.endswith("Definition") or _ENTITY_ATTR.search(php.text):
+            name = entity_name(php)
+            if name:
+                out[fqcn] = name
+    return out
+
+
+def hookable_from_di(root, by_class):
+    found = set()
+    for base, dirs, names in os.walk(os.path.join(root, "src")):
+        if os.path.basename(base) != "DependencyInjection":
+            continue
+        for name in names:
+            if not name.endswith(".php"):
+                continue
+            with open(os.path.join(base, name), encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+            uses = dict((a or fq.split("\\")[-1], fq) for fq, a in _USE.findall(text))
+            for statement in text.split(";"):
+                if "'shopware.entity.hookable'" not in statement:
+                    continue
+                m = re.search(r"->set\(\s*([\w\\]+)::class", statement)
+                if m and uses.get(m.group(1), m.group(1)) in by_class:
+                    found.add(by_class[uses.get(m.group(1), m.group(1))])
+    return found
+
+
+def event_data(index, fqcn, by_class, seen=()):
+    """Entities in an event's payload -> the read privileges a webhook needs."""
+    php = index.get(fqcn)
+    if php is None or fqcn in seen:
+        return []
+    m = re.search(r"function\s+getAvailableData\(\)(.*?)\n    \}", php.text, re.S)
+    if not m:
+        return event_data(index, php.parent, by_class, seen + (fqcn,)) if php.parent else []
+    out = []
+    for statement in m.group(1).split("->add("):
+        if "HIDDEN_FROM_WEBHOOK" in statement:
+            continue
+        for cls in _DATA.findall(statement):
+            name = by_class.get(php.resolve(cls))
+            if name and name + ":read" not in out:
+                out.append(name + ":read")
+    return out
+
+
+def business_events(index, by_class):
+    reg = index.get("Shopware\\Core\\Framework\\Event\\BusinessEventRegistry")
+    events, dynamic = {}, []
+    if reg is None:
+        return events, dynamic
+    body = re.search(r"\$classes\s*=\s*\[(.*?)\];", reg.text, re.S)
+    for cls in re.findall(r"([\w\\]+)::class", body.group(1) if body else ""):
+        fqcn = reg.resolve(cls)
+        name = const_of(index, fqcn, "EVENT_NAME") or const_of(index, fqcn, "NAME")
+        if name:
+            events[name] = event_data(index, fqcn, by_class)
+        else:
+            dynamic.append(fqcn)
+    return events, dynamic
+
+
+def fixed_events(index):
+    hookable = index.get("Shopware\\Core\\Framework\\Webhook\\Hookable")
+    out = {}
+    if hookable is None:
+        return out
+    names = re.search(r"HOOKABLE_EVENTS\s*=\s*\[(.*?)\];", hookable.text, re.S)
+    privs = re.search(r"HOOKABLE_EVENTS_PRIVILEGES\s*=\s*\[(.*?)\];", hookable.text, re.S)
+    need = dict((cls, re.findall(r"'([^']+)'", value))
+                for cls, value in re.findall(r"(\w+)::class\s*=>\s*\[([^\]]*)\]", privs.group(1) if privs else ""))
+    for cls, const in re.findall(r"(\w+)::class\s*=>\s*\w+::(\w+)", names.group(1) if names else ""):
+        value = const_of(index, hookable.resolve(cls), const)
+        if value:
+            out[value] = need.get(cls, [])
+    return out
+
+
+def templates(root):
+    """-> ({template: [blocks]}, {template: the template it extends})"""
+    out, parents, views = {}, {}, os.path.join(root, "src", "Storefront", "Resources", "views")
+    for base, dirs, names in os.walk(views):
+        dirs.sort()
+        for name in sorted(names):
+            if name.endswith(".twig"):
+                path = os.path.join(base, name)
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    text = fh.read()
+                key = "@Storefront/" + os.path.relpath(path, views).replace(os.sep, "/")
+                out[key] = sorted(set(_BLOCK.findall(text)))
+                m = _EXTENDS.search(text)
+                if m:
+                    parents[key] = m.group(1)
+    return out, parents
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__)
+        return 2
+    root = argv[1].rstrip("/")
+    dest = argv[2] if len(argv) > 2 else os.path.join(os.path.dirname(__file__), "..", "zx", "shopware")
+    os.makedirs(os.path.join(dest, "xsd"), exist_ok=True)
+    for name, rel in sorted(XSD.items()):
+        shutil.copyfile(os.path.join(root, rel), os.path.join(dest, "xsd", name + ".xsd"))
+    shutil.copyfile(os.path.join(root, "LICENSE"), os.path.join(dest, "xsd", "LICENSE"))
+
+    index = read_php(root)
+    by_class = entities(index)
+    events, dynamic = business_events(index, by_class)
+    events.update(fixed_events(index))
+    hooks = set()
+    for php in index.values():
+        if "HOOK_NAME" in php.consts:
+            hooks.add(php.consts["HOOK_NAME"])
+    aware = set()
+    for fqcn, php in index.items():
+        if php.name.endswith("Aware") and re.search(r"^interface\s", php.text, re.M) and (
+                "\\Framework\\Event\\" in fqcn or "\\Flow\\Dispatching\\Aware\\" in fqcn):
+            aware.add(php.name[0].lower() + php.name[1:])
+    config = index.get("Shopware\\Core\\Framework\\App\\Validation\\ConfigValidator")
+    components = re.search(r"ALLOWED_APP_CONFIGURATION_COMPONENTS\s*=\s*\[(.*?)\];", config.text, re.S) if config else None
+    requirements = []
+    for fqcn, php in index.items():
+        if "\\App\\Validation\\Requirements\\" in fqcn:
+            m = re.search(r"function\s+name\(\)[^{]*\{\s*return\s+'([^']+)'", php.text)
+            if m:
+                requirements.append(m.group(1))
+    loader = index.get("Shopware\\Core\\Framework\\App\\Template\\TemplateLoader")
+    view_dirs = re.search(r"ALLOWED_TEMPLATE_DIRS\s*=\s*\[(.*?)\];", loader.text, re.S) if loader else None
+
+    def git(*args):
+        try:
+            return subprocess.run(("git", "-C", root) + args, capture_output=True, text=True).stdout.strip()
+        except OSError:
+            return ""
+
+    doc = {
+        "source": {"repository": "shopware/shopware", "commit": git("rev-parse", "HEAD"),
+                   "date": git("log", "-1", "--format=%cI")},
+        "entities": sorted(set(by_class.values())),
+        "hookableEntities": sorted(hookable_from_di(root, by_class)),
+        "events": dict((k, events[k]) for k in sorted(events)),
+        "eventPrefixes": ["state_enter.", "state_leave."],
+        "dynamicEventClasses": sorted(dynamic),
+        "scriptHooks": sorted(h for h in hooks if "{" not in h),
+        "scriptHookPrefixes": sorted(h.split("{")[0] for h in hooks if "{" in h),
+        "flowAware": sorted(aware),
+        "configComponents": re.findall(r"'([^']+)'", components.group(1)) if components else [],
+        "requirements": sorted(requirements),
+        "appViewDirs": re.findall(r"'([^']+)'", view_dirs.group(1)) if view_dirs else [],
+        "templateExtends": templates(root)[1],
+        "templates": templates(root)[0],
+    }
+    with open(os.path.join(dest, "symbols.json"), "w", encoding="utf-8") as fh:
+        fh.write("{\n")
+        keys = list(doc)
+        for i, key in enumerate(keys):
+            value = doc[key]
+            if key in ("templates", "events"):       # one entry per line keeps version diffs readable
+                rows = ["  %s: %s" % (json.dumps(k), json.dumps(value[k])) for k in value]
+                text = "{\n" + ",\n".join(rows) + "\n }"
+            else:
+                text = json.dumps(value)
+            fh.write(" %s: %s%s\n" % (json.dumps(key), text, "," if i < len(keys) - 1 else ""))
+        fh.write("}\n")
+    print("entities %d, hookable %d, events %d (+%d dynamic), script hooks %d, aware %d, templates %d, blocks %d"
+          % (len(doc["entities"]), len(doc["hookableEntities"]), len(doc["events"]), len(dynamic),
+             len(doc["scriptHooks"]), len(doc["flowAware"]), len(doc["templates"]),
+             sum(len(b) for b in doc["templates"].values())))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

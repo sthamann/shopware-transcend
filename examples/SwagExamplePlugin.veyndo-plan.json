@@ -83,7 +83,7 @@
       "node": "app.permissions:permissions",
       "kind": "app.permissions",
       "verdict": "auto",
-      "into": "permissions.products.read, permissions.customers.read, permissions.products.write, permissions.data.read, permissions.data.write",
+      "into": "permissions.orders.read, permissions.products.read, permissions.customers.read, permissions.products.write, permissions.data.read, permissions.data.write",
       "why": "Privileges become Veyndo permissions."
     },
     {

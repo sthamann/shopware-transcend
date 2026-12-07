@@ -70,7 +70,7 @@
       "kind": "app.storefront",
       "verdict": "dropped",
       "into": "",
-      "why": "Template load priority has no meaning without Twig."
+      "why": "Template load priority and SEO URL templates have no meaning without Twig."
     },
     {
       "node": "app.permissions:permissions",

@@ -115,7 +115,10 @@ def _bar(parts):
     return '<div class="bar">%s</div><div class="legend">%s</div>' % (bar, legend)
 
 
-def html_report(g, proof=None, plan=None, contract=None, obligations=None, veyndo=None):
+def html_report(g, proof=None, plan=None, contract=None, obligations=None, veyndo=None, shopware=None,
+                endpoints=None):
+    """shopware: {"version", "xsd": check_xsd result or None, "findings": diagnostics of the target app}.
+    endpoints: (registration path, [endpoint]) of the generated backend."""
     e, s = html.escape, stats(g)
     out = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">',
            '<meta name="viewport" content="width=device-width,initial-scale=1">',
@@ -135,6 +138,17 @@ def html_report(g, proof=None, plan=None, contract=None, obligations=None, veynd
         c = summarise(plan)
         cards.append(("%d / %d" % (c["counts"]["auto"] + c["counts"]["partial"] + c["counts"]["remote"], c["runtime"]),
                       "runtime capabilities placed cloud-safe"))
+    if shopware:
+        bad = [x for x in shopware["xsd"] or [] if x["errors"]]
+        errors = [d for d in shopware["findings"] if d["level"] == "error"]
+        if shopware["xsd"] is None:
+            cards.append(('<span class="%s">%d</span>' % ("ok" if not errors else "bad", len(errors)),
+                          "Shopware rule errors; schemas not checked (no xmllint)"))
+        else:
+            ok = not bad and not errors
+            cards.append(('<span class="%s">%s</span>' % (("ok", "valid") if ok else ("bad", "invalid")),
+                          "for Shopware: %d files against its schemas, %d rule errors"
+                          % (len(shopware["xsd"]), len(errors))))
     out.append('<div class="grid">%s</div>' % "".join(
         '<div class="card"><b>%s</b><span>%s</span></div>' % (b, e(t)) for b, t in cards))
 
@@ -160,6 +174,39 @@ def html_report(g, proof=None, plan=None, contract=None, obligations=None, veynd
             handlers = ", ".join("%s::%s" % ((h.get("class") or "").split("\\")[-1], h.get("method")) for h in w["handlers"])
             out.append("<tr><td><code>%s</code></td><td><code>%s</code></td><td>%s</td></tr>"
                        % (e(w["event"]), e(w["url"]), e(handlers)))
+        out.append("</table></div>")
+
+    if shopware:
+        out.append("<h2>Checked against Shopware</h2>"
+                   '<p class="sub">The app as Shopware would receive it, against %s: its XML schemas, and the '
+                   "rules its installer applies (events offered to webhooks, privileges, configuration "
+                   "components, translations, template blocks).</p>" % e(shopware["version"]))
+        out.append('<div class="wrap"><table><tr><th>Result</th><th>File or rule</th><th>Detail</th></tr>')
+        if shopware["xsd"] is None:
+            out.append('<tr><td><span class="tag" style="background:var(--manual)">not checked</span></td>'
+                       "<td>XML schemas</td><td>xmllint was not found on this machine.</td></tr>")
+        for x in shopware["xsd"] or []:
+            colour, word = ("blocked", "invalid") if x["errors"] else ("auto", "valid")
+            out.append('<tr><td><span class="tag" style="background:var(--%s)">%s</span></td><td><code>%s</code></td>'
+                       "<td>%s</td></tr>" % (colour, word, e(x["file"]),
+                                             "<br>".join(e(line) for line in x["errors"][:5])
+                                             or "valid against Shopware's %s schema" % e(x["schema"])))
+        for d in shopware["findings"]:
+            colour = {"error": "blocked", "warning": "manual"}.get(d["level"], "dropped")
+            out.append('<tr><td><span class="tag" style="background:var(--%s)">%s</span></td>'
+                       "<td class=k><code>%s</code></td><td>%s</td></tr>"
+                       % (colour, e(d["level"]), e(d["code"]), e(d["message"])))
+        out.append("</table></div>")
+
+    if endpoints and endpoints[1]:
+        out.append("<h2>Generated app backend</h2>"
+                   '<p class="sub">One function per URL the app declares, behind a server that speaks the app '
+                   "protocol: registration at <code>%s</code>, signature checks, signed answers.</p>"
+                   % e(endpoints[0] or "-"))
+        out.append('<div class="wrap"><table><tr><th>Type</th><th>Path</th><th>Function in handlers.py</th></tr>')
+        for ep in endpoints[1]:
+            out.append("<tr><td class=k>%s</td><td><code>%s</code></td><td><code>%s</code></td></tr>"
+                       % (e(ep["type"]), e(ep["path"]), e(ep["fn"])))
         out.append("</table></div>")
 
     if obligations:

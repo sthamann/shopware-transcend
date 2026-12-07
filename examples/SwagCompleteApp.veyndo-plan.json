@@ -1,0 +1,363 @@
+{
+  "app": "swag_complete_app",
+  "summary": {
+    "partial": 5,
+    "auto": 3,
+    "dropped": 13,
+    "remote": 7,
+    "manual": 22
+  },
+  "ruleViolations": [],
+  "steps": [
+    {
+      "node": "app.custom-entity:custom_entity_brand",
+      "kind": "app.custom-entity",
+      "verdict": "partial",
+      "into": "entities.brand, actions.list_brand, actions.save_brand, views.brand",
+      "why": "Owned entity with managed list and save actions and a native admin workspace. Note: 'logo' points to media, which has no Veyndo counterpart: kept as a plain id; 'products' relates to product: relations to core objects are not supported, left out."
+    },
+    {
+      "node": "app.meta:SwagCompleteApp",
+      "kind": "app.meta",
+      "verdict": "auto",
+      "into": "id, version, name, presentation",
+      "why": "Identity of the package."
+    },
+    {
+      "node": "app.setup:setup",
+      "kind": "app.setup",
+      "verdict": "dropped",
+      "into": "",
+      "why": "There is no registration handshake: the operator configures the app's service."
+    },
+    {
+      "node": "app.action-button:syncBrand",
+      "kind": "app.action-button",
+      "verdict": "remote",
+      "into": "actions.sync_brand, views.sync_brand, surfaces.sync_brand",
+      "why": "Button that calls a service action of the app (was https://brands.example.com/action/sync-brand). The selected record is not passed along: the service reads it through the API."
+    },
+    {
+      "node": "app.admin-module:brandDashboard",
+      "kind": "app.admin-module",
+      "verdict": "remote",
+      "into": "surfaces.brand_dashboard",
+      "why": "Admin module shown as an iframe served by the app's operator service (was https://brands.example.com/admin/dashboard)."
+    },
+    {
+      "node": "app.main-module:main-module",
+      "kind": "app.main-module",
+      "verdict": "remote",
+      "into": "surfaces.main",
+      "why": "Admin module shown as an iframe served by the app's operator service (was https://brands.example.com/admin/main)."
+    },
+    {
+      "node": "app.base-app-url:base-app-url",
+      "kind": "app.base-app-url",
+      "verdict": "dropped",
+      "into": "",
+      "why": "The iframe base URL is the uiUrl of the operator's service configuration."
+    },
+    {
+      "node": "app.storefront:storefront",
+      "kind": "app.storefront",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Template load priority and SEO URL templates have no meaning without Twig."
+    },
+    {
+      "node": "app.permissions:permissions",
+      "kind": "app.permissions",
+      "verdict": "auto",
+      "into": "permissions.products.read, permissions.customers.read, permissions.products.write",
+      "why": "Privileges become Veyndo permissions."
+    },
+    {
+      "node": "app.allowed-hosts:allowed-hosts",
+      "kind": "app.allowed-hosts",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Outbound calls are made by the app's service, not by the shop."
+    },
+    {
+      "node": "app.webhook:product-written",
+      "kind": "app.webhook",
+      "verdict": "remote",
+      "into": "events.product.created, events.product.updated",
+      "why": "Subscribed event, delivered to the app's operator service instead of https://brands.example.com/webhook/product-written."
+    },
+    {
+      "node": "app.webhook:order-placed",
+      "kind": "app.webhook",
+      "verdict": "remote",
+      "into": "events.order.placed",
+      "why": "Subscribed event, delivered to the app's operator service instead of https://brands.example.com/webhook/order-placed. The payload is reduced to ids and states unless the permission customers.pii is added."
+    },
+    {
+      "node": "app.webhook:order-paid",
+      "kind": "app.webhook",
+      "verdict": "manual",
+      "into": "",
+      "why": "Veyndo has no event for state_enter.order_transaction.state.paid."
+    },
+    {
+      "node": "app.webhook:app-deleted",
+      "kind": "app.webhook",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Veyndo installs reviewed manifests; there is no install or update callback."
+    },
+    {
+      "node": "app.cookie:swag-brand",
+      "kind": "app.cookie",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Cookie consent entries are not part of an app manifest."
+    },
+    {
+      "node": "app.cookie-group:swagBrand.cookie.group",
+      "kind": "app.cookie-group",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Cookie consent entries are not part of an app manifest."
+    },
+    {
+      "node": "app.payment-method:brandPay",
+      "kind": "app.payment-method",
+      "verdict": "manual",
+      "into": "",
+      "why": "Needs a paymentProvider contract (currencies, countries, capabilities) and a payment service; Shopware's pay and finalize URLs do not carry that."
+    },
+    {
+      "node": "app.shipping-method:brandExpress",
+      "kind": "app.shipping-method",
+      "verdict": "manual",
+      "into": "",
+      "why": "Shipping logic is a commerce hook (Wasm component) in Veyndo."
+    },
+    {
+      "node": "app.rule-condition:swag_brand_fan",
+      "kind": "app.rule-condition",
+      "verdict": "manual",
+      "into": "",
+      "why": "Rule scripts are Twig; Veyndo validates carts through commerce hooks (Wasm)."
+    },
+    {
+      "node": "app.tax-provider:Brand tax",
+      "kind": "app.tax-provider",
+      "verdict": "manual",
+      "into": "",
+      "why": "Tax logic is a commerce hook (Wasm component) in Veyndo."
+    },
+    {
+      "node": "app.gateways:gateways",
+      "kind": "app.gateways",
+      "verdict": "manual",
+      "into": "",
+      "why": "Checkout and context gateways have no counterpart; use commerce hooks."
+    },
+    {
+      "node": "app.document-type:swag_brand_certificate",
+      "kind": "app.document-type",
+      "verdict": "manual",
+      "into": "",
+      "why": "Documents are rendered by the app's service in Veyndo; there is no document type to declare."
+    },
+    {
+      "node": "app.requirements:requirements",
+      "kind": "app.requirements",
+      "verdict": "dropped",
+      "into": "",
+      "why": "What the shop has to offer is the operator's concern, not part of the package."
+    },
+    {
+      "node": "app.custom-field-set:swag_brand",
+      "kind": "app.custom-field-set",
+      "verdict": "auto",
+      "into": "entities.swag_brand_product, entities.swag_brand_customer",
+      "why": "Custom fields become an owned entity that extends the core object, edited in its admin tab."
+    },
+    {
+      "node": "app.entity-admin-ui:custom_entity_brand",
+      "kind": "app.entity-admin-ui",
+      "verdict": "dropped",
+      "into": "",
+      "why": "The entity's list and form are generated from its fields; column choice and tabs of admin-ui.xml are not kept."
+    },
+    {
+      "node": "app.flow-trigger:swag.brand.followed",
+      "kind": "app.flow-trigger",
+      "verdict": "partial",
+      "into": "actions.swag_brand_followed, events.app.swag_complete_app.swag_brand_followed",
+      "why": "Flow trigger becomes an action that emits an app event. Whether an automation can start from it depends on the shop's automation setup."
+    },
+    {
+      "node": "app.flow-action:swag.brand.notify",
+      "kind": "app.flow-action",
+      "verdict": "remote",
+      "into": "actions.swag_brand_notify, events.app.swag_complete_app.swag_brand_notify",
+      "why": "Flow action becomes an action automations may call; it emits an app event that the operator service receives (was https://brands.example.com/flow/notify)."
+    },
+    {
+      "node": "app.cms-block:swag-hero",
+      "kind": "app.cms-block",
+      "verdict": "partial",
+      "into": "views.swag_hero, surfaces.swag_hero",
+      "why": "The block is placed as a storefront block with its label. Its slots and markup must be rebuilt from native blocks: Veyndo runs no Twig."
+    },
+    {
+      "node": "app.mcp-tool:find-brand",
+      "kind": "app.mcp-tool",
+      "verdict": "remote",
+      "into": "actions.find_brand",
+      "why": "Tool offered as a service action with the same input and marked for agents (mcp). Its logic runs in the app's service (was https://brands.example.com/mcp/find-brand)."
+    },
+    {
+      "node": "app.mcp-prompt:brand-voice",
+      "kind": "app.mcp-prompt",
+      "verdict": "manual",
+      "into": "",
+      "why": "Veyndo offers actions to agents, not prompts; keep the prompt in the app's service."
+    },
+    {
+      "node": "app.mcp-resource:brand-stats",
+      "kind": "app.mcp-resource",
+      "verdict": "manual",
+      "into": "",
+      "why": "Veyndo offers actions to agents, not resources; expose the data as a list action."
+    },
+    {
+      "node": "config.tab:general",
+      "kind": "config.tab",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Settings are one flat list; the tabs of config.xml are not kept."
+    },
+    {
+      "node": "config.card:service",
+      "kind": "config.card",
+      "verdict": "partial",
+      "into": "settings.api_key, settings.sandbox, settings.fallback_brand_product",
+      "why": "Configuration fields become app settings. Note: 'fallbackBrandProduct' is a selection: stored as text."
+    },
+    {
+      "node": "config.tab:display",
+      "kind": "config.tab",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Settings are one flat list; the tabs of config.xml are not kept."
+    },
+    {
+      "node": "config.card:storefront",
+      "kind": "config.card",
+      "verdict": "partial",
+      "into": "settings.layout, settings.per_page",
+      "why": "Configuration fields become app settings. Note: 'layout' is a selection: stored as text."
+    },
+    {
+      "node": "app.script:cart/brand-discount.twig",
+      "kind": "app.script",
+      "verdict": "manual",
+      "into": "",
+      "why": "App scripts are Twig; port cart scripts to commerce hooks (Wasm), others to the service."
+    },
+    {
+      "node": "app.script:document-generation/certificate.twig",
+      "kind": "app.script",
+      "verdict": "manual",
+      "into": "",
+      "why": "App scripts are Twig; port cart scripts to commerce hooks (Wasm), others to the service."
+    },
+    {
+      "node": "app.script:include/brand-helpers.twig",
+      "kind": "app.script",
+      "verdict": "manual",
+      "into": "",
+      "why": "App scripts are Twig; port cart scripts to commerce hooks (Wasm), others to the service."
+    },
+    {
+      "node": "app.script:product-page-loaded/brand.twig",
+      "kind": "app.script",
+      "verdict": "manual",
+      "into": "",
+      "why": "App scripts are Twig; port cart scripts to commerce hooks (Wasm), others to the service."
+    },
+    {
+      "node": "app.script:rule-conditions/brand-fan.twig",
+      "kind": "app.script",
+      "verdict": "manual",
+      "into": "",
+      "why": "App scripts are Twig; port cart scripts to commerce hooks (Wasm), others to the service."
+    },
+    {
+      "node": "app.script:store-api-brands/list.twig",
+      "kind": "app.script",
+      "verdict": "manual",
+      "into": "",
+      "why": "App scripts are Twig; port cart scripts to commerce hooks (Wasm), others to the service."
+    },
+    {
+      "node": "app.script:storefront-brand/list.twig",
+      "kind": "app.script",
+      "verdict": "manual",
+      "into": "",
+      "why": "App scripts are Twig; port cart scripts to commerce hooks (Wasm), others to the service."
+    },
+    {
+      "node": "storefront.template:components/Brand/Badge.html.twig",
+      "kind": "storefront.template",
+      "verdict": "manual",
+      "into": "",
+      "why": "Veyndo runs no Twig. Rebuild the change as a native view on a storefront surface."
+    },
+    {
+      "node": "storefront.template:documents/brand_certificate.html.twig",
+      "kind": "storefront.template",
+      "verdict": "manual",
+      "into": "",
+      "why": "Veyndo runs no Twig. Rebuild the change as a native view on a storefront surface."
+    },
+    {
+      "node": "storefront.template:storefront/page/content/brands.html.twig",
+      "kind": "storefront.template",
+      "verdict": "manual",
+      "into": "",
+      "why": "Veyndo runs no Twig. Rebuild the change as a native view on a storefront surface."
+    },
+    {
+      "node": "storefront.component-assets:components",
+      "kind": "storefront.component-assets",
+      "verdict": "manual",
+      "into": "",
+      "why": "Veyndo runs no storefront JavaScript from packages."
+    },
+    {
+      "node": "i18n.snippets:storefront.de-DE.json",
+      "kind": "i18n.snippets",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Labels are part of the manifest; storefront snippets belong to native views."
+    },
+    {
+      "node": "i18n.snippets:storefront.en-GB.json",
+      "kind": "i18n.snippets",
+      "verdict": "dropped",
+      "into": "",
+      "why": "Labels are part of the manifest; storefront snippets belong to native views."
+    },
+    {
+      "node": "theme.config:theme",
+      "kind": "theme.config",
+      "verdict": "manual",
+      "into": "",
+      "why": "Themes are not app packages in Veyndo."
+    },
+    {
+      "node": "storefront.bundle:storefront",
+      "kind": "storefront.bundle",
+      "verdict": "manual",
+      "into": "",
+      "why": "Veyndo runs no storefront JavaScript from packages."
+    }
+  ]
+}

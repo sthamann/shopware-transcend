@@ -1,0 +1,11 @@
+{
+    "swagBrand": {
+        "title": "Our brands",
+        "cookie": {
+            "name": "Brand preferences",
+            "description": "Remembers the brands you follow",
+            "group": "Brands",
+            "tracking": "Brand statistics"
+        }
+    }
+}

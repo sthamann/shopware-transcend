@@ -23,8 +23,8 @@ th{color:var(--mute);font-weight:600}td.k{white-space:nowrap}code{font:12.5px ui
 .ok{color:var(--auto)}.bad{color:var(--blocked)}.wrap{overflow-x:auto}
 </style></head><body><main>
 <h1>SwagExampleApp <span class=sub>1.4.0</span></h1>
-<div class="sub">shopware-app &middot; source digest <code>574ba888f1480c93</code></div>
-<div class="grid"><div class="card"><b>34</b><span>capabilities in 14 files</span></div><div class="card"><b>94.1%</b><span>of runtime bytes understood</span></div><div class="card"><b><span class="ok">identical</span></b><span>round trip, byte for byte, 14 files</span></div><div class="card"><b><span class="ok">5 / 5</span></b><span>lifted files regenerate from the model</span></div><div class="card"><b>33 / 33</b><span>runtime capabilities placed cloud-safe</span></div></div>
+<div class="sub">shopware-app &middot; source digest <code>9099ffc96774ab7e</code></div>
+<div class="grid"><div class="card"><b>34</b><span>capabilities in 14 files</span></div><div class="card"><b>94.1%</b><span>of runtime bytes understood</span></div><div class="card"><b><span class="ok">identical</span></b><span>round trip, byte for byte, 14 files</span></div><div class="card"><b><span class="ok">5 / 5</span></b><span>lifted files regenerate from the model</span></div><div class="card"><b>33 / 33</b><span>runtime capabilities placed cloud-safe</span></div><div class="card"><b><span class="bad">invalid</span></b><span>for Shopware: 5 files against its schemas, 1 rule errors</span></div></div>
 <h2>Where the capabilities run</h2><div class="bar"><i style="width:41.18%;background:var(--declarative)" title="declarative 14"></i><i style="width:17.65%;background:var(--sandbox)" title="sandbox 6"></i><i style="width:35.29%;background:var(--remote)" title="remote 12"></i><i style="width:2.94%;background:var(--inert)" title="inert 1"></i><i style="width:2.94%;background:var(--opaque)" title="opaque 1"></i></div><div class="legend"><span><i style="background:var(--declarative)"></i>declarative 14</span><span><i style="background:var(--sandbox)"></i>sandbox 6</span><span><i style="background:var(--remote)"></i>remote 12</span><span><i style="background:var(--inert)"></i>inert 1</span><span><i style="background:var(--opaque)"></i>opaque 1</span></div>
 <h2>How much of each file is understood</h2><div class="bar"><i style="width:35.71%;background:var(--lifted)" title="lifted 5"></i><i style="width:50.00%;background:var(--described)" title="described 7"></i><i style="width:14.29%;background:var(--carried)" title="carried 2"></i></div><div class="legend"><span><i style="background:var(--lifted)"></i>lifted 5</span><span><i style="background:var(--described)"></i>described 7</span><span><i style="background:var(--carried)"></i>carried 2</span></div>
 <h2>Placement as a cloud app</h2><div class="bar"><i style="width:97.06%;background:var(--auto)" title="auto 33"></i><i style="width:2.94%;background:var(--dropped)" title="dropped 1"></i></div><div class="legend"><span><i style="background:var(--auto)"></i>auto 33</span><span><i style="background:var(--dropped)"></i>dropped 1</span></div>
@@ -64,6 +64,32 @@ th{color:var(--mute);font-weight:600}td.k{white-space:nowrap}code{font:12.5px ui
 <tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td><code>notes</code></td><td class=k>residual</td><td>Already an app capability.</td></tr>
 <tr><td><span class="tag" style="background:var(--dropped)">dropped</span></td><td><code>docs</code></td><td class=k>meta.docs</td><td>Already an app capability.</td></tr>
 </table></div>
+<h2>Checked against Shopware</h2><p class="sub">The app as Shopware would receive it, against shopware/shopware@d4111d6908: its XML schemas, and the rules its installer applies (events offered to webhooks, privileges, configuration components, translations, template blocks).</p>
+<div class="wrap"><table><tr><th>Result</th><th>File or rule</th><th>Detail</th></tr>
+<tr><td><span class="tag" style="background:var(--auto)">valid</span></td><td><code>Resources/cms.xml</code></td><td>valid against Shopware's cms schema</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">valid</span></td><td><code>Resources/config/config.xml</code></td><td>valid against Shopware's config schema</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">valid</span></td><td><code>Resources/entities.xml</code></td><td>valid against Shopware's entities schema</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">valid</span></td><td><code>Resources/flow.xml</code></td><td>valid against Shopware's flow schema</td></tr>
+<tr><td><span class="tag" style="background:var(--blocked)">invalid</span></td><td><code>manifest.xml</code></td><td>manifest.xml:134: element future-section: Schemas validity error : Element &#x27;future-section&#x27;: This element is not expected.</td></tr>
+<tr><td><span class="tag" style="background:var(--blocked)">error</span></td><td class=k><code>WEBHOOK_PERMISSION</code></td><td>Webhook &#x27;customer-written&#x27; listens to customer.written but the app does not hold customer:read.</td></tr>
+<tr><td><span class="tag" style="background:var(--manual)">warning</span></td><td class=k><code>UNKNOWN_TEMPLATE</code></td><td>storefront/page/product-detail/index.html.twig extends @Storefront/storefront/page/product-detail/index.html.twig, which does not exist in shopware/shopware@d4111d6908.</td></tr>
+<tr><td><span class="tag" style="background:var(--manual)">warning</span></td><td class=k><code>SECRET_IN_MANIFEST</code></td><td>The manifest contains an app secret. Shopware allows that for development only.</td></tr>
+</table></div>
+<h2>Generated app backend</h2><p class="sub">One function per URL the app declares, behind a server that speaks the app protocol: registration at <code>/register</code>, signature checks, signed answers.</p>
+<div class="wrap"><table><tr><th>Type</th><th>Path</th><th>Function in handlers.py</th></tr>
+<tr><td class=k>action</td><td><code>/action/sync</code></td><td><code>action_sync_product</code></td></tr>
+<tr><td class=k>module</td><td><code>/admin/module</code></td><td><code>module_example_module</code></td></tr>
+<tr><td class=k>module</td><td><code>/admin/main</code></td><td><code>module_main</code></td></tr>
+<tr><td class=k>module</td><td><code>/admin/sdk</code></td><td><code>module_sdk</code></td></tr>
+<tr><td class=k>webhook</td><td><code>/hook/product</code></td><td><code>webhook_product_written</code></td></tr>
+<tr><td class=k>webhook</td><td><code>/hook/order</code></td><td><code>webhook_order_placed</code></td></tr>
+<tr><td class=k>webhook</td><td><code>/hook/customer</code></td><td><code>webhook_customer_written</code></td></tr>
+<tr><td class=k>payment-pay</td><td><code>/pay</code></td><td><code>payment_pay_example_pay</code></td></tr>
+<tr><td class=k>payment-finalize</td><td><code>/finalize</code></td><td><code>payment_finalize_example_pay</code></td></tr>
+<tr><td class=k>tax</td><td><code>/process</code></td><td><code>tax_example_tax</code></td></tr>
+<tr><td class=k>gateway-checkout</td><td><code>/gateway/checkout</code></td><td><code>gateway_checkout_checkout</code></td></tr>
+<tr><td class=k>flow-action</td><td><code>/services/example</code></td><td><code>flow_action_slackmessage</code></td></tr>
+</table></div>
 <h2>Proof obligations in the Lean document</h2><div class="wrap"><table><tr><th>State</th><th>Theorem</th><th>Says</th></tr>
 <tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>hooked_is_what_the_target_declares</code></td><td>zxHooked lists exactly the events the target capabilities declare.</td></tr>
 <tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>granted_is_what_the_target_declares</code></td><td>zxGranted lists exactly the privileges the target capabilities grant.</td></tr>
@@ -71,6 +97,7 @@ th{color:var(--mute);font-weight:600}td.k{white-space:nowrap}code{font:12.5px ui
 <tr><td><span class="tag" style="background:var(--manual)">open</span></td><td class=k><code>target_is_cloud_safe</code></td><td>Nothing in the target runs native or unknown code inside the shop.</td></tr>
 <tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>no_event_is_lost</code></td><td>Every event a source capability subscribes to is a webhook of the target or an internal event, unless the capability is deferred (manual, blocked, dropped).</td></tr>
 <tr><td><span class="tag" style="background:var(--manual)">open</span></td><td class=k><code>data_access_is_granted</code></td><td>Every privilege a capability needs is granted by the target.</td></tr>
+<tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>webhooks_exist_in_shopware</code></td><td>Every webhook of the target listens to an event that the Shopware version in zxShopware offers.</td></tr>
 <tr><td><span class="tag" style="background:var(--manual)">open</span></td><td class=k><code>everything_is_understood</code></td><td>No source capability is opaque.</td></tr>
 <tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>migration_is_complete</code></td><td>No source capability is left manual or blocked.</td></tr>
 <tr><td><span class="tag" style="background:var(--auto)">proved</span></td><td class=k><code>round_trip_is_lossless</code></td><td>The document compiles back to the package it was read from. The digests are recorded by the recompiler; Lean checks that they agree.</td></tr>
@@ -86,7 +113,7 @@ th{color:var(--mute);font-weight:600}td.k{white-space:nowrap}code{font:12.5px ui
 <tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k><code>exampleModule</code></td><td><code>surfaces.example_module</code></td><td>Admin module shown as an iframe served by the app&#x27;s operator service (was https://app.example.com/admin/module).</td></tr>
 <tr><td><span class="tag" style="background:var(--remote)">remote</span></td><td class=k><code>main-module</code></td><td><code>surfaces.main</code></td><td>Admin module shown as an iframe served by the app&#x27;s operator service (was https://app.example.com/admin/main).</td></tr>
 <tr><td><span class="tag" style="background:var(--dropped)">dropped</span></td><td class=k><code>base-app-url</code></td><td><code></code></td><td>The iframe base URL is the uiUrl of the operator&#x27;s service configuration.</td></tr>
-<tr><td><span class="tag" style="background:var(--dropped)">dropped</span></td><td class=k><code>storefront</code></td><td><code></code></td><td>Template load priority has no meaning without Twig.</td></tr>
+<tr><td><span class="tag" style="background:var(--dropped)">dropped</span></td><td class=k><code>storefront</code></td><td><code></code></td><td>Template load priority and SEO URL templates have no meaning without Twig.</td></tr>
 <tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td class=k><code>permissions</code></td><td><code>permissions.products.read, permissions.orders.read, permissions.products.write, permissions.data.read, permissions.data.write</code></td><td>Privileges become Veyndo permissions.</td></tr>
 <tr><td><span class="tag" style="background:var(--dropped)">dropped</span></td><td class=k><code>allowed-hosts</code></td><td><code></code></td><td>Outbound calls are made by the app&#x27;s service, not by the shop.</td></tr>
 <tr><td><span class="tag" style="background:var(--auto)">auto</span></td><td class=k><code>swag_example_set</code></td><td><code>entities.swag_example_set_order, entities.swag_example_set_product</code></td><td>Custom fields become an owned entity that extends the core object, edited in its admin tab.</td></tr>
@@ -114,7 +141,8 @@ th{color:var(--mute);font-weight:600}td.k{white-space:nowrap}code{font:12.5px ui
 <tr><td><span class="tag" style="background:var(--dropped)">dropped</span></td><td class=k><code>notes</code></td><td><code></code></td><td>Nothing in a Veyndo package corresponds to residual.</td></tr>
 </table></div>
 <h2>Findings</h2><div class="wrap"><table><tr><th>Level</th><th>Code</th><th>Message</th></tr>
-<tr><td>error</td><td class=k><code>WEBHOOK_PERMISSION</code></td><td>Webhook &#x27;customer-written&#x27; listens to customer.written but the app has no read permission for &#x27;customer&#x27;.</td></tr>
+<tr><td>error</td><td class=k><code>WEBHOOK_PERMISSION</code></td><td>Webhook &#x27;customer-written&#x27; listens to customer.written but the app does not hold customer:read.</td></tr>
+<tr><td>warning</td><td class=k><code>UNKNOWN_TEMPLATE</code></td><td>storefront/page/product-detail/index.html.twig extends @Storefront/storefront/page/product-detail/index.html.twig, which does not exist in shopware/shopware@d4111d6908.</td></tr>
 <tr><td>warning</td><td class=k><code>SECRET_IN_MANIFEST</code></td><td>The manifest contains an app secret. Shopware allows that for development only.</td></tr>
 </table></div>
 <h2>Capabilities</h2><div class="wrap"><table><tr><th>Tier</th><th>Kind</th><th>Name</th><th>Effects</th></tr>

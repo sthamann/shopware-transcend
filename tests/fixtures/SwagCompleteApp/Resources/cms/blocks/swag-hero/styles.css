@@ -1,0 +1,4 @@
+.sw-cms-preview-swag-hero {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+}

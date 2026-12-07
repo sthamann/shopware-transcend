@@ -1,0 +1,674 @@
+{
+  "meta": {
+    "zx": "1.0",
+    "name": "SwagCompleteApp",
+    "version": "2.0.0",
+    "origin": "shopware-app",
+    "sourceDigest": "f9a4b4a2fb3e009227253dcc7d7f0c4d061ad9e93c7632a2d96bd895f9b34be9",
+    "archiveRoot": ""
+  },
+  "stats": {
+    "nodes": 50,
+    "files": 27,
+    "tiers": {
+      "declarative": 21,
+      "sandbox": 13,
+      "remote": 16,
+      "native": 0,
+      "inert": 0,
+      "opaque": 0
+    },
+    "modes": {
+      "lifted": {
+        "files": 8,
+        "bytes": 17015
+      },
+      "described": {
+        "files": 19,
+        "bytes": 3527
+      },
+      "carried": {
+        "files": 0,
+        "bytes": 0
+      }
+    },
+    "understood": 1.0,
+    "kinds": {
+      "app.script": 7,
+      "app.webhook": 4,
+      "storefront.template": 3,
+      "config.tab": 2,
+      "config.card": 2,
+      "i18n.snippets": 2,
+      "app.meta": 1,
+      "app.setup": 1,
+      "app.action-button": 1,
+      "app.admin-module": 1,
+      "app.main-module": 1,
+      "app.base-app-url": 1,
+      "app.storefront": 1,
+      "app.permissions": 1,
+      "app.allowed-hosts": 1,
+      "app.cookie": 1,
+      "app.cookie-group": 1,
+      "app.payment-method": 1,
+      "app.shipping-method": 1,
+      "app.rule-condition": 1,
+      "app.tax-provider": 1,
+      "app.gateways": 1,
+      "app.document-type": 1,
+      "app.requirements": 1,
+      "app.custom-field-set": 1,
+      "app.custom-entity": 1,
+      "app.entity-admin-ui": 1,
+      "app.flow-trigger": 1,
+      "app.flow-action": 1,
+      "app.cms-block": 1,
+      "app.mcp-tool": 1,
+      "app.mcp-prompt": 1,
+      "app.mcp-resource": 1,
+      "storefront.component-assets": 1,
+      "theme.config": 1,
+      "storefront.bundle": 1
+    },
+    "diagnostics": {}
+  },
+  "proof": {
+    "identical": true,
+    "files": 27,
+    "missing": [],
+    "extra": [],
+    "changed": [],
+    "sourceDigest": "f9a4b4a2fb3e009227253dcc7d7f0c4d061ad9e93c7632a2d96bd895f9b34be9",
+    "outputDigest": "f9a4b4a2fb3e009227253dcc7d7f0c4d061ad9e93c7632a2d96bd895f9b34be9",
+    "lifted": 8,
+    "modelComplete": true,
+    "modelFailed": []
+  },
+  "placement": {
+    "counts": {
+      "auto": 50,
+      "partial": 0,
+      "remote": 0,
+      "manual": 0,
+      "blocked": 0,
+      "dropped": 0
+    },
+    "runtime": 50,
+    "cloudReady": true
+  },
+  "plan": [
+    {
+      "node": "app.meta:SwagCompleteApp",
+      "kind": "app.meta",
+      "verdict": "auto",
+      "target": "app.meta",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.setup:setup",
+      "kind": "app.setup",
+      "verdict": "auto",
+      "target": "app.setup",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.action-button:syncBrand",
+      "kind": "app.action-button",
+      "verdict": "auto",
+      "target": "app.action-button",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.admin-module:brandDashboard",
+      "kind": "app.admin-module",
+      "verdict": "auto",
+      "target": "app.admin-module",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.main-module:main-module",
+      "kind": "app.main-module",
+      "verdict": "auto",
+      "target": "app.main-module",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.base-app-url:base-app-url",
+      "kind": "app.base-app-url",
+      "verdict": "auto",
+      "target": "app.base-app-url",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.storefront:storefront",
+      "kind": "app.storefront",
+      "verdict": "auto",
+      "target": "app.storefront",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.permissions:permissions",
+      "kind": "app.permissions",
+      "verdict": "auto",
+      "target": "app.permissions",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.allowed-hosts:allowed-hosts",
+      "kind": "app.allowed-hosts",
+      "verdict": "auto",
+      "target": "app.allowed-hosts",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.webhook:product-written",
+      "kind": "app.webhook",
+      "verdict": "auto",
+      "target": "app.webhook",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.webhook:order-placed",
+      "kind": "app.webhook",
+      "verdict": "auto",
+      "target": "app.webhook",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.webhook:order-paid",
+      "kind": "app.webhook",
+      "verdict": "auto",
+      "target": "app.webhook",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.webhook:app-deleted",
+      "kind": "app.webhook",
+      "verdict": "auto",
+      "target": "app.webhook",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.cookie:swag-brand",
+      "kind": "app.cookie",
+      "verdict": "auto",
+      "target": "app.cookie",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.cookie-group:swagBrand.cookie.group",
+      "kind": "app.cookie-group",
+      "verdict": "auto",
+      "target": "app.cookie-group",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.payment-method:brandPay",
+      "kind": "app.payment-method",
+      "verdict": "auto",
+      "target": "app.payment-method",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.shipping-method:brandExpress",
+      "kind": "app.shipping-method",
+      "verdict": "auto",
+      "target": "app.shipping-method",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.rule-condition:swag_brand_fan",
+      "kind": "app.rule-condition",
+      "verdict": "auto",
+      "target": "app.rule-condition",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.tax-provider:Brand tax",
+      "kind": "app.tax-provider",
+      "verdict": "auto",
+      "target": "app.tax-provider",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.gateways:gateways",
+      "kind": "app.gateways",
+      "verdict": "auto",
+      "target": "app.gateways",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.document-type:swag_brand_certificate",
+      "kind": "app.document-type",
+      "verdict": "auto",
+      "target": "app.document-type",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.requirements:requirements",
+      "kind": "app.requirements",
+      "verdict": "auto",
+      "target": "app.requirements",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.custom-field-set:swag_brand",
+      "kind": "app.custom-field-set",
+      "verdict": "auto",
+      "target": "app.custom-field-set",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.custom-entity:custom_entity_brand",
+      "kind": "app.custom-entity",
+      "verdict": "auto",
+      "target": "app.custom-entity",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.entity-admin-ui:custom_entity_brand",
+      "kind": "app.entity-admin-ui",
+      "verdict": "auto",
+      "target": "app.entity-admin-ui",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.flow-trigger:swag.brand.followed",
+      "kind": "app.flow-trigger",
+      "verdict": "auto",
+      "target": "app.flow-trigger",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.flow-action:swag.brand.notify",
+      "kind": "app.flow-action",
+      "verdict": "auto",
+      "target": "app.flow-action",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.cms-block:swag-hero",
+      "kind": "app.cms-block",
+      "verdict": "auto",
+      "target": "app.cms-block",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.mcp-tool:find-brand",
+      "kind": "app.mcp-tool",
+      "verdict": "auto",
+      "target": "app.mcp-tool",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.mcp-prompt:brand-voice",
+      "kind": "app.mcp-prompt",
+      "verdict": "auto",
+      "target": "app.mcp-prompt",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.mcp-resource:brand-stats",
+      "kind": "app.mcp-resource",
+      "verdict": "auto",
+      "target": "app.mcp-resource",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "config.tab:general",
+      "kind": "config.tab",
+      "verdict": "auto",
+      "target": "config.tab",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "config.card:service",
+      "kind": "config.card",
+      "verdict": "auto",
+      "target": "config.card",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "config.tab:display",
+      "kind": "config.tab",
+      "verdict": "auto",
+      "target": "config.tab",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "config.card:storefront",
+      "kind": "config.card",
+      "verdict": "auto",
+      "target": "config.card",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.script:cart/brand-discount.twig",
+      "kind": "app.script",
+      "verdict": "auto",
+      "target": "app.script",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.script:document-generation/certificate.twig",
+      "kind": "app.script",
+      "verdict": "auto",
+      "target": "app.script",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.script:include/brand-helpers.twig",
+      "kind": "app.script",
+      "verdict": "auto",
+      "target": "app.script",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.script:product-page-loaded/brand.twig",
+      "kind": "app.script",
+      "verdict": "auto",
+      "target": "app.script",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.script:rule-conditions/brand-fan.twig",
+      "kind": "app.script",
+      "verdict": "auto",
+      "target": "app.script",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.script:store-api-brands/list.twig",
+      "kind": "app.script",
+      "verdict": "auto",
+      "target": "app.script",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "app.script:storefront-brand/list.twig",
+      "kind": "app.script",
+      "verdict": "auto",
+      "target": "app.script",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "storefront.template:components/Brand/Badge.html.twig",
+      "kind": "storefront.template",
+      "verdict": "auto",
+      "target": "storefront.template",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "storefront.template:documents/brand_certificate.html.twig",
+      "kind": "storefront.template",
+      "verdict": "auto",
+      "target": "storefront.template",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "storefront.template:storefront/page/content/brands.html.twig",
+      "kind": "storefront.template",
+      "verdict": "auto",
+      "target": "storefront.template",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "storefront.component-assets:components",
+      "kind": "storefront.component-assets",
+      "verdict": "auto",
+      "target": "storefront.component-assets",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "i18n.snippets:storefront.de-DE.json",
+      "kind": "i18n.snippets",
+      "verdict": "auto",
+      "target": "i18n.snippets",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "i18n.snippets:storefront.en-GB.json",
+      "kind": "i18n.snippets",
+      "verdict": "auto",
+      "target": "i18n.snippets",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "theme.config:theme",
+      "kind": "theme.config",
+      "verdict": "auto",
+      "target": "theme.config",
+      "why": "Already an app capability."
+    },
+    {
+      "node": "storefront.bundle:storefront",
+      "kind": "storefront.bundle",
+      "verdict": "auto",
+      "target": "storefront.bundle",
+      "why": "Already an app capability."
+    }
+  ],
+  "diagnostics": [],
+  "surface": {
+    "admin": [
+      "brandDashboard",
+      "custom_entity_brand",
+      "product.detail.syncBrand"
+    ],
+    "cms": [
+      "swag-hero"
+    ],
+    "entity": [
+      "custom_entity_brand",
+      "customer",
+      "order",
+      "product"
+    ],
+    "event": [
+      "app.deleted",
+      "checkout.order.placed",
+      "product.written",
+      "state_enter.order_transaction.state.paid"
+    ],
+    "host": [
+      "brands.example.com"
+    ],
+    "script-hook": [
+      "cart",
+      "document-generation",
+      "product-page-loaded",
+      "rule-conditions",
+      "store-api-brands",
+      "storefront-brand"
+    ],
+    "storefront-plugin": [
+      "BrandFollow",
+      "brand-detail",
+      "brand-list",
+      "swag-brand"
+    ],
+    "template": [
+      "@Framework/documents/base.html.twig",
+      "@Framework/documents/base.html.twig#document_headline",
+      "@Storefront/storefront/base.html.twig",
+      "@Storefront/storefront/base.html.twig#base_main_inner",
+      "@Storefront/storefront/base.html.twig#swag_brand_list",
+      "components/Brand/Badge.html.twig"
+    ]
+  },
+  "shopware": {
+    "version": "shopware/shopware@d4111d6908",
+    "xsd": [
+      {
+        "file": "Resources/cms.xml",
+        "schema": "cms",
+        "errors": []
+      },
+      {
+        "file": "Resources/config/admin-ui.xml",
+        "schema": "admin-ui",
+        "errors": []
+      },
+      {
+        "file": "Resources/config/config.xml",
+        "schema": "config",
+        "errors": []
+      },
+      {
+        "file": "Resources/config/custom-fields.xml",
+        "schema": "custom-fields",
+        "errors": []
+      },
+      {
+        "file": "Resources/entities.xml",
+        "schema": "entities",
+        "errors": []
+      },
+      {
+        "file": "Resources/flow.xml",
+        "schema": "flow",
+        "errors": []
+      },
+      {
+        "file": "Resources/mcp.xml",
+        "schema": "mcp",
+        "errors": []
+      },
+      {
+        "file": "manifest.xml",
+        "schema": "manifest",
+        "errors": []
+      }
+    ],
+    "findings": []
+  },
+  "backend": [
+    {
+      "type": "action",
+      "name": "syncBrand",
+      "path": "/action/sync-brand",
+      "fn": "action_sync_brand"
+    },
+    {
+      "type": "module",
+      "name": "brandDashboard",
+      "path": "/admin/dashboard",
+      "fn": "module_brand_dashboard"
+    },
+    {
+      "type": "module",
+      "name": "main",
+      "path": "/admin/main",
+      "fn": "module_main"
+    },
+    {
+      "type": "module",
+      "name": "sdk",
+      "path": "/admin/sdk",
+      "fn": "module_sdk"
+    },
+    {
+      "type": "webhook",
+      "name": "product-written",
+      "path": "/webhook/product-written",
+      "fn": "webhook_product_written"
+    },
+    {
+      "type": "webhook",
+      "name": "order-placed",
+      "path": "/webhook/order-placed",
+      "fn": "webhook_order_placed"
+    },
+    {
+      "type": "webhook",
+      "name": "order-paid",
+      "path": "/webhook/order-paid",
+      "fn": "webhook_order_paid"
+    },
+    {
+      "type": "webhook",
+      "name": "app-deleted",
+      "path": "/webhook/app-deleted",
+      "fn": "webhook_app_deleted"
+    },
+    {
+      "type": "payment-pay",
+      "name": "brandPay",
+      "path": "/payment/pay",
+      "fn": "payment_pay_brand_pay"
+    },
+    {
+      "type": "payment-finalize",
+      "name": "brandPay",
+      "path": "/payment/finalize",
+      "fn": "payment_finalize_brand_pay"
+    },
+    {
+      "type": "payment-validate",
+      "name": "brandPay",
+      "path": "/payment/validate",
+      "fn": "payment_validate_brand_pay"
+    },
+    {
+      "type": "payment-refund",
+      "name": "brandPay",
+      "path": "/payment/refund",
+      "fn": "payment_refund_brand_pay"
+    },
+    {
+      "type": "payment-recurring",
+      "name": "brandPay",
+      "path": "/payment/recurring",
+      "fn": "payment_recurring_brand_pay"
+    },
+    {
+      "type": "tax",
+      "name": "brandTax",
+      "path": "/tax/process",
+      "fn": "tax_brand_tax"
+    },
+    {
+      "type": "gateway-checkout",
+      "name": "checkout",
+      "path": "/gateway/checkout",
+      "fn": "gateway_checkout_checkout"
+    },
+    {
+      "type": "gateway-context",
+      "name": "context",
+      "path": "/gateway/context",
+      "fn": "gateway_context_context"
+    },
+    {
+      "type": "gateway-inAppPurchases",
+      "name": "inAppPurchases",
+      "path": "/gateway/in-app-purchases",
+      "fn": "gateway_in_app_purchases_in_app_purchases"
+    },
+    {
+      "type": "flow-action",
+      "name": "swag.brand.notify",
+      "path": "/flow/notify",
+      "fn": "flow_action_swag_brand_notify"
+    },
+    {
+      "type": "mcp-tool",
+      "name": "find-brand",
+      "path": "/mcp/find-brand",
+      "fn": "mcp_tool_find_brand"
+    },
+    {
+      "type": "mcp-prompt",
+      "name": "brand-voice",
+      "path": "/mcp/prompt/brand-voice",
+      "fn": "mcp_prompt_brand_voice"
+    },
+    {
+      "type": "mcp-resource",
+      "name": "brand-stats",
+      "path": "/mcp/resource/stats",
+      "fn": "mcp_resource_brand_stats"
+    }
+  ]
+}

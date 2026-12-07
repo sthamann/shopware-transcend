@@ -12,6 +12,7 @@
     "data.read",
     "data.write",
     "admin.slot",
+    "orders.read",
     "products.read",
     "customers.read",
     "products.write",

@@ -25,10 +25,13 @@ class FileSchema(object):
     one    {tag: Entry}         root child that is a single node
     items  {tag: Entry}         root children that are each a node
     each   {tag: {tag: Entry}}  container whose children are each a node
+    heads  {tag: Entry}         container of `each` that is a node itself; the
+                                node holds what is not a member (title, name)
     order  root child order for sections added later
     """
 
-    def __init__(self, name, root, fragment, tier="declarative", one=None, items=None, each=None, order=None):
+    def __init__(self, name, root, fragment, tier="declarative", one=None, items=None, each=None, order=None,
+                 heads=None):
         self.name = name
         self.root = root
         self.fragment = fragment
@@ -36,17 +39,19 @@ class FileSchema(object):
         self.one = one or {}
         self.items = items or {}
         self.each = each or {}
+        self.heads = heads or {}
         self.order = order or []
         self.by_kind = {}
-        for tag, e in list(self.one.items()) + list(self.items.items()):
+        for tag, e in list(self.one.items()) + list(self.items.items()) + list(self.heads.items()):
             self.by_kind[e.kind] = (None, tag, e)
         for section, members in self.each.items():
             for tag, e in members.items():
-                self.by_kind[e.kind] = (section, tag, e)
+                # A kind that may also stand at the root is added there.
+                self.by_kind.setdefault(e.kind, (section, tag, e))
 
     def entry(self, section, tag):
         if section is None:
-            return self.one.get(tag) or self.items.get(tag)
+            return self.one.get(tag) or self.items.get(tag) or self.heads.get(tag)
         return self.each.get(section, {}).get(tag)
 
     def locate(self, node):
@@ -100,21 +105,36 @@ def lift(graph, path, data, schema, make_node=None):
     try:
         body = []
         for c in root.children:
-            entry = schema.entry(None, c.tag)
+            entry = schema.one.get(c.tag) or schema.items.get(c.tag)
             if entry:
                 body.append(place(entry, c.tag, c))
-            elif c.tag in schema.each and c.text is None:
+            elif c.tag in schema.each and not (c.text or "").strip():
                 members = schema.each[c.tag]
-                nodes = [place(members[cc.tag], cc.tag, cc) if cc.tag in members else fragment(cc.tag, cc)
-                         for cc in c.children]
-                section = {"tag": c.tag, "nodes": nodes}
-                if c.attrs:
-                    section["attrs"] = c.attrs
+                head = schema.heads.get(c.tag)
+                if head:
+                    # By default the section's own content comes first, then its members.
+                    own = X(c.tag, c.attrs, None, [cc for cc in c.children if cc.tag not in members])
+                    section = place(head, c.tag, own)
+                    section["nodes"] = [place(members[cc.tag], cc.tag, cc)
+                                        for cc in c.children if cc.tag in members]
+                    seq = [cc.tag for cc in c.children]
+                    if seq != [t for t in seq if t not in members] + [t for t in seq if t in members]:
+                        section["order"] = seq      # members and own content are interleaved
+                else:
+                    nodes = [place(members[cc.tag], cc.tag, cc) if cc.tag in members else fragment(cc.tag, cc)
+                             for cc in c.children]
+                    section = {"tag": c.tag, "nodes": nodes}
+                    if c.attrs:
+                        section["attrs"] = c.attrs
+                if c.text:           # an empty section written as <admin>\n</admin>
+                    section["blank"] = c.text
                 body.append(section)
             else:
                 body.append(fragment(c.tag, c))
         entry = {"mode": "lifted", "emitter": schema.name,
                  "layout": {"root": root.tag, "attrs": root.attrs, "ns": ns, "body": body}}
+        if not root.children and root.text and not root.text.strip():
+            entry["layout"]["blank"] = root.text
         regen = emit(graph, path, entry, schema)
         if canon_tree(regen) != canon_tree(data):
             raise XmlUnsupported("the lifted model does not regenerate the source")
@@ -156,11 +176,22 @@ def emit(graph, path, entry, schema):
 
     for item in lay.get("body", []):
         if "nodes" in item:
-            section = X(item["tag"], item.get("attrs"))
-            for member in item["nodes"]:
-                x = render(member, item["tag"])
-                if x is not None:
-                    section.children.append(x)
+            section = render(item, None) if item.get("node") else X(item["tag"], item.get("attrs"))
+            if section is None:      # the section's node was removed; its members move to the root
+                continue
+            members = [x for x in (render(member, item["tag"]) for member in item["nodes"]) if x is not None]
+            if item.get("order"):
+                own, section.children = section.children, []
+                for tag in item["order"]:
+                    queue = members if tag in schema.each.get(item["tag"], {}) else own
+                    hit = next((x for x in queue if x.tag == tag), None)
+                    if hit is not None:
+                        queue.remove(hit)
+                        section.children.append(hit)
+                section.children += own
+            section.children += members
+            if not section.children and not section.text:
+                section.text = item.get("blank")
             root.children.append(section)
         else:
             x = render(item, None)
@@ -185,6 +216,8 @@ def emit(graph, path, entry, schema):
             holder = X(section)
             _insert(root, holder, schema.order)
         holder.children.append(x)
+    if not root.children:
+        root.text = lay.get("blank")
     return serialize(root, lay.get("ns") or {})
 
 

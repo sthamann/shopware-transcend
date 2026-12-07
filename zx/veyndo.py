@@ -21,6 +21,7 @@ import re
 
 from . import studio
 from .cloud import project
+from .xmlcodec import aslist
 
 IDENT = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 RESERVED_IDS = ("engraving", "paypal", "shopware_payments", "stripe", "storyfront", "google_analytics", "gmail",
@@ -438,6 +439,35 @@ class _Converter(object):
                       c.get("url") or "the action URL",
                       "" if target else " Veyndo has no editor mount for %s: placed in the navigation." % c.get("entity")))
 
+    def mcp_tool(self, n):
+        """An MCP tool is a callable with a typed input: in Veyndo, a service action."""
+        c = n.config
+        if not self.room("actions"):
+            self.step(n, "blocked", "", "A package declares at most 24 actions.")
+            return
+        action = self.name("action", c.get("name") or "tool", "tool")
+        label = labels(c.get("label"), _title(c.get("name")))
+        text = labels(c.get("description"), label["en"], 300) if c.get("description") else label
+        props, required = {}, []
+        for prop in aslist((c.get("input-schema") or {}).get("property")):
+            if not isinstance(prop, dict) or not IDENT.match(ident(prop.get("@name"), "")):
+                continue
+            key = ident(prop.get("@name"))
+            kind = prop.get("@type") or "string"
+            props[key] = {"type": kind if kind in ("string", "integer", "number", "boolean") else "string"}
+            if prop.get("@required") == "true":
+                required.append(key)
+        schema = {"type": "object", "properties": props, "additionalProperties": False}
+        if required:
+            schema["required"] = required
+        self.actions.append({"name": action, "description": _clip(text["en"], 300), "handler": "service",
+                             "public": False, "inputSchema": schema, "mcp": True})
+        self.need("service.call")
+        self.service = True
+        self.step(n, "remote", "actions." + action,
+                  "Tool offered as a service action with the same input and marked for agents (mcp). Its logic "
+                  "runs in the app's service (was %s)." % (c.get("url") or "the tool URL"))
+
     def flow(self, n):
         meta = n.config.get("meta") if isinstance(n.config.get("meta"), dict) else n.config
         if not self.room("actions") or len(self.events) >= LIMITS["events"]:
@@ -495,12 +525,22 @@ class _Converter(object):
         "storefront.bundle": "Veyndo runs no storefront JavaScript from packages.",
         "theme.config": "Themes are not app packages in Veyndo.",
         "admin.bundle": "Veyndo runs no Administration JavaScript; use native views or an iframe surface.",
+        "storefront.component-assets": "Veyndo runs no storefront JavaScript from packages.",
+        "app.document-type": "Documents are rendered by the app's service in Veyndo; there is no document type "
+                             "to declare.",
+        "app.mcp-prompt": "Veyndo offers actions to agents, not prompts; keep the prompt in the app's service.",
+        "app.mcp-resource": "Veyndo offers actions to agents, not resources; expose the data as a list action.",
     }
     DROPPED = {
         "app.setup": "There is no registration handshake: the operator configures the app's service.",
         "app.allowed-hosts": "Outbound calls are made by the app's service, not by the shop.",
         "app.base-app-url": "The iframe base URL is the uiUrl of the operator's service configuration.",
-        "app.storefront": "Template load priority has no meaning without Twig.",
+        "app.storefront": "Template load priority and SEO URL templates have no meaning without Twig.",
+        "app.requirements": "What the shop has to offer is the operator's concern, not part of the package.",
+        "app.entity-admin-ui": "The entity's list and form are generated from its fields; column choice and "
+                               "tabs of admin-ui.xml are not kept.",
+        "app.local-manifest": "Development override; not part of a package.",
+        "config.tab": "Settings are one flat list; the tabs of config.xml are not kept.",
         "app.cookie": "Cookie consent entries are not part of an app manifest.",
         "app.cookie-group": "Cookie consent entries are not part of an app manifest.",
         "i18n.snippets": "Labels are part of the manifest; storefront snippets belong to native views.",
@@ -537,6 +577,8 @@ class _Converter(object):
                 self.flow(n)
             elif n.kind == "app.cms-block":
                 self.cms_block(n)
+            elif n.kind == "app.mcp-tool":
+                self.mcp_tool(n)
             elif n.kind in self.MANUAL:
                 self.step(n, "manual", "", self.MANUAL[n.kind])
             elif n.kind in self.DROPPED:

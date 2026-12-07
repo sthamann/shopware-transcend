@@ -1,0 +1,11 @@
+{
+    "swagBrand": {
+        "title": "Unsere Marken",
+        "cookie": {
+            "name": "Marken-Einstellungen",
+            "description": "Merkt sich die Marken, denen du folgst",
+            "group": "Marken",
+            "tracking": "Marken-Statistik"
+        }
+    }
+}

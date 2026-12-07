@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 
 from . import liftxml, schemas
+from . import shopware as sw
 from .compile import compile_graph
 from .patch import apply_ops
 from .decompile import _describe_app_node, _entity_guess, _kebab
@@ -129,15 +130,17 @@ def project(g, backend="https://app-backend.invalid"):
             perms[op].append(entity)
 
     def webhook(event, handler=None):
+        """Declare a webhook, with the privileges Shopware demands for it."""
         if event not in hooks:
             name = re.sub(r"[^a-z0-9]+", "-", event.lower()).strip("-")
             url = "%s/webhook/%s" % (backend, name)
             manifest_webhooks.append((name, url, event))
             hooks[event] = {"event": event, "url": url, "handlers": []}
             contract["webhooks"].append(hooks[event])
-            m = _ENTITY_EVENT.match(event)
-            if m and not event.startswith("app."):
-                allow("read", renamed.get(m.group(1), m.group(1)))
+            for priv in sw.hookable(event) or []:
+                entity, _, op = priv.rpartition(":")
+                if op in perms:
+                    allow(op, entity)
         if handler:
             hooks[event]["handlers"].append(handler)
 
@@ -185,7 +188,7 @@ def project(g, backend="https://app-backend.invalid"):
         k, c = n.kind, n.config
         if k == "plugin.meta":
             verdict(n, "auto", "manifest.xml <meta>", "Name, label, version and licence taken from composer.json.")
-        elif k in ("config.card", "config.fragment"):
+        elif k in ("config.card", "config.fragment", "config.tab"):
             src = n.files[0] if n.files else None
             if src and not config_done:
                 config_done = True
@@ -197,7 +200,15 @@ def project(g, backend="https://app-backend.invalid"):
                 except XmlUnsupported:
                     holder = app.add("residual", "declarative", "config", {})
                     app.files[dst] = {"blob": app.put_blob(compiled[src]), "mode": "carried", "node": holder.id}
-            verdict(n, "auto", "Resources/config/config.xml", "Same file format in apps and plugins.")
+            foreign = sorted(set(
+                comp.get("component") for comp in aslist(c.get("component"))
+                if isinstance(comp, dict) and comp.get("component") not in sw.symbols()["configComponents"]))
+            if k == "config.card" and foreign:
+                verdict(n, "manual", "Resources/config/config.xml", "Uses %s. Apps may only use %s; replace "
+                        "the component or Shopware refuses the app." % (
+                            ", ".join(foreign), ", ".join(sw.symbols()["configComponents"])))
+            else:
+                verdict(n, "auto", "Resources/config/config.xml", "Same file format in apps and plugins.")
         elif k == "asset.data":
             verdict(n, "remote", "app backend", "Data files read by the PHP code. They move with that code.")
         elif k in ("storefront.template", "i18n.snippets", "theme.config", "storefront.bundle", "asset.static"):
@@ -219,8 +230,9 @@ def project(g, backend="https://app-backend.invalid"):
         elif k == "admin.bundle":
             modules = [e.split(":", 2)[2] for e in n.effects if e.startswith("admin:module:")]
             overrides = [e.split(":", 2)[2] for e in n.effects if e.startswith(("admin:override:", "admin:extend:"))]
+            parents = [e.split(":", 2)[2] for e in n.effects if e.startswith("admin:nav-parent:")]
             for name in modules:
-                manifest_admin.append((name, "%s/admin/%s" % (backend, name)))
+                manifest_admin.append((name, "%s/admin/%s" % (backend, name), parents[0] if parents else "sw-extension"))
                 contract["adminModules"].append({"name": name, "source": "%s/admin/%s" % (backend, name)})
             if overrides:
                 verdict(n, "blocked", "-", "Overrides core administration components in-process (%s). Apps "
@@ -255,8 +267,19 @@ def project(g, backend="https://app-backend.invalid"):
                 handler = {"class": c.get("class"), "method": ev.get("method"), "priority": ev.get("priority", 0)}
                 if name in internal:
                     notes.append("%s is the plugin's own event and stays inside the backend" % name)
-                elif _ENTITY_EVENT.match(name) or name.startswith(_BUSINESS):
+                elif sw.hookable(name) is not None:
                     webhook(name, handler)
+                elif _ENTITY_EVENT.match(name) and _ENTITY_EVENT.match(name).group(1) in renamed:
+                    notes.append("%s: Shopware sends no webhook for custom entities; call the handler from "
+                                 "the code that writes the entity" % name)
+                    worst = _worse(worst, "manual")
+                elif _ENTITY_EVENT.match(name):
+                    notes.append("%s: Shopware sends entity webhooks only for %s"
+                                 % (name, ", ".join(sw.symbols()["hookableEntities"])))
+                    worst = _worse(worst, "blocked")
+                elif name.startswith(_BUSINESS):
+                    notes.append("%s is not an event %s offers to webhooks" % (name, sw.version()))
+                    worst = _worse(worst, "manual")
                 elif name.startswith("class:") and name.endswith("PageLoadedEvent"):
                     hook = _kebab(name.split("\\")[-1][:-len("Event")])
                     notes.append("%s: port to an app script in Resources/scripts/%s/" % (name.split("\\")[-1], hook))
@@ -320,8 +343,10 @@ def project(g, backend="https://app-backend.invalid"):
                                          "effects": [e for e in n.effects if not e.startswith("dal:")]})
 
     # -- manifest sections, in schema order ------------------------------------
-    for name, source in manifest_admin:
-        manifest_node("app.admin-module", name, {"name": name, "source": source, "label": {"default": name}})
+    for name, source, parent in manifest_admin:
+        # <module> needs a parent: the menu entry the plugin's module sat under, else Extensions.
+        manifest_node("app.admin-module", name, {"name": name, "source": source, "parent": parent,
+                                                 "label": {"default": name}})
     if any(perms.values()):
         manifest_node("app.permissions", "permissions", dict((op, v) for op, v in perms.items() if v))
     for name, url, event in manifest_webhooks:
@@ -350,6 +375,9 @@ def _worse(a, b):
     return a if _RANK[a] >= _RANK[b] else b
 
 
+_FIELD_NAME = re.compile(r"^[A-Za-z0-9_]+$")
+
+
 def _entity(app, n, renamed, by_class):
     """Emit a custom entity for an entity definition. -> (verdict, why)."""
     ent = n.config.get("entity") or {}
@@ -363,14 +391,17 @@ def _entity(app, n, renamed, by_class):
         t, flags = f["type"], f.get("flags", [])
         if t in IMPLICIT:
             continue
-        if t in ("CustomFields", "CustomFieldsField"):
+        if f.get("storage") and not _FIELD_NAME.match(str(f["storage"])):
+            # Shopware's schema allows letters, digits and underscores; anything else is a name
+            # that could not be read from the code (an unresolved constant, an expression).
+            skipped.append("%s %s (name not readable)" % (t, f["storage"]))
+        elif t in ("CustomFields", "CustomFieldsField"):
             aware = True
         elif t in SCALAR and f.get("storage"):
-            attrs = {"name": f["storage"]}
+            # store-api-aware is mandatory in entities.xml; a field is hidden from the Store API unless flagged.
+            attrs = {"name": f["storage"], "store-api-aware": "true" if "ApiAware" in flags else "false"}
             if "Required" in flags:
                 attrs["required"] = "true"
-            if "ApiAware" in flags:
-                attrs["store-api-aware"] = "true"
             fields.children.append(X(SCALAR[t], attrs))
         elif t in ASSOC and f.get("storage") and f.get("refs"):
             ref = f["refs"][0]

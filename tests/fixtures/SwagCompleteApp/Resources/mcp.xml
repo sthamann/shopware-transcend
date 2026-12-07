@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mcp xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/Framework/App/Mcp/Schema/mcp-1.0.xsd">
+    <mcp-tools>
+        <mcp-tool name="find-brand" url="https://brands.example.com/mcp/find-brand">
+            <label>Find brand</label>
+            <label lang="de-DE">Marke finden</label>
+            <description>Looks up a brand by name</description>
+            <input-schema>
+                <property name="name" type="string" description="Brand name" required="true"/>
+                <property name="limit" type="integer"/>
+            </input-schema>
+            <required-privileges>
+                <privilege>product:read</privilege>
+                <privilege>custom_entity_brand:read</privilege>
+            </required-privileges>
+        </mcp-tool>
+    </mcp-tools>
+    <mcp-prompts>
+        <mcp-prompt name="brand-voice" url="https://brands.example.com/mcp/prompt/brand-voice">
+            <label>Brand voice</label>
+            <description>How to write about a brand</description>
+        </mcp-prompt>
+    </mcp-prompts>
+    <mcp-resources>
+        <mcp-resource name="brand-stats" uri="swag-brand://stats" url="https://brands.example.com/mcp/resource/stats" mime-type="application/json">
+            <label>Brand statistics</label>
+        </mcp-resource>
+    </mcp-resources>
+</mcp>

@@ -323,3 +323,28 @@ class Spec(object):
         if key in cfg and not x.children:
             x.text = _s(cfg[key]) or None
         return x
+
+
+class FlagSpec(Spec):
+    """An element whose children are empty elements used as switches:
+    <requirements><public-access/></requirements> -> {"requirements": ["public-access"]}.
+    Anything else in the element falls back to the tolerant Spec encoding."""
+
+    def __init__(self, key):
+        Spec.__init__(self)
+        self.key = key
+
+    def lift(self, x):
+        tags = [c.tag for c in x.children]
+        plain = all(not c.attrs and not c.children and c.text is None for c in x.children)
+        if plain and not x.attrs and x.text is None and len(set(tags)) == len(tags):
+            return {self.key: tags}
+        return Spec.lift(self, x)
+
+    def emit(self, tag, cfg):
+        if self.key not in cfg:
+            return Spec.emit(self, tag, cfg)
+        x = X(tag)
+        for flag in aslist(cfg[self.key]):
+            x.children.append(X(str(flag)))
+        return x

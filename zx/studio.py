@@ -24,6 +24,7 @@ import hashlib
 import re
 
 from .patch import config_ops
+from .xmlcodec import aslist
 
 CONTROLS = ("input", "toggle", "select", "textarea")
 _TOGGLE = ("bool", "checkbox", "switch")
@@ -192,6 +193,7 @@ class View(object):
         self.panels = {}        # area -> [panel], a panel being a list of rows [(lane0 node, lane1 node)]
         self.heads = {}         # area -> container node
         self.root = None
+        self.shown = set()      # capability kinds that have at least one view node
         self._names, self._ids = set(), set()
 
     def name(self, text):
@@ -459,6 +461,122 @@ class _Builder(object):
             rows.append((None, self.v.child(card, _badge(self.v, "%s|block|%d" % (n.id, i), "block_" + str(block),
                                                         "block " + str(block), "neutral"))))
 
+    # -- capabilities that are declarations: shown, and labelled where they have a label ------
+    def document(self, n):
+        c = n.config
+        label, lpath = text_at(c, "label", "i")
+        card = _card(self.v, n.id, "document_" + str(c.get("identifier") or "x"),
+                     label or c.get("identifier") or "Document", "Document type", str(c.get("identifier") or ""),
+                     self.bound(n, fields={"title": lpath}))
+        rows = self.panel("checkout", card)
+        for fmt in aslist((c.get("formats") or {}).get("format")):
+            rows.append((None, self.v.child(card, _badge(
+                self.v, "%s|format|%s" % (n.id, fmt), "format_%s_%s" % (c.get("identifier"), fmt), str(fmt), "info"))))
+
+    def mcp(self, n):
+        c, what = n.config, n.kind.rsplit("-", 1)[1]
+        label, lpath = text_at(c, "label", "i")
+        text, tpath = text_at(c, "description", "i")
+        fields = {"title": lpath}
+        if text:
+            fields["subtitle"] = tpath
+        card = _card(self.v, n.id, "mcp_%s_%s" % (what, c.get("name") or "x"), label or c.get("name") or what,
+                     text, "MCP %s %s" % (what, c.get("name") or ""), self.bound(n, fields=fields))
+        rows = self.panel("automation", card)
+        for i, prop in enumerate(items(c.get("input-schema") or {}, "property")):
+            if isinstance(prop, dict):
+                text = "%s: %s%s" % (prop.get("@name") or i, prop.get("@type") or "string",
+                                     " (required)" if prop.get("@required") == "true" else "")
+                rows.append((None, self.v.child(card, _badge(
+                    self.v, "%s|input|%d" % (n.id, i), "input_%s_%s" % (c.get("name"), prop.get("@name") or i),
+                    text, "info"))))
+        for priv in aslist((c.get("required-privileges") or {}).get("privilege")):
+            rows.append((None, self.v.child(card, _badge(
+                self.v, "%s|priv|%s" % (n.id, priv), "needs_%s_%s" % (c.get("name"), priv), "needs " + str(priv),
+                "warning"))))
+
+    def admin_ui(self, n):
+        c = n.config
+        card = _card(self.v, n.id, "pages_" + str(c.get("name") or "entity"), str(c.get("name") or "Entity"),
+                     "Administration pages for a custom entity",
+                     " ".join("%s: %s" % (k, c[k]) for k in ("navigation-parent", "position", "icon") if c.get(k)))
+        rows = self.panel("admin", card)
+        columns = items((c.get("listing") or {}).get("columns") or {}, "column") if isinstance(c.get("listing"), dict) else []
+        for i, col in enumerate(columns):
+            if isinstance(col, dict):
+                rows.append((None, self.v.child(card, _badge(
+                    self.v, "%s|column|%d" % (n.id, i), "column_%s_%s" % (c.get("name"), col.get("@ref") or i),
+                    "list column " + str(col.get("@ref") or i), "neutral" if col.get("@hidden") == "true" else "info"))))
+        tabs = items((c.get("detail") or {}).get("tabs") or {}, "tab") if isinstance(c.get("detail"), dict) else []
+        for i, tab in enumerate(tabs):
+            for j, sub in enumerate(items(tab, "card") if isinstance(tab, dict) else []):
+                refs = [f.get("@ref") for f in items(sub, "field") if isinstance(f, dict)] if isinstance(sub, dict) else []
+                rows.append((None, self.v.child(card, _badge(
+                    self.v, "%s|detail|%d|%d" % (n.id, i, j),
+                    "detail_%s_%s_%s" % (c.get("name"), tab.get("@name") or i, sub.get("@name") if isinstance(sub, dict) else j),
+                    "%s / %s: %s" % (tab.get("@name") or i, sub.get("@name") if isinstance(sub, dict) else j,
+                                     ", ".join(str(r) for r in refs)), "success"))))
+
+    def declared(self, n):
+        """Small declarations: one badge each, collected on a card per topic."""
+        c, v = n.config, self.v
+
+        def badge(area, title, subtitle, key, name, label, variant="info"):
+            card, rows = self.group(area, title, subtitle)
+            rows.append((None, v.child(card, _badge(v, "%s|%s" % (n.id, key), name, label, variant))))
+
+        if n.kind == "app.permissions":
+            by_entity = {}
+            for op in ("read", "create", "update", "delete", "crud"):
+                for entity in aslist(c.get(op)):
+                    by_entity.setdefault(entity, []).append(op)
+            for entity in sorted(by_entity):
+                badge("data", "Permissions", "What the app may read and write", "perm|" + entity, "may_" + entity,
+                      "%s: %s" % (entity, ", ".join(by_entity[entity])),
+                      "info" if by_entity[entity] == ["read"] else "warning")
+            for priv in aslist(c.get("permission")):
+                badge("data", "Permissions", "What the app may read and write", "priv|" + priv, "may_" + priv,
+                      str(priv), "warning")
+        elif n.kind == "app.allowed-hosts":
+            for host in aslist(c.get("host")):
+                badge("data", "Allowed hosts", "Hosts the shop may call for this app", "host|" + host,
+                      "host_" + host, str(host), "neutral")
+        elif n.kind == "app.requirements":
+            for flag in aslist(c.get("requirements")):
+                badge("data", "Requirements", "What the shop has to offer", "req|" + flag, "requires_" + flag,
+                      str(flag), "warning")
+        elif n.kind == "app.setup":
+            badge("data", "Registration", "Handshake between shop and app backend", "setup", "registration",
+                  re.sub(r"^https?://", "", str(c.get("registrationUrl") or "-")), "info")
+        elif n.kind == "app.gateways":
+            for key in ("checkout", "context", "inAppPurchases"):
+                if c.get(key):
+                    badge("checkout", "Gateways", "Backend calls during checkout", "gateway|" + key, "gateway_" + key,
+                          "%s -> %s" % (key, re.sub(r"^https?://", "", str(c[key])).split("/")[0]), "success")
+        elif n.kind == "app.storefront":
+            if c.get("template-load-priority") not in (None, ""):
+                badge("storefront", "Templates", "How the app's templates are loaded", "priority",
+                      "template_priority", "load priority %s" % c["template-load-priority"], "neutral")
+            for seo in aslist(c.get("seo-url")) + aslist(c.get("entity-seo-url")):
+                if isinstance(seo, dict):
+                    path = text_at(seo, "path", "i")[0] or seo.get("default-template") or ""
+                    badge("storefront", "SEO URLs", "Readable URLs the app adds", "seo|" + str(seo.get("name")),
+                          "seo_" + str(seo.get("name")), "%s%s: %s" % (
+                              seo.get("name"), " (%s)" % seo["entity"] if seo.get("entity") else "", path), "info")
+        elif n.kind == "theme.config":
+            badge("storefront", "Theme", "Theme configuration", "theme", "theme_" + str(c.get("name") or "theme"),
+                  "%s: %s config fields" % (c.get("name") or "theme", c.get("configFields") or 0), "success")
+        elif n.kind in ("storefront.bundle", "admin.bundle", "storefront.component-assets"):
+            what = {"storefront.bundle": "Storefront JavaScript and styles", "admin.bundle": "Administration code",
+                    "storefront.component-assets": "Component scripts and styles"}[n.kind]
+            badge("storefront" if n.kind != "admin.bundle" else "admin", "Code", "Source files, carried as they are",
+                  "code", "code_" + n.kind.replace(".", "_"), "%s: %s files" % (what, c.get("files") or len(n.files)),
+                  "neutral")
+        elif n.kind == "i18n.snippets":
+            badge("storefront", "Snippets", "Translations", "snippets", "snippets_" + str(c.get("file") or "x"),
+                  "%s: %s keys" % (c.get("locale") or c.get("file"), c.get("keys") if c.get("keys") is not None else "?"),
+                  "neutral")
+
     def cookie(self, n):
         c = n.config
         if n.kind == "app.cookie-group":
@@ -577,7 +695,16 @@ _DISPATCH = {
     "storefront.template": "template", "app.cookie": "cookie", "app.cookie-group": "cookie",
     "app.flow-action": "flow_action", "app.rule-condition": "rule", "app.webhook": "small",
     "app.flow-trigger": "small", "app.script": "small",
+    "app.document-type": "document", "app.mcp-tool": "mcp", "app.mcp-prompt": "mcp", "app.mcp-resource": "mcp",
+    "app.entity-admin-ui": "admin_ui",
+    "app.permissions": "declared", "app.allowed-hosts": "declared", "app.requirements": "declared",
+    "app.setup": "declared", "app.gateways": "declared", "app.storefront": "declared", "theme.config": "declared",
+    "storefront.bundle": "declared", "admin.bundle": "declared", "storefront.component-assets": "declared",
+    "i18n.snippets": "declared",
 }
+# Kinds without a place in the view: they hold no behaviour of the running app.
+NOT_SHOWN = ("config.tab", "config.fragment", "app.base-app-url", "app.local-manifest", "asset.static", "asset.data",
+             "meta.docs", "dev.tests", "dev.tooling", "residual", "app.fragment")
 _PROVIDERS = {"app.payment-method": "Payment method", "app.shipping-method": "Shipping method",
               "app.tax-provider": "Tax provider"}
 
@@ -679,6 +806,7 @@ def build(g, can_edit, source=None):
     b = _Builder(g, can_edit)
     entities = []
     for n in g.nodes.values():
+        before = len(b.v.nodes)
         if n.kind == "app.meta":
             b.meta(n)
         elif n.kind in _DISPATCH:
@@ -690,6 +818,8 @@ def build(g, can_edit, source=None):
             if e:
                 b.entity_table(n, e)
                 entities.append(e)
+        if len(b.v.nodes) > before:
+            b.v.shown.add(n.kind)
     logic = []
     if source is not None:
         b.g = source

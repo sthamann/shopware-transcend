@@ -1,0 +1,732 @@
+{
+  "id": "swag_complete_app",
+  "version": "2.0.0",
+  "coreApi": "1",
+  "runtime": "service",
+  "category": "api",
+  "name": {
+    "en": "Complete app",
+    "de": "Vollständige App"
+  },
+  "permissions": [
+    "data.read",
+    "data.write",
+    "admin.slot",
+    "service.call",
+    "products.read",
+    "customers.read",
+    "products.write",
+    "events:product.created",
+    "events:product.updated",
+    "events:order.placed",
+    "events.publish",
+    "events:self",
+    "storefront.slot"
+  ],
+  "entities": [
+    {
+      "name": "brand",
+      "label": {
+        "en": "Brand",
+        "de": "Brand"
+      },
+      "publicRead": false,
+      "fields": [
+        {
+          "name": "name",
+          "kind": "string",
+          "label": {
+            "en": "Name",
+            "de": "Name"
+          },
+          "required": true,
+          "translatable": true
+        },
+        {
+          "name": "story",
+          "kind": "richtext",
+          "label": {
+            "en": "Story",
+            "de": "Story"
+          }
+        },
+        {
+          "name": "founded",
+          "kind": "integer",
+          "label": {
+            "en": "Founded",
+            "de": "Founded"
+          }
+        },
+        {
+          "name": "featured",
+          "kind": "boolean",
+          "label": {
+            "en": "Featured",
+            "de": "Featured"
+          }
+        },
+        {
+          "name": "logo",
+          "kind": "string",
+          "label": {
+            "en": "Logo",
+            "de": "Logo"
+          }
+        }
+      ]
+    },
+    {
+      "name": "swag_brand_product",
+      "label": {
+        "en": "Brand",
+        "de": "Marke"
+      },
+      "publicRead": false,
+      "extends": {
+        "version": 1,
+        "object": "product",
+        "field": "native_id"
+      },
+      "fields": [
+        {
+          "name": "native_id",
+          "kind": "string",
+          "required": true,
+          "indexed": true,
+          "unique": true,
+          "coreReference": "product"
+        },
+        {
+          "name": "swag_brand_code",
+          "kind": "string",
+          "label": {
+            "en": "Brand code",
+            "de": "Markencode"
+          }
+        },
+        {
+          "name": "swag_brand_featured",
+          "kind": "boolean",
+          "label": {
+            "en": "Featured",
+            "de": "Featured"
+          }
+        },
+        {
+          "name": "swag_brand_tier",
+          "kind": "string",
+          "label": {
+            "en": "Tier",
+            "de": "Tier"
+          },
+          "choices": [
+            {
+              "value": "gold",
+              "label": {
+                "en": "Gold",
+                "de": "Gold"
+              }
+            },
+            {
+              "value": "silver",
+              "label": {
+                "en": "Silver",
+                "de": "Silver"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "swag_brand_customer",
+      "label": {
+        "en": "Brand",
+        "de": "Marke"
+      },
+      "publicRead": false,
+      "extends": {
+        "version": 1,
+        "object": "customer",
+        "field": "native_id"
+      },
+      "fields": [
+        {
+          "name": "native_id",
+          "kind": "string",
+          "required": true,
+          "indexed": true,
+          "unique": true,
+          "coreReference": "customer"
+        },
+        {
+          "name": "swag_brand_code",
+          "kind": "string",
+          "label": {
+            "en": "Brand code",
+            "de": "Markencode"
+          }
+        },
+        {
+          "name": "swag_brand_featured",
+          "kind": "boolean",
+          "label": {
+            "en": "Featured",
+            "de": "Featured"
+          }
+        },
+        {
+          "name": "swag_brand_tier",
+          "kind": "string",
+          "label": {
+            "en": "Tier",
+            "de": "Tier"
+          },
+          "choices": [
+            {
+              "value": "gold",
+              "label": {
+                "en": "Gold",
+                "de": "Gold"
+              }
+            },
+            {
+              "value": "silver",
+              "label": {
+                "en": "Silver",
+                "de": "Silver"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "slots": [],
+  "actions": [
+    {
+      "name": "list_brand",
+      "description": "List Brand",
+      "handler": "list",
+      "entity": "brand",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "after": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "public": false,
+      "readOnly": true
+    },
+    {
+      "name": "save_brand",
+      "description": "Save Brand",
+      "handler": "save",
+      "entity": "brand",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "public": false,
+      "flowAllowed": true
+    },
+    {
+      "name": "sync_brand",
+      "description": "Sync brand",
+      "handler": "service",
+      "public": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "permission": "catalog.write"
+    },
+    {
+      "name": "list_swag_brand_product",
+      "description": "List Brand",
+      "handler": "list",
+      "entity": "swag_brand_product",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "after": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "public": false,
+      "readOnly": true,
+      "permission": "catalog.read"
+    },
+    {
+      "name": "save_swag_brand_product",
+      "description": "Save Brand",
+      "handler": "save",
+      "entity": "swag_brand_product",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "public": false,
+      "flowAllowed": true,
+      "permission": "catalog.read",
+      "requiredPermissions": [
+        "catalog.write"
+      ]
+    },
+    {
+      "name": "list_swag_brand_customer",
+      "description": "List Brand",
+      "handler": "list",
+      "entity": "swag_brand_customer",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "after": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "public": false,
+      "readOnly": true,
+      "permission": "customers.read",
+      "requiredPermissions": [
+        "customers.pii"
+      ]
+    },
+    {
+      "name": "save_swag_brand_customer",
+      "description": "Save Brand",
+      "handler": "save",
+      "entity": "swag_brand_customer",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "public": false,
+      "flowAllowed": true,
+      "permission": "customers.read",
+      "requiredPermissions": [
+        "customers.pii",
+        "customers.write"
+      ]
+    },
+    {
+      "name": "swag_brand_followed",
+      "description": "Swag.brand.followed",
+      "handler": "emit",
+      "public": false,
+      "flowAllowed": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "swag_brand_notify",
+      "description": "Notify the brand",
+      "handler": "emit",
+      "public": false,
+      "flowAllowed": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "find_brand",
+      "description": "Looks up a brand by name",
+      "handler": "service",
+      "public": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      },
+      "mcp": true
+    }
+  ],
+  "presentation": {
+    "description": {
+      "en": "Uses every extension point of the app system",
+      "de": "Nutzt jeden Erweiterungspunkt des App-Systems"
+    }
+  },
+  "settings": [
+    {
+      "key": "api_key",
+      "label": {
+        "en": "API key",
+        "de": "API-Schlüssel"
+      },
+      "kind": "string",
+      "required": true
+    },
+    {
+      "key": "sandbox",
+      "label": {
+        "en": "Sandbox",
+        "de": "Sandbox"
+      },
+      "kind": "boolean"
+    },
+    {
+      "key": "fallback_brand_product",
+      "label": {
+        "en": "Fallback product",
+        "de": "Fallback product"
+      },
+      "kind": "string"
+    },
+    {
+      "key": "layout",
+      "label": {
+        "en": "Layout",
+        "de": "Layout"
+      },
+      "kind": "string"
+    },
+    {
+      "key": "per_page",
+      "label": {
+        "en": "Brands per page",
+        "de": "Brands per page"
+      },
+      "kind": "integer"
+    }
+  ],
+  "events": [
+    "product.created",
+    "product.updated",
+    "order.placed",
+    "app.swag_complete_app.swag_brand_followed",
+    "app.swag_complete_app.swag_brand_notify"
+  ],
+  "eventDelivery": {
+    "batchSize": 1
+  },
+  "surfaces": [
+    {
+      "id": "brand",
+      "location": "admin.navigation",
+      "label": {
+        "en": "Brand",
+        "de": "Brand"
+      },
+      "uiPath": "native/brand",
+      "actions": [
+        "list_brand",
+        "save_brand"
+      ]
+    },
+    {
+      "id": "sync_brand",
+      "location": "admin.product",
+      "label": {
+        "en": "Sync brand",
+        "de": "Marke abgleichen"
+      },
+      "uiPath": "native/sync_brand",
+      "actions": [
+        "sync_brand"
+      ],
+      "permission": "catalog.read"
+    },
+    {
+      "id": "brand_dashboard",
+      "location": "admin.navigation",
+      "label": {
+        "en": "Brand dashboard",
+        "de": "Marken-Dashboard"
+      },
+      "uiPath": "ui/brand_dashboard",
+      "actions": []
+    },
+    {
+      "id": "main",
+      "location": "admin.navigation",
+      "label": {
+        "en": "Main Module",
+        "de": "Main Module"
+      },
+      "uiPath": "ui",
+      "actions": []
+    },
+    {
+      "id": "swag_brand_product",
+      "location": "admin.product.tab",
+      "label": {
+        "en": "Brand",
+        "de": "Marke"
+      },
+      "uiPath": "native/swag_brand_product",
+      "actions": [
+        "list_swag_brand_product",
+        "save_swag_brand_product"
+      ],
+      "permission": "catalog.read"
+    },
+    {
+      "id": "swag_brand_customer",
+      "location": "admin.customer",
+      "label": {
+        "en": "Brand",
+        "de": "Marke"
+      },
+      "uiPath": "native/swag_brand_customer",
+      "actions": [
+        "list_swag_brand_customer",
+        "save_swag_brand_customer"
+      ],
+      "permission": "customers.read"
+    },
+    {
+      "id": "swag_hero",
+      "location": "storefront.block",
+      "label": {
+        "en": "Brand hero",
+        "de": "Marken-Bühne"
+      },
+      "uiPath": "native/swag_hero",
+      "actions": []
+    }
+  ],
+  "views": [
+    {
+      "id": "brand",
+      "layout": "stack",
+      "blocks": [
+        {
+          "id": "records",
+          "kind": "table",
+          "title": {
+            "en": "Brand",
+            "de": "Brand"
+          },
+          "entity": "brand",
+          "readAction": "list_brand"
+        },
+        {
+          "id": "editor",
+          "kind": "form",
+          "title": {
+            "en": "Brand",
+            "de": "Brand"
+          },
+          "entity": "brand",
+          "readAction": "list_brand",
+          "writeAction": "save_brand"
+        }
+      ]
+    },
+    {
+      "id": "sync_brand",
+      "layout": "stack",
+      "blocks": [
+        {
+          "id": "run",
+          "kind": "button",
+          "title": {
+            "en": "Sync brand",
+            "de": "Marke abgleichen"
+          },
+          "handlers": {
+            "click": [
+              {
+                "op": "call",
+                "action": "sync_brand",
+                "input": {
+                  "kind": "object",
+                  "fields": {}
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "swag_brand_product",
+      "layout": "stack",
+      "blocks": [
+        {
+          "id": "records",
+          "kind": "table",
+          "title": {
+            "en": "Brand",
+            "de": "Marke"
+          },
+          "entity": "swag_brand_product",
+          "readAction": "list_swag_brand_product",
+          "contextBinding": {
+            "field": "native_id",
+            "key": "productId"
+          }
+        },
+        {
+          "id": "editor",
+          "kind": "form",
+          "title": {
+            "en": "Brand",
+            "de": "Marke"
+          },
+          "entity": "swag_brand_product",
+          "readAction": "list_swag_brand_product",
+          "writeAction": "save_swag_brand_product",
+          "contextBinding": {
+            "field": "native_id",
+            "key": "productId"
+          }
+        }
+      ]
+    },
+    {
+      "id": "swag_brand_customer",
+      "layout": "stack",
+      "blocks": [
+        {
+          "id": "records",
+          "kind": "table",
+          "title": {
+            "en": "Brand",
+            "de": "Marke"
+          },
+          "entity": "swag_brand_customer",
+          "readAction": "list_swag_brand_customer",
+          "contextBinding": {
+            "field": "native_id",
+            "key": "customerId"
+          }
+        },
+        {
+          "id": "editor",
+          "kind": "form",
+          "title": {
+            "en": "Brand",
+            "de": "Marke"
+          },
+          "entity": "swag_brand_customer",
+          "readAction": "list_swag_brand_customer",
+          "writeAction": "save_swag_brand_customer",
+          "contextBinding": {
+            "field": "native_id",
+            "key": "customerId"
+          }
+        }
+      ]
+    },
+    {
+      "id": "swag_hero",
+      "layout": "stack",
+      "blocks": [
+        {
+          "id": "content",
+          "kind": "text",
+          "title": {
+            "en": "Brand hero",
+            "de": "Marken-Bühne"
+          },
+          "text": {
+            "en": "Brand hero",
+            "de": "Marken-Bühne"
+          }
+        }
+      ]
+    }
+  ]
+}

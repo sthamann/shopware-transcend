@@ -12,7 +12,8 @@ sys.path.insert(0, ROOT)
 
 import copy  # noqa: E402
 
-from zx import lean, liftxml, phpscan, schemas, studio, veyndo  # noqa: E402
+from zx import backend, lean, liftxml, phpscan, schemas, studio, veyndo  # noqa: E402
+from zx import shopware as sw  # noqa: E402
 from zx.apply import apply  # noqa: E402
 from zx.cloud import project, summarise  # noqa: E402
 from zx.compile import compile_graph  # noqa: E402
@@ -26,6 +27,7 @@ from zx.xmlcodec import X, canon_tree, serialize  # noqa: E402
 FIX = os.path.join(ROOT, "tests", "fixtures")
 APP = os.path.join(FIX, "SwagExampleApp")
 PLUGIN = os.path.join(FIX, "SwagExamplePlugin")
+COMPLETE = os.path.join(FIX, "SwagCompleteApp")      # every declaration the app system offers
 
 
 def graph(path):
@@ -361,12 +363,13 @@ class Totality(unittest.TestCase):
         rnd = random.Random(7)
         cases = [(schemas.ENTITIES, {}, None), (schemas.FLOW, {}, None), (schemas.CMS, {}, None),
                  (schemas.CONFIG, {}, None), (schemas.FLOW_LEGACY, {}, None),
+                 (schemas.CUSTOM_FIELDS, {}, None), (schemas.ADMIN_UI, {}, None), (schemas.MCP, {}, None),
                  (schemas.SERVICES, {"": "http://symfony.com/schema/dic/services"}, _make_service)]
         for schema, ns, make in cases:
             tags = [schema.root, "odd", "name", "label", "title"]
             for section, members in schema.each.items():
                 tags += [section] + list(members)
-            tags += list(schema.one) + list(schema.items)
+            tags += list(schema.one) + list(schema.items) + list(schema.heads or {})
             for entry in schema.by_kind.values():
                 tags += list(entry[2].spec.fields)
 
@@ -1002,6 +1005,636 @@ class VeyndoTarget(unittest.TestCase):
             self.assertEqual(run("compile", os.path.join(tmp, "a.zx"), "--target", "veyndo", "-o",
                                  os.path.join(tmp, "pkg")).returncode, 0)
             self.assertTrue(os.path.exists(os.path.join(tmp, "pkg", "manifest.json")))
+
+
+XS = "{http://www.w3.org/2001/XMLSchema}"
+XSD_FILES = (("manifest", schemas.MANIFEST), ("custom-fields", schemas.CUSTOM_FIELDS), ("entities", schemas.ENTITIES),
+             ("admin-ui", schemas.ADMIN_UI), ("flow", schemas.FLOW), ("cms", schemas.CMS), ("mcp", schemas.MCP),
+             ("config", schemas.CONFIG))
+
+
+class Xsd(object):
+    """Just enough XML Schema to list what a Shopware schema allows inside an element."""
+
+    def __init__(self, name):
+        import xml.etree.ElementTree as ET
+        root = ET.parse(sw.xsd(name)).getroot()
+        self.types = dict((t.get("name"), t) for t in root if t.tag == XS + "complexType")
+        self.groups = dict((t.get("name"), t) for t in root if t.tag == XS + "group")
+        self.tops = dict((e.get("name"), e) for e in root if e.tag == XS + "element")
+
+    def type_of(self, el):
+        return self.types.get(el.get("type").split(":")[-1]) if el.get("type") else el.find(XS + "complexType")
+
+    def content(self, node):
+        """-> ([(child name, element)], [attribute names])"""
+        kids, attrs = [], []
+
+        def walk(n):
+            for c in n:
+                if c.tag == XS + "element":
+                    kids.append((c.get("name") or c.get("ref"), c))
+                elif c.tag == XS + "attribute":
+                    attrs.append(c.get("name"))
+                elif c.tag == XS + "group" and c.get("ref"):
+                    walk(self.groups[c.get("ref").split(":")[-1]])
+                elif c.tag in (XS + "sequence", XS + "choice", XS + "all", XS + "complexContent",
+                               XS + "simpleContent", XS + "extension"):
+                    base = (c.get("base") or "").split(":")[-1]
+                    if c.tag == XS + "extension" and base in self.types:
+                        walk(self.types[base])
+                    walk(c)
+        if node is not None:
+            walk(node)
+        return kids, attrs
+
+    def gaps(self, spec, el, path, seen=()):
+        """What the schema allows in `el` that the Spec has no name for."""
+        from zx.xmlcodec import FlagSpec
+        node = self.type_of(el)
+        if node is None or isinstance(spec, FlagSpec) or id(node) in seen:
+            return []
+        kids, attrs = self.content(node)
+        known = set(a for a, _ in spec.attrs)
+        out = ["%s/@%s" % (path, a) for a in attrs if a not in known]
+        for name, child in kids:
+            if name not in spec.fields:
+                out.append("%s/%s" % (path, name))
+                continue
+            typ, sub = spec.fields[name]
+            if typ in ("o", "n"):
+                out += self.gaps(sub, child, path + "/" + name, seen + (id(node),))
+            elif typ in ("s", "l", "i"):
+                ckids, cattrs = self.content(self.type_of(child))
+                if ckids or [a for a in cattrs if not (typ == "i" and a == "lang")]:
+                    out.append("%s/%s is structured but typed as text" % (path, name))
+        return out
+
+    def uncovered(self, schema):
+        out = []
+        for cname, c in self.content(self.type_of(self.tops[schema.root]))[0]:
+            entry = schema.one.get(cname) or schema.items.get(cname)
+            if entry is not None:
+                out += self.gaps(entry.spec, c, cname)
+            elif cname in schema.each or cname in (schema.heads or {}):
+                members, head = schema.each.get(cname, {}), (schema.heads or {}).get(cname)
+                for mname, m in self.content(self.type_of(c))[0]:
+                    if mname in members:
+                        out += self.gaps(members[mname].spec, m, cname + "/" + mname)
+                    elif head is None or mname not in head.spec.fields:
+                        out.append("%s/%s" % (cname, mname))
+            else:
+                out.append(cname)
+        return out
+
+
+def keys_in(value):
+    """Every dictionary key in a configuration, at any depth."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield k
+            for x in keys_in(v):
+                yield x
+    elif isinstance(value, list):
+        for v in value:
+            for x in keys_in(v):
+                yield x
+
+
+def changed(path, edits, extra=None):
+    """The fixture at `path` with text replaced in some files. -> graph"""
+    name, files, root = load(path)
+    files = dict(files)
+    for file, old, new in edits:
+        text = files[file].decode("utf-8")
+        assert old in text, old
+        files[file] = text.replace(old, new).encode("utf-8")
+    files.update(extra or {})
+    return decompile(files, name, root)
+
+
+class ShopwareKnowledge(unittest.TestCase):
+    """What ZX knows about Shopware comes from Shopware: its schemas and a table read from its source."""
+
+    def test_every_element_of_the_shopware_schemas_is_typed(self):
+        for name, schema in XSD_FILES:
+            self.assertEqual(Xsd(name).uncovered(schema), [], name)
+
+    def test_the_coverage_check_notices_a_gap(self):
+        meta, hook = schemas.MANIFEST.one["meta"].spec, schemas.MANIFEST.each["webhooks"]["webhook"].spec
+        field, attr = meta.fields.pop("privacy"), hook.attrs.pop()
+        try:
+            self.assertEqual(Xsd("manifest").uncovered(schemas.MANIFEST),
+                             ["meta/privacy", "webhooks/webhook/@" + attr[0]])
+        finally:
+            meta.fields["privacy"] = field
+            hook.attrs.append(attr)
+
+    def test_symbols(self):
+        sym = sw.symbols()
+        self.assertGreater(len(sym["entities"]), 200)
+        self.assertIn("product", sym["hookableEntities"])
+        self.assertRegex(sw.version(), r"^shopware/shopware@[0-9a-f]{10}$")
+        self.assertEqual(sw.hookable("product.written"), ["product:read"])
+        self.assertEqual(sw.hookable("checkout.order.placed"), ["order:read"])
+        self.assertEqual(sw.hookable("app.deleted"), [])
+        self.assertEqual(sw.hookable("state_enter.order_transaction.state.paid"), [])
+        self.assertIsNone(sw.hookable("tax.written"))                  # an entity, but not one Shopware sends
+        self.assertIsNone(sw.hookable("made.up"))
+        self.assertTrue(sw.script_hook("cart") and sw.script_hook("store-api-anything") and sw.script_hook("include"))
+        self.assertFalse(sw.script_hook("made-up-hook"))
+
+    def test_privileges_as_shopware_computes_them(self):
+        got = sw.granted({"crud": ["product"], "read": ["order"], "create": ["note"], "permission": ["system_config:read"]})
+        self.assertEqual(sorted(got), sorted([
+            "product:read", "product:create", "product:update", "product:delete", "order:read",
+            "note:create", "note:read", "system_config:read"]))
+        self.assertEqual(sw.granted(None), [])
+
+    def test_twig_blocks_include_inherited_ones(self):
+        base = "@Storefront/storefront/base.html.twig"
+        self.assertIn("base_main_inner", sw.blocks_of(base))
+        child, parent = next((c, p) for c, p in sw.symbols()["templateExtends"].items()
+                             if sw.symbols()["templates"].get(p))
+        self.assertTrue(set(sw.symbols()["templates"][parent]) <= sw.blocks_of(child))
+        self.assertIsNone(sw.blocks_of("@Storefront/storefront/gone.html.twig"))
+
+
+class CompleteApp(unittest.TestCase):
+    """One app that uses every declaration of the app system, through every part of ZX."""
+
+    @classmethod
+    def setUpClass(cls):
+        name, cls.files, _ = load(COMPLETE)
+        cls.proof, cls.g = roundtrip(cls.files, name)
+
+    def test_round_trip_is_identical_and_fully_typed(self):
+        self.assertTrue(self.proof["identical"] and self.proof["modelComplete"], self.proof)
+        self.assertEqual(self.proof["lifted"], 8)                      # all eight XML formats
+        self.assertEqual([n.id for n in self.g.nodes.values() if n.kind.endswith(".fragment")], [])
+        for n in self.g.nodes.values():
+            untyped = set(keys_in(n.config)) & {"_more", "_attrs"}
+            self.assertFalse(untyped, "%s keeps %s outside its schema" % (n.id, untyped))
+        self.assertEqual(self.g.diagnostics, [])
+
+    def test_it_uses_everything(self):
+        kinds = set(n.kind for n in self.g.nodes.values())
+        for schema in (schemas.MANIFEST, schemas.CUSTOM_FIELDS, schemas.ENTITIES, schemas.ADMIN_UI, schemas.FLOW,
+                       schemas.CMS, schemas.MCP, schemas.CONFIG):
+            unused = [k for k in schema.by_kind if not k.endswith(".fragment") and k not in kinds]
+            self.assertEqual(unused, [], schema.name)
+        hooks = set(n.config["hook"] for n in self.g.by_kind("app.script"))
+        self.assertTrue({"cart", "product-page-loaded", "rule-conditions", "include"} <= hooks)
+
+    @unittest.skipUnless(sw.xmllint(), "no xmllint on this machine")
+    def test_shopware_schemas_accept_it(self):
+        result = sw.check_xsd(self.files)
+        self.assertEqual(sorted(r["schema"] for r in result),
+                         ["admin-ui", "cms", "config", "custom-fields", "entities", "flow", "manifest", "mcp"])
+        self.assertEqual([r for r in result if r["errors"]], [])
+
+    @unittest.skipUnless(sw.xmllint(), "no xmllint on this machine")
+    def test_shopware_schemas_reject_a_mistake(self):
+        files = dict(self.files)
+        files["manifest.xml"] = files["manifest.xml"].replace(b"<setup>", b"<setup><nonsense/>")
+        bad = [r for r in sw.check_xsd(files) if r["errors"]]
+        self.assertEqual([r["file"] for r in bad], ["manifest.xml"])
+        self.assertIn("nonsense", bad[0]["errors"][0])
+        self.assertTrue(bad[0]["errors"][0].startswith("manifest.xml:"))   # names the file, not a temp path
+
+    @unittest.skipUnless(sw.xmllint(), "no xmllint on this machine")
+    def test_the_flawed_example_is_found_out(self):
+        """SwagExampleApp is wrong on purpose in three places; Shopware's rules name each of them."""
+        g, files = graph(APP)
+        bad = [r for r in sw.check_xsd(files) if r["errors"]]
+        self.assertEqual([r["file"] for r in bad], ["manifest.xml"])
+        self.assertEqual(len(bad[0]["errors"]), 1)
+        self.assertIn("future-section", bad[0]["errors"][0])                # a section Shopware does not know
+        codes = sorted(d["code"] for d in g.diagnostics if d["level"] != "info")
+        self.assertEqual(codes, ["SECRET_IN_MANIFEST", "UNKNOWN_TEMPLATE", "WEBHOOK_PERMISSION"])
+
+    def test_the_report_shows_the_shopware_check(self):
+        g, files = graph(APP)
+        checked = {"version": sw.version(), "xsd": sw.check_xsd(files), "findings": g.diagnostics}
+        page = html_report(g, shopware=checked, endpoints=backend.endpoints(g)).decode("utf-8")
+        self.assertIn("Checked against Shopware", page)
+        self.assertIn("WEBHOOK_PERMISSION", page)
+        self.assertIn("Generated app backend", page)
+        page = html_report(g, shopware=dict(checked, xsd=None)).decode("utf-8")
+        self.assertIn("not checked", page)
+
+    def test_without_xmllint_the_check_says_so(self):
+        saved = os.environ.get("ZX_XMLLINT")
+        os.environ["ZX_XMLLINT"] = os.path.join(FIX, "no-such-binary")
+        try:
+            self.assertIsNone(sw.check_xsd(self.files))
+        finally:
+            if saved is None:
+                del os.environ["ZX_XMLLINT"]
+            else:
+                os.environ["ZX_XMLLINT"] = saved
+
+    def test_every_capability_has_a_place_in_the_studio(self):
+        for path in (COMPLETE, APP, PLUGIN):
+            g, _ = graph(path)
+            doc, m = lean.specgraph(g)
+            kinds = set(n.kind for n in project(g)[0].nodes.values())
+            self.assertEqual(sorted(kinds - set(m["shown"]) - set(studio.NOT_SHOWN)), [], path)
+        doc, m = lean.specgraph(self.g)
+        names = set(n["name"] for n in doc["nodes"])
+        self.assertTrue({"document_swag_brand_certificate", "mcp_tool_find_brand", "mcp_prompt_brand_voice",
+                         "mcp_resource_brand_stats", "pages_custom_entity_brand", "requires_public_access",
+                         "seo_brand_list", "seo_brand_detail"} <= names, sorted(names))
+
+    def test_labels_of_new_elements_are_editable(self):
+        doc, m = lean.specgraph(self.g)
+        doc = copy.deepcopy(doc)
+        card = next(n for n in doc["nodes"] if n["name"] == "document_swag_brand_certificate")
+        self.assertEqual(card["title"], "Brand certificate")
+        card["title"] = "Certificate of origin"
+        tool = next(n for n in doc["nodes"] if n["name"] == "mcp_tool_find_brand")
+        tool["title"] = "Brand search"
+        g = graph(COMPLETE)[0]
+        apply(g, doc)
+        out = compile_graph(g)
+        self.assertIn(b"<label>Certificate of origin</label>", out["manifest.xml"])
+        self.assertIn(b'<label lang="de-DE">Markenzertifikat</label>', out["manifest.xml"])
+        self.assertIn(b"<label>Brand search</label>", out["Resources/mcp.xml"])
+        self.assertEqual(sorted(p for p in out if out[p] != self.files.get(p)), ["Resources/mcp.xml", "manifest.xml"])
+
+    def test_lean_states_that_the_webhooks_exist(self):
+        m = lean.model(self.g)
+        self.assertEqual(m["hooked"], m["offered"])
+        self.assertTrue(lean.check(m)["webhooks_exist_in_shopware"])
+        text = lean.lean_source(lean.specgraph(self.g)[0])
+        self.assertIn("theorem webhooks_exist_in_shopware", text)
+        self.assertIn(sw.version(), text)
+        bad = changed(COMPLETE, [("manifest.xml", 'event="product.written"', 'event="tax.written"')])
+        self.assertFalse(lean.check(lean.model(bad))["webhooks_exist_in_shopware"])
+
+    def test_veyndo(self):
+        manifest, steps = veyndo.convert(self.g)
+        self.assertEqual(veyndo.validate(manifest), [])
+        self.assertTrue(set(self.g.nodes) <= set(s["node"] for s in steps))
+        tool = next(a for a in manifest["actions"] if a.get("mcp"))
+        self.assertEqual((tool["name"], tool["handler"], tool["public"]), ("find_brand", "service", False))
+        self.assertEqual(tool["inputSchema"], {"type": "object", "additionalProperties": False, "required": ["name"],
+                                               "properties": {"name": {"type": "string"}, "limit": {"type": "integer"}}})
+        verdict = dict((s["kind"], s["verdict"]) for s in steps)
+        self.assertEqual((verdict["app.mcp-tool"], verdict["app.document-type"], verdict["app.requirements"]),
+                         ("remote", "manual", "dropped"))
+
+
+class ShopwareRules(unittest.TestCase):
+    """What Shopware refuses at installation, ZX reports before: one deliberate mistake per rule."""
+
+    M, C, A, T = ("manifest.xml", "Resources/config/config.xml", "Resources/config/admin-ui.xml",
+                  "Resources/views/storefront/page/content/brands.html.twig")
+    CASES = {
+        "NOT_HOOKABLE": ("error", (M, 'event="product.written"', 'event="tax.written"')),
+        "WEBHOOK_PERMISSION": ("error", (M, "<crud>order</crud>", "")),
+        "MCP_PERMISSION": ("error", ("Resources/mcp.xml", "<privilege>product:read</privilege>",
+                                     "<privilege>customer:delete</privilege>")),
+        "CONFIG_COMPONENT": ("error", (C, 'component name="sw-entity-single-select"',
+                                       'component name="sw-product-stream-select"')),
+        "MISSING_TRANSLATION": ("error", (M, '<description lang="de-DE">', '<description lang="fr-FR">')),
+        "ADMIN_UI_ENTITY": ("error", (A, 'entity name="custom_entity_brand"', 'entity name="custom_entity_other"')),
+        "ADMIN_UI_REFERENCE": ("error", (A, '<field ref="story"/>', '<field ref="histoire"/>')),
+        "UNKNOWN_EVENT": ("warning", (M, 'event="checkout.order.placed"', 'event="checkout.order.imagined"')),
+        "UNKNOWN_ENTITY": ("warning", (M, "<read>customer</read>", "<read>customr</read>")),
+        "UNKNOWN_REQUIREMENT": ("warning", (M, "<public-access/>", "<warp-drive/>")),
+        "UNKNOWN_AWARE": ("warning", ("Resources/flow.xml", "<aware>orderAware</aware>", "<aware>moonAware</aware>")),
+        "UNKNOWN_TEMPLATE": ("warning", (T, "@Storefront/storefront/base.html.twig",
+                                         "@Storefront/storefront/gone.html.twig")),
+        "UNKNOWN_TWIG_BLOCK": ("warning", (T, "block base_main_inner", "block base_main_outer_space")),
+    }
+
+    def test_one_mistake_one_finding(self):
+        for code, (level, edit) in sorted(self.CASES.items()):
+            g = changed(COMPLETE, [edit])
+            self.assertEqual([(d["level"], d["code"]) for d in g.diagnostics], [(level, code)], code)
+
+    def test_a_wrong_app_still_round_trips(self):
+        for code, (level, edit) in sorted(self.CASES.items()):
+            name, files, _ = load(COMPLETE)
+            files = dict(files)
+            files[edit[0]] = files[edit[0]].decode("utf-8").replace(edit[1], edit[2]).encode("utf-8")
+            proof, _ = roundtrip(files, name)
+            self.assertTrue(proof["identical"] and proof["modelComplete"], code)
+
+    def test_unknown_script_hook(self):
+        g = changed(COMPLETE, [], {"Resources/scripts/made-up-hook/x.twig": b"{% set x = 1 %}"})
+        self.assertEqual([d["code"] for d in g.diagnostics], ["UNKNOWN_SCRIPT_HOOK"])
+
+    def test_findings_name_the_rule(self):
+        g = changed(COMPLETE, [self.CASES["WEBHOOK_PERMISSION"][1]])
+        self.assertIn("order:read", g.diagnostics[0]["message"])
+        g = changed(COMPLETE, [self.CASES["NOT_HOOKABLE"][1]])
+        self.assertIn("product", g.diagnostics[0]["message"])           # lists what Shopware does send
+
+    def test_cli_lint(self):
+        def run(*args):
+            return subprocess.run([sys.executable, "-m", "zx"] + list(args), cwd=ROOT, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE)
+        ok = run("lint", COMPLETE)
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertEqual(run("lint", PLUGIN).returncode, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            name, files, _ = load(COMPLETE)
+            for path, data in files.items():
+                if path == "manifest.xml":
+                    data = data.replace(b"<crud>order</crud>", b"")
+                full = os.path.join(tmp, name, path)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "wb") as fh:
+                    fh.write(data)
+            bad = run("lint", os.path.join(tmp, name))
+            self.assertEqual(bad.returncode, 1)
+            self.assertIn(b"WEBHOOK_PERMISSION", bad.stdout)
+
+
+class ConfigTabs(unittest.TestCase):
+    """config.xml: cards inside tabs are capabilities of their own; the tab keeps its title."""
+
+    def setUp(self):
+        self.g, self.files = graph(COMPLETE)
+        self.path = "Resources/config/config.xml"
+
+    def test_tabs_and_cards(self):
+        tabs = [n.config["name"] for n in self.g.by_kind("config.tab")]
+        cards = [n.config["name"] for n in self.g.by_kind("config.card")]
+        self.assertEqual((tabs, cards), (["general", "display"], ["service", "storefront"]))
+        self.assertEqual(self.g.by_kind("config.tab")[0].config["title"], {"default": "General", "de-DE": "Allgemein"})
+
+    def test_a_card_added_to_the_model_is_written(self):
+        card = self.g.add("config.card", "declarative", "extra", {"title": {"default": "Extra"}, "name": "extra"})
+        card.files.append(self.path)
+        out = compile_graph(self.g)[self.path]
+        self.assertIn(b"<title>Extra</title>", out)
+        g2 = decompile(dict(self.files, **{self.path: out}), "SwagCompleteApp")
+        self.assertEqual(len(g2.by_kind("config.card")), 3)
+        self.assertEqual(g2.files[self.path]["mode"], "lifted")
+
+    def test_titles_between_cards_keep_their_place(self):
+        data = (b'<?xml version="1.0" encoding="UTF-8"?>\n<config><tab><card><title>A</title></card>'
+                b'<title>T</title><card><title>B</title></card><name>t</name></tab><card><title>C</title></card></config>')
+        proof, g = roundtrip({"manifest.xml": self.files["manifest.xml"], self.path: data}, "SwagCompleteApp")
+        self.assertTrue(proof["identical"] and proof["modelComplete"])
+        self.assertEqual(g.files[self.path]["mode"], "lifted")
+        self.assertEqual(len(g.by_kind("config.card")), 3)
+        regen = liftxml.emit(g, self.path, g.files[self.path], schemas.CONFIG)
+        self.assertEqual(canon_tree(regen), canon_tree(data))
+
+
+class PluginAsShopwareApp(unittest.TestCase):
+    """The app a plugin is translated to has to be one Shopware installs."""
+
+    def setUp(self):
+        self.g, self.files = graph(PLUGIN)
+        self.app, self.plan, self.contract = project(self.g, "https://b.example.com")
+        self.out = compile_graph(self.app)
+
+    @unittest.skipUnless(sw.xmllint(), "no xmllint on this machine")
+    def test_shopware_schemas_accept_the_projection(self):
+        result = sw.check_xsd(self.out)
+        self.assertTrue(result)
+        self.assertEqual([r for r in result if r["errors"]], [])
+
+    def test_no_rule_is_broken(self):
+        self.assertEqual([d for d in self.app.diagnostics if d["level"] == "error"], [])
+
+    def test_what_the_schemas_demand_is_written(self):
+        entities = self.out["Resources/entities.xml"].decode("utf-8")
+        self.assertIn('store-api-aware="true"', entities)
+        self.assertIn('store-api-aware="false"', entities)
+        self.assertNotIn("::", entities)
+        if self.app.by_kind("app.admin-module"):
+            self.assertIn(' parent="', self.out["manifest.xml"].decode("utf-8"))
+
+    def test_webhooks_come_with_their_privileges(self):
+        perms = self.app.first("app.permissions").config
+        for hook in self.app.by_kind("app.webhook"):
+            for priv in sw.hookable(hook.config["event"]):
+                self.assertIn(priv, sw.granted(perms))
+
+    def test_field_names_given_as_constants(self):
+        path = "src/Core/Content/Bundle/BundleDefinition.php"
+        text = self.files[path].decode("utf-8")
+        text = text.replace("new BoolField('active', 'active')", "new BoolField(self::FLAG, 'active')")
+        text = text.replace("new ManyToOneAssociationField('product',",
+                            "new ManyToOneAssociationField(ProductDefinition::ENTITY_NAME,")
+        text = text.replace("public const ENTITY_NAME = 'swag_bundle';",
+                            "public const ENTITY_NAME = 'swag_bundle';\n    public const FLAG = 'is_active';")
+        g = decompile(dict(self.files, **{path: text.encode("utf-8")}), "SwagExamplePlugin")
+        names = [f.get("storage") for f in g.by_kind("php.entity-definition")[0].config["entity"]["fields"]]
+        self.assertIn("is_active", names)
+        self.assertIn("product", names)
+        self.assertEqual([n for n in names if n and "::" in n], [])
+
+    def test_a_name_that_cannot_be_read_is_not_written(self):
+        path = "src/Core/Content/Bundle/BundleDefinition.php"
+        text = self.files[path].decode("utf-8").replace("new BoolField('active', 'active')",
+                                                         "new BoolField(Unknown\\Thing::NAME, 'active')")
+        g = decompile(dict(self.files, **{path: text.encode("utf-8")}), "SwagExamplePlugin")
+        app, plan, _ = project(g)
+        entities = compile_graph(app)["Resources/entities.xml"].decode("utf-8")
+        self.assertNotIn("::", entities)
+        step = next(p for p in plan if p["kind"] == "php.entity-definition")
+        self.assertEqual(step["verdict"], "partial")
+        self.assertIn("name not readable", step["why"])
+
+    def test_a_repository_is_not_guessed_from_a_variable_name(self):
+        path = "src/Service/ErpClient.php"
+        text = self.files[path].decode("utf-8")
+        self.assertIn("class ErpClient", text)
+        g, _ = graph(PLUGIN)
+        known = set(sw.symbols()["entities"]) | {"swag_bundle"}
+        for n in g.nodes.values():
+            for e in n.effects:
+                parts = e.split(":", 2)
+                if parts[0] == "dal" and parts[1] in ("read", "write", "delete"):
+                    self.assertIn(parts[2], known, e)
+
+
+def signed(data, secret):
+    """HMAC-SHA256 as Shopware computes it; written here, not taken from the generated code."""
+    import hashlib
+    import hmac
+    data = data if isinstance(data, bytes) else data.encode("utf-8")
+    return hmac.new(secret.encode("utf-8"), data, hashlib.sha256).hexdigest()
+
+
+class Backend(unittest.TestCase):
+    """The backend ZX writes for an app speaks Shopware's app protocol."""
+
+    def write(self, path, tmp):
+        g, _ = graph(path)
+        app, plan, contract = project(g, "https://b.example.com")
+        files = backend.generate(app, contract, plan, None if app is g else g)
+        for name, data in files.items():
+            full = os.path.join(tmp, name)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "wb") as fh:
+                fh.write(data if isinstance(data, bytes) else data.encode("utf-8"))
+        return app, files
+
+    def test_every_declared_url_is_an_endpoint(self):
+        g, _ = graph(COMPLETE)
+        registration, eps = backend.endpoints(g)
+        self.assertEqual(registration, "/register")
+        types = sorted(set(e["type"] for e in eps))
+        self.assertEqual(types, sorted([
+            "webhook", "action", "module", "payment-pay", "payment-finalize", "payment-validate", "payment-refund",
+            "payment-recurring", "tax", "gateway-checkout", "gateway-context", "gateway-inAppPurchases",
+            "flow-action", "mcp-tool", "mcp-prompt", "mcp-resource"]))
+        self.assertEqual(len(set(e["fn"] for e in eps)), len(eps))
+        self.assertTrue(all(e["type"] in backend.TYPES for e in eps))
+        urls = [u for n in g.nodes.values() for k, u in n.config.items()
+                if isinstance(u, str) and u.startswith("https://brands.example.com/") and k != "privacy"
+                and n.kind not in ("app.setup", "app.base-app-url")]
+        self.assertTrue(set(u.split("brands.example.com", 1)[1] for u in urls) <= set(e["path"] for e in eps))
+
+    def test_generated_selftest_passes(self):
+        for path in (COMPLETE, APP, PLUGIN):
+            with tempfile.TemporaryDirectory() as tmp:
+                self.write(path, tmp)
+                r = subprocess.run([sys.executable, "selftest.py"], cwd=tmp, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE)
+                self.assertEqual(r.returncode, 0, r.stdout.decode("utf-8") + r.stderr.decode("utf-8"))
+                self.assertIn(b"0 failed", r.stdout)
+
+    def test_protocol_with_signatures_computed_here(self):
+        import importlib.util
+        import threading
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+
+        def http(method, url, body=None, headers=None):
+            req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
+            try:
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    return r.status, dict((k.lower(), v) for k, v in r.headers.items()), r.read()
+            except urllib.error.HTTPError as e:
+                return e.code, dict((k.lower(), v) for k, v in e.headers.items()), e.read()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(COMPLETE, tmp)
+            mods = {}
+            for name in ("server", "handlers"):
+                spec = importlib.util.spec_from_file_location("zx_generated_" + name, os.path.join(tmp, name + ".py"))
+                mods[name] = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mods[name])
+            app_secret = "app-secret-of-this-test"
+            quiet = os.environ.get("QUIET")
+            os.environ["QUIET"] = "1"
+            server, app = mods["server"].serve(mods["handlers"], app_secret, "http://127.0.0.1",
+                                               os.path.join(tmp, "shops.json"))
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            base = "http://127.0.0.1:%d" % server.server_address[1]
+            try:
+                self.assertEqual(http("GET", base + "/health")[0], 200)
+                query = urllib.parse.urlencode({"shop-id": "shopA", "shop-url": "https://shop.example.com",
+                                                "timestamp": "1700000000"})
+                url = base + "/register?" + query
+                self.assertEqual(http("GET", url)[0], 401)
+                self.assertEqual(http("GET", url, headers={"shopware-app-signature": signed(query, "other")})[0], 401)
+                status, _, raw = http("GET", url, headers={"shopware-app-signature": signed(query, app_secret)})
+                self.assertEqual(status, 200)
+                reply = json.loads(raw.decode("utf-8"))
+                self.assertEqual(reply["proof"],
+                                 signed("shopA" + "https://shop.example.com" + "SwagCompleteApp", app_secret))
+                secret = reply["secret"]
+                confirm = base + urllib.parse.urlparse(reply["confirmation_url"]).path
+                body = json.dumps({"apiKey": "k", "secretKey": "s", "timestamp": "1700000001",
+                                   "shopUrl": "https://shop.example.com", "shopId": "shopA"}).encode("utf-8")
+
+                # Before the confirmation the shop is not trusted.
+                hook = json.dumps({"source": {"url": "https://shop.example.com", "shopId": "shopA"},
+                                   "data": {"event": "product.written", "payload": []}}).encode("utf-8")
+                self.assertEqual(http("POST", base + "/webhook/product-written", hook,
+                                      {"shopware-shop-signature": signed(hook, secret)})[0], 401)
+                self.assertEqual(http("POST", confirm, body, {"shopware-shop-signature": signed(body, "x")})[0], 401)
+                self.assertEqual(http("POST", confirm, body, {"shopware-shop-signature": signed(body, secret)})[0], 204)
+
+                self.assertEqual(http("POST", base + "/webhook/product-written", hook,
+                                      {"shopware-shop-signature": signed(hook, "x")})[0], 401)
+                self.assertIn(http("POST", base + "/webhook/product-written", hook,
+                                   {"shopware-shop-signature": signed(hook, secret)})[0], (200, 204))
+                other = hook.replace(b"shopA", b"shopB")
+                self.assertEqual(http("POST", base + "/webhook/product-written", other,
+                                      {"shopware-shop-signature": signed(other, secret)})[0], 401)
+
+                action = json.dumps({"source": {"url": "https://shop.example.com", "shopId": "shopA"},
+                                     "data": {"ids": ["1"], "entity": "product", "action": "syncBrand"}}).encode("utf-8")
+                status, headers, raw = http("POST", base + "/action/sync-brand", action,
+                                            {"shopware-shop-signature": signed(action, secret)})
+                self.assertEqual(status, 200)
+                self.assertEqual(headers["shopware-app-signature"], signed(raw, secret))
+                self.assertEqual(json.loads(raw.decode("utf-8"))["actionType"], "notification")
+
+                tool = json.dumps({"tool": "find-brand", "arguments": {"name": "x"},
+                                   "source": {"url": "https://shop.example.com", "shopId": "shopA",
+                                              "appVersion": "2.0.0"}}).encode("utf-8")
+                status, headers, raw = http("POST", base + "/mcp/find-brand", tool,
+                                            {"shopware-shop-signature": signed(tool, secret)})
+                self.assertEqual(status, 200)
+                answer = json.loads(raw.decode("utf-8"))                # the stub says what it is
+                self.assertEqual((answer["success"], "find-brand" in answer["error"]), (False, True), answer)
+                self.assertEqual(headers["shopware-app-signature"], signed(raw, secret))
+
+                frame = "shop-id=shopA&shop-url=https%3A%2F%2Fshop.example.com&timestamp=1700000002&sw-version=6.7.0.0"
+                self.assertEqual(http("GET", "%s/admin/dashboard?%s&shopware-shop-signature=%s"
+                                      % (base, frame, signed(frame, "x")))[0], 401)
+                self.assertEqual(http("GET", "%s/admin/dashboard?%s&shopware-shop-signature=%s"
+                                      % (base, frame, signed(frame, secret)))[0], 200)
+
+                # A registered shop registers again only with its current secret, and gets a new one.
+                self.assertEqual(http("GET", url, headers={"shopware-app-signature": signed(query, app_secret)})[0], 401)
+                status, _, raw = http("GET", url, headers={"shopware-app-signature": signed(query, app_secret),
+                                                           "shopware-shop-signature": signed(query, secret)})
+                self.assertEqual(status, 200)
+                self.assertNotEqual(json.loads(raw.decode("utf-8"))["secret"], secret)
+                self.assertEqual(http("POST", base + "/not-declared", b"{}")[0], 404)
+            finally:
+                server.shutdown()
+                server.server_close()
+                if quiet is None:
+                    del os.environ["QUIET"]
+                else:
+                    os.environ["QUIET"] = quiet
+
+    def test_a_plugin_backend_names_what_it_takes_over(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app, files = self.write(PLUGIN, tmp)
+            self.assertIn("PORTING.md", files)
+            self.assertTrue(any(p.startswith("legacy/") and p.endswith(".php") for p in files))
+            handlers = files["handlers.py"]
+            handlers = handlers.decode("utf-8") if isinstance(handlers, bytes) else handlers
+            self.assertIn("OrderSubscriber", handlers)
+            self.assertIn("def job_", handlers)
+            compile(handlers, "handlers.py", "exec")
+            listed = json.loads(files["endpoints.json"] if isinstance(files["endpoints.json"], str)
+                                else files["endpoints.json"].decode("utf-8"))
+            self.assertTrue(listed)
+
+    def test_cli_keeps_handlers_that_were_edited(self):
+        def run(*args):
+            return subprocess.run([sys.executable, "-m", "zx"] + list(args), cwd=ROOT, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(run("backend", COMPLETE, "-o", tmp).returncode, 0)
+            handlers = os.path.join(tmp, "SwagCompleteApp.backend", "handlers.py")
+            self.assertTrue(os.path.exists(os.path.join(tmp, "SwagCompleteApp.backend", "server.py")))
+            with open(handlers, "a") as fh:
+                fh.write("\n# my work\n")
+            self.assertEqual(run("backend", COMPLETE, "-o", tmp).returncode, 0)
+            with open(handlers) as fh:
+                self.assertIn("# my work", fh.read())
+            self.assertEqual(run("backend", COMPLETE, "-o", tmp, "--force").returncode, 0)
+            with open(handlers) as fh:
+                self.assertNotIn("# my work", fh.read())
 
 
 class Kernel(unittest.TestCase):

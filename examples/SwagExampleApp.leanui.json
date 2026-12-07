@@ -11,7 +11,7 @@
    "docComment": "Where a capability runs.",
    "id": "zx_01fba6c977be",
    "name": "ZxTier",
-   "x": 14480,
+   "x": 18680,
    "y": 110
   },
   {
@@ -24,7 +24,7 @@
    "docComment": "What the projection to an app decided for a capability.",
    "id": "zx_c63a9bf286da",
    "name": "ZxVerdict",
-   "x": 14480,
+   "x": 18680,
    "y": 230
   },
   {
@@ -37,7 +37,7 @@
    "docComment": "One capability. events, needs and grants index zxEventNames and zxPrivilegeNames.",
    "id": "zx_bb1de989aae3",
    "name": "ZxCap",
-   "x": 14480,
+   "x": 18680,
    "y": 350
   },
   {
@@ -50,7 +50,7 @@
    "docComment": "",
    "id": "zx_d9f75fb3d3b9",
    "name": "zxAll",
-   "x": 14980,
+   "x": 19180,
    "y": 110
   },
   {
@@ -63,7 +63,7 @@
    "docComment": "",
    "id": "zx_b391fd000141",
    "name": "zxHas",
-   "x": 14980,
+   "x": 19180,
    "y": 230
   },
   {
@@ -76,7 +76,7 @@
    "docComment": "",
    "id": "zx_7fca06c673b0",
    "name": "zxSubset",
-   "x": 14980,
+   "x": 19180,
    "y": 350
   },
   {
@@ -89,7 +89,7 @@
    "docComment": "",
    "id": "zx_2688a2ae7151",
    "name": "zxSame",
-   "x": 14980,
+   "x": 19180,
    "y": 470
   },
   {
@@ -102,7 +102,7 @@
    "docComment": "",
    "id": "zx_90beb13a43d9",
    "name": "zxEvents",
-   "x": 14980,
+   "x": 19180,
    "y": 590
   },
   {
@@ -115,7 +115,7 @@
    "docComment": "",
    "id": "zx_6a6086566b0d",
    "name": "zxGrants",
-   "x": 14980,
+   "x": 19180,
    "y": 710
   },
   {
@@ -128,7 +128,7 @@
    "docComment": "",
    "id": "zx_090b9c4d01c5",
    "name": "zxAbove",
-   "x": 14980,
+   "x": 19180,
    "y": 830
   },
   {
@@ -141,7 +141,7 @@
    "docComment": "",
    "id": "zx_4fc9054c9913",
    "name": "zxCloudSafe",
-   "x": 14980,
+   "x": 19180,
    "y": 950
   },
   {
@@ -154,7 +154,7 @@
    "docComment": "",
    "id": "zx_c399989a4cae",
    "name": "zxUnderstood",
-   "x": 14980,
+   "x": 19180,
    "y": 1070
   },
   {
@@ -167,7 +167,7 @@
    "docComment": "",
    "id": "zx_1c25cdde1563",
    "name": "zxSettled",
-   "x": 14980,
+   "x": 19180,
    "y": 1190
   },
   {
@@ -180,7 +180,7 @@
    "docComment": "",
    "id": "zx_ebefb364d47e",
    "name": "zxDeferred",
-   "x": 14980,
+   "x": 19180,
    "y": 1310
   },
   {
@@ -193,7 +193,7 @@
    "docComment": "",
    "id": "zx_4bb3b861ba5a",
    "name": "zxKeepsEvents",
-   "x": 14980,
+   "x": 19180,
    "y": 1430
   },
   {
@@ -206,7 +206,7 @@
    "docComment": "",
    "id": "zx_8cd54a997b3c",
    "name": "zxMayAccess",
-   "x": 15240,
+   "x": 19440,
    "y": 110
   },
   {
@@ -219,7 +219,7 @@
    "docComment": "Event behind each event number.",
    "id": "zx_569a79552119",
    "name": "zxEventNames",
-   "x": 15740,
+   "x": 19940,
    "y": 110
   },
   {
@@ -228,11 +228,11 @@
    "declKind": "def",
    "params": "",
    "returnType": "List (Nat × String)",
-   "body": "[\n  (1, \"product:read\"),\n  (2, \"order:read\"),\n  (3, \"custom_entity_blog:create\"),\n  (4, \"product:update\"),\n  (5, \"customer:read\")\n]",
+   "body": "[\n  (1, \"product:read\"),\n  (2, \"order:read\"),\n  (3, \"custom_entity_blog:create\"),\n  (4, \"custom_entity_blog:read\"),\n  (5, \"product:update\"),\n  (6, \"system_config:read\"),\n  (7, \"customer:read\")\n]",
    "docComment": "Privilege behind each privilege number.",
    "id": "zx_384d9cde58bb",
    "name": "zxPrivilegeNames",
-   "x": 15740,
+   "x": 19940,
    "y": 230
   },
   {
@@ -241,11 +241,11 @@
    "declKind": "def",
    "params": "",
    "returnType": "String",
-   "body": "\"574ba888f1480c9396cdd4966152733f037da3acd51f328a5c17dc5a3d3805dc\"",
+   "body": "\"9099ffc96774ab7e7502a9a4968f383079232017c4cf15aacf0368cabb4a949a\"",
    "docComment": "Digest of the package that was read.",
    "id": "zx_bf85d9e73a9c",
    "name": "zxSourceDigest",
-   "x": 15740,
+   "x": 19940,
    "y": 350
   },
   {
@@ -254,12 +254,25 @@
    "declKind": "def",
    "params": "",
    "returnType": "String",
-   "body": "\"574ba888f1480c9396cdd4966152733f037da3acd51f328a5c17dc5a3d3805dc\"",
+   "body": "\"9099ffc96774ab7e7502a9a4968f383079232017c4cf15aacf0368cabb4a949a\"",
    "docComment": "Digest of the package this document compiles to.",
    "id": "zx_31f12b217466",
    "name": "zxOutputDigest",
-   "x": 15740,
+   "x": 19940,
    "y": 470
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "String",
+   "body": "\"shopware/shopware@d4111d6908\"",
+   "docComment": "The Shopware version whose events, entities and hooks this document was checked against.",
+   "id": "zx_e3fa67ae2be4",
+   "name": "zxShopware",
+   "x": 19940,
+   "y": 590
   },
   {
    "category": "lean",
@@ -271,8 +284,8 @@
    "docComment": "Events the target receives as webhooks.",
    "id": "zx_cf0e1fdb4af1",
    "name": "zxHooked",
-   "x": 15740,
-   "y": 590
+   "x": 19940,
+   "y": 710
   },
   {
    "category": "lean",
@@ -284,8 +297,8 @@
    "docComment": "Events the extension dispatches itself.",
    "id": "zx_98c8f6e92fd0",
    "name": "zxInternalEvents",
-   "x": 15740,
-   "y": 710
+   "x": 19940,
+   "y": 830
   },
   {
    "category": "lean",
@@ -293,12 +306,25 @@
    "declKind": "def",
    "params": "",
    "returnType": "List Nat",
-   "body": "[1, 2, 3, 4]",
+   "body": "[1, 2, 3, 4, 5, 6]",
    "docComment": "Privileges the target grants.",
    "id": "zx_62c250057b88",
    "name": "zxGranted",
-   "x": 15740,
-   "y": 830
+   "x": 19940,
+   "y": 950
+  },
+  {
+   "category": "lean",
+   "kind": "lean_def",
+   "declKind": "def",
+   "params": "",
+   "returnType": "List Nat",
+   "body": "[1, 2, 3]",
+   "docComment": "Events of zxEventNames that the Shopware version in zxShopware offers to webhooks.",
+   "id": "zx_c409fd8bf17b",
+   "name": "zxOffered",
+   "x": 19940,
+   "y": 1070
   },
   {
    "category": "lean",
@@ -310,7 +336,7 @@
    "docComment": "app.meta, declarative",
    "id": "zx_cc50a57e354d",
    "name": "cap_meta_SwagExampleApp",
-   "x": 16240,
+   "x": 20440,
    "y": 110
   },
   {
@@ -323,7 +349,7 @@
    "docComment": "app.setup, remote",
    "id": "zx_28825ee34701",
    "name": "cap_setup_setup",
-   "x": 16240,
+   "x": 20440,
    "y": 230
   },
   {
@@ -336,7 +362,7 @@
    "docComment": "app.action-button, remote",
    "id": "zx_a9bcc74121e1",
    "name": "cap_action_button_syncProduct",
-   "x": 16240,
+   "x": 20440,
    "y": 350
   },
   {
@@ -349,7 +375,7 @@
    "docComment": "app.admin-module, remote",
    "id": "zx_aeae9297fa32",
    "name": "cap_admin_module_exampleModule",
-   "x": 16240,
+   "x": 20440,
    "y": 470
   },
   {
@@ -362,7 +388,7 @@
    "docComment": "app.main-module, remote",
    "id": "zx_c1f94ee16dd1",
    "name": "cap_main_module_main_module",
-   "x": 16240,
+   "x": 20440,
    "y": 590
   },
   {
@@ -375,7 +401,7 @@
    "docComment": "app.base-app-url, remote",
    "id": "zx_b9ecd4902b6e",
    "name": "cap_base_app_url_base_app_url",
-   "x": 16240,
+   "x": 20440,
    "y": 710
   },
   {
@@ -388,7 +414,7 @@
    "docComment": "app.storefront, declarative",
    "id": "zx_c0a9352f2c39",
    "name": "cap_storefront_storefront",
-   "x": 16240,
+   "x": 20440,
    "y": 830
   },
   {
@@ -397,11 +423,11 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 8,\n  ref := \"app.permissions:permissions\",\n  kind := \"app.permissions\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"read.0\", \"product\"),\n    (\"read.1\", \"order\"),\n    (\"update.0\", \"product\"),\n    (\"create.0\", \"custom_entity_blog\"),\n    (\"permission.0\", \"system_config:read\"),\n    (\"_order.0\", \"read\"),\n    (\"_order.1\", \"update\"),\n    (\"_order.2\", \"read\"),\n    (\"_order.3\", \"create\"),\n    (\"_order.4\", \"permission\")\n  ],\n  events := [],\n  needs := [],\n  grants := [1, 2, 3, 4] }",
+   "body": "{ key := 8,\n  ref := \"app.permissions:permissions\",\n  kind := \"app.permissions\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"read.0\", \"product\"),\n    (\"read.1\", \"order\"),\n    (\"update.0\", \"product\"),\n    (\"create.0\", \"custom_entity_blog\"),\n    (\"permission.0\", \"system_config:read\"),\n    (\"_order.0\", \"read\"),\n    (\"_order.1\", \"update\"),\n    (\"_order.2\", \"read\"),\n    (\"_order.3\", \"create\"),\n    (\"_order.4\", \"permission\")\n  ],\n  events := [],\n  needs := [],\n  grants := [1, 2, 3, 4, 5, 6] }",
    "docComment": "app.permissions, declarative",
    "id": "zx_f67010c31cf6",
    "name": "cap_permissions_permissions",
-   "x": 16240,
+   "x": 20440,
    "y": 950
   },
   {
@@ -414,7 +440,7 @@
    "docComment": "app.allowed-hosts, declarative",
    "id": "zx_788475882a7d",
    "name": "cap_allowed_hosts_allowed_hosts",
-   "x": 16240,
+   "x": 20440,
    "y": 1070
   },
   {
@@ -427,7 +453,7 @@
    "docComment": "app.custom-field-set, declarative",
    "id": "zx_2a6e414de06d",
    "name": "cap_custom_field_set_swag_example_set",
-   "x": 16240,
+   "x": 20440,
    "y": 1190
   },
   {
@@ -440,7 +466,7 @@
    "docComment": "app.webhook, remote",
    "id": "zx_508471908d10",
    "name": "cap_webhook_product_written",
-   "x": 16240,
+   "x": 20440,
    "y": 1310
   },
   {
@@ -449,11 +475,11 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 12,\n  ref := \"app.webhook:order-placed\",\n  kind := \"app.webhook\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"order-placed\"),\n    (\"url\", \"https://app.example.com/hook/order\"),\n    (\"event\", \"checkout.order.placed\")\n  ],\n  events := [2],\n  needs := [],\n  grants := [] }",
+   "body": "{ key := 12,\n  ref := \"app.webhook:order-placed\",\n  kind := \"app.webhook\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"order-placed\"),\n    (\"url\", \"https://app.example.com/hook/order\"),\n    (\"event\", \"checkout.order.placed\")\n  ],\n  events := [2],\n  needs := [2],\n  grants := [] }",
    "docComment": "app.webhook, remote",
    "id": "zx_8e0df8b14f05",
    "name": "cap_webhook_order_placed",
-   "x": 16240,
+   "x": 20440,
    "y": 1430
   },
   {
@@ -462,11 +488,11 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 13,\n  ref := \"app.webhook:customer-written\",\n  kind := \"app.webhook\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"customer-written\"),\n    (\"url\", \"https://app.example.com/hook/customer\"),\n    (\"event\", \"customer.written\"),\n    (\"onlyLiveVersion\", \"true\")\n  ],\n  events := [3],\n  needs := [5],\n  grants := [] }",
+   "body": "{ key := 13,\n  ref := \"app.webhook:customer-written\",\n  kind := \"app.webhook\",\n  tier := ZxTier.tRemote,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"customer-written\"),\n    (\"url\", \"https://app.example.com/hook/customer\"),\n    (\"event\", \"customer.written\"),\n    (\"onlyLiveVersion\", \"true\")\n  ],\n  events := [3],\n  needs := [7],\n  grants := [] }",
    "docComment": "app.webhook, remote",
    "id": "zx_6da9fedbb88c",
    "name": "cap_webhook_customer_written",
-   "x": 16500,
+   "x": 20700,
    "y": 110
   },
   {
@@ -479,7 +505,7 @@
    "docComment": "app.cookie, declarative",
    "id": "zx_de769281923f",
    "name": "cap_cookie_swag_example",
-   "x": 16500,
+   "x": 20700,
    "y": 230
   },
   {
@@ -492,7 +518,7 @@
    "docComment": "app.cookie-group, declarative",
    "id": "zx_580d2572294f",
    "name": "cap_cookie_group_example_cookie_group",
-   "x": 16500,
+   "x": 20700,
    "y": 350
   },
   {
@@ -505,7 +531,7 @@
    "docComment": "app.payment-method, remote",
    "id": "zx_92f3218a60dd",
    "name": "cap_payment_method_examplePay",
-   "x": 16500,
+   "x": 20700,
    "y": 470
   },
   {
@@ -518,7 +544,7 @@
    "docComment": "app.rule-condition, sandbox",
    "id": "zx_2b3f3b44f2e6",
    "name": "cap_rule_condition_swag_first_name",
-   "x": 16500,
+   "x": 20700,
    "y": 590
   },
   {
@@ -531,7 +557,7 @@
    "docComment": "app.tax-provider, remote",
    "id": "zx_8cca8f55e5db",
    "name": "cap_tax_provider_Example_tax",
-   "x": 16500,
+   "x": 20700,
    "y": 710
   },
   {
@@ -544,7 +570,7 @@
    "docComment": "app.gateways, remote",
    "id": "zx_0f839da000a9",
    "name": "cap_gateways_gateways",
-   "x": 16500,
+   "x": 20700,
    "y": 830
   },
   {
@@ -557,7 +583,7 @@
    "docComment": "app.fragment, declarative",
    "id": "zx_9d065a844ce6",
    "name": "cap_fragment_future_section",
-   "x": 16500,
+   "x": 20700,
    "y": 950
   },
   {
@@ -570,7 +596,7 @@
    "docComment": "app.custom-entity, declarative",
    "id": "zx_52e2b01a5be0",
    "name": "cap_custom_entity_custom_entity_blog",
-   "x": 16500,
+   "x": 20700,
    "y": 1070
   },
   {
@@ -579,11 +605,11 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 22,\n  ref := \"app.custom-entity:custom_entity_blog_comment\",\n  kind := \"app.custom-entity\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"custom_entity_blog_comment\"),\n    (\"fields.string.@name\", \"author_name\"),\n    (\"fields.string.@required\", \"true\"),\n    (\"fields.many-to-one.@name\", \"blog\"),\n    (\"fields.many-to-one.@reference\", \"custom_entity_blog\"),\n    (\"fields.many-to-one.@required\", \"true\"),\n    (\"fields.many-to-one.@on-delete\", \"cascade\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "body": "{ key := 22,\n  ref := \"app.custom-entity:custom_entity_blog_comment\",\n  kind := \"app.custom-entity\",\n  tier := ZxTier.tDeclarative,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"name\", \"custom_entity_blog_comment\"),\n    (\"fields.string.@name\", \"author_name\"),\n    (\"fields.string.@required\", \"true\"),\n    (\"fields.string.@store-api-aware\", \"true\"),\n    (\"fields.many-to-one.@name\", \"blog\"),\n    (\"fields.many-to-one.@reference\", \"custom_entity_blog\"),\n    (\"fields.many-to-one.@required\", \"true\"),\n    (\"fields.many-to-one.@store-api-aware\", \"true\"),\n    (\"fields.many-to-one.@on-delete\", \"cascade\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
    "docComment": "app.custom-entity, declarative",
    "id": "zx_e887952642b9",
    "name": "cap_custom_entity_custom_entity_blog_comment",
-   "x": 16500,
+   "x": 20700,
    "y": 1190
   },
   {
@@ -596,7 +622,7 @@
    "docComment": "app.flow-trigger, declarative",
    "id": "zx_a5cf3eb23691",
    "name": "cap_flow_trigger_swag_blog_published",
-   "x": 16500,
+   "x": 20700,
    "y": 1310
   },
   {
@@ -609,7 +635,7 @@
    "docComment": "app.flow-action, remote",
    "id": "zx_599a91e0dfc5",
    "name": "cap_flow_action_slackmessage",
-   "x": 16500,
+   "x": 20700,
    "y": 1430
   },
   {
@@ -622,7 +648,7 @@
    "docComment": "app.cms-block, declarative",
    "id": "zx_c5d2bfa8cf7d",
    "name": "cap_cms_block_swag_image_text_reversed",
-   "x": 16760,
+   "x": 20960,
    "y": 110
   },
   {
@@ -635,7 +661,7 @@
    "docComment": "config.card, declarative",
    "id": "zx_4bc9e7e83fb9",
    "name": "cap_card_basic",
-   "x": 16760,
+   "x": 20960,
    "y": 230
   },
   {
@@ -648,7 +674,7 @@
    "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
    "id": "zx_2fac38086d73",
    "name": "cap_script_discount_twig",
-   "x": 16760,
+   "x": 20960,
    "y": 350
   },
   {
@@ -661,7 +687,7 @@
    "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
    "id": "zx_dea3139e7817",
    "name": "cap_script_add_data_twig",
-   "x": 16760,
+   "x": 20960,
    "y": 470
   },
   {
@@ -674,7 +700,7 @@
    "docComment": "app.script, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
    "id": "zx_c43f7ca60bb5",
    "name": "cap_script_custom_condition_twig",
-   "x": 16760,
+   "x": 20960,
    "y": 590
   },
   {
@@ -683,11 +709,11 @@
    "declKind": "def",
    "params": "",
    "returnType": "ZxCap",
-   "body": "{ key := 30,\n  ref := \"storefront.template:storefront/page/product-detail/index.html.twig\",\n  kind := \"storefront.template\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template\", \"storefront/page/product-detail/index.html.twig\"),\n    (\"blocks.0\", \"page_product_detail_headline\"),\n    (\"blocks.1\", \"page_product_detail_tabs\"),\n    (\"extends\", \"@Storefront/storefront/page/product-detail/index.html.twig\"),\n    (\"source\", \"{% sw_extends '@Storefront/storefront/page/product-detail/index.html.twig' %}\\n\\n{% block page_product_detail_headline %}\\n    {{ parent() }}\\n    <p class=\\\"swag-example\\\">{{ 'example.headline'|trans }}</p>\\n{% endblock %}\\n\\n{% block page_product_detail_tabs %}\\n    {{ parent() }}\\n{% endblock %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
+   "body": "{ key := 30,\n  ref := \"storefront.template:storefront/page/product-detail/index.html.twig\",\n  kind := \"storefront.template\",\n  tier := ZxTier.tSandbox,\n  verdict := ZxVerdict.vAuto,\n  props := [\n    (\"template\", \"storefront/page/product-detail/index.html.twig\"),\n    (\"blocks.0\", \"page_product_detail_headline\"),\n    (\"blocks.1\", \"page_product_detail_tabs\"),\n    (\"area\", \"storefront\"),\n    (\"extends\", \"@Storefront/storefront/page/product-detail/index.html.twig\"),\n    (\"overrides.0\", \"page_product_detail_headline\"),\n    (\"overrides.1\", \"page_product_detail_tabs\"),\n    (\"source\", \"{% sw_extends '@Storefront/storefront/page/product-detail/index.html.twig' %}\\n\\n{% block page_product_detail_headline %}\\n    {{ parent() }}\\n    <p class=\\\"swag-example\\\">{{ 'example.headline'|trans }}</p>\\n{% endblock %}\\n\\n{% block page_product_detail_tabs %}\\n    {{ parent() }}\\n{% endblock %}\\n\")\n  ],\n  events := [],\n  needs := [],\n  grants := [] }",
    "docComment": "storefront.template, sandbox. The prop \"source\" is the file's text and can be edited; the others are derived from it",
    "id": "zx_f0105b63fbb9",
    "name": "cap_template_index_html_twig",
-   "x": 16760,
+   "x": 20960,
    "y": 710
   },
   {
@@ -700,7 +726,7 @@
    "docComment": "i18n.snippets, declarative. Derived from code: props are read-only",
    "id": "zx_94759510c1ca",
    "name": "cap_snippets_storefront_de_DE_json",
-   "x": 16760,
+   "x": 20960,
    "y": 830
   },
   {
@@ -713,7 +739,7 @@
    "docComment": "storefront.bundle, sandbox. Derived from code: props are read-only",
    "id": "zx_c95f4cf9dd7d",
    "name": "cap_bundle_storefront",
-   "x": 16760,
+   "x": 20960,
    "y": 950
   },
   {
@@ -726,7 +752,7 @@
    "docComment": "meta.docs, inert. Derived from code: props are read-only",
    "id": "zx_81d045cb5f58",
    "name": "cap_docs_docs",
-   "x": 16760,
+   "x": 20960,
    "y": 1070
   },
   {
@@ -739,7 +765,7 @@
    "docComment": "residual, opaque. Derived from code: props are read-only",
    "id": "zx_3dacb765031c",
    "name": "cap_residual_notes",
-   "x": 16760,
+   "x": 20960,
    "y": 1190
   },
   {
@@ -752,7 +778,7 @@
    "docComment": "The extension as it was read.",
    "id": "zx_637cae33c668",
    "name": "zxSource",
-   "x": 16760,
+   "x": 20960,
    "y": 1310
   },
   {
@@ -765,7 +791,7 @@
    "docComment": "The extension is an app already: source and target are the same.",
    "id": "zx_3e82a238bf36",
    "name": "zxTarget",
-   "x": 17260,
+   "x": 21460,
    "y": 110
   },
   {
@@ -779,7 +805,7 @@
    "description": "zxHooked lists exactly the events the target capabilities declare.",
    "id": "zx_e8baacad56fc",
    "name": "hooked_is_what_the_target_declares",
-   "x": 17760,
+   "x": 21960,
    "y": 110
   },
   {
@@ -793,7 +819,7 @@
    "description": "zxGranted lists exactly the privileges the target capabilities grant.",
    "id": "zx_332315f11ec4",
    "name": "granted_is_what_the_target_declares",
-   "x": 17760,
+   "x": 21960,
    "y": 230
   },
   {
@@ -807,7 +833,7 @@
    "description": "Keys rise strictly, so no two capabilities of a list share one.",
    "id": "zx_2215ebbfc97f",
    "name": "keys_identify_capabilities",
-   "x": 17760,
+   "x": 21960,
    "y": 350
   },
   {
@@ -821,7 +847,7 @@
    "description": "OPEN. Nothing in the target runs native or unknown code inside the shop.",
    "id": "zx_d6b585925fc8",
    "name": "target_is_cloud_safe",
-   "x": 17760,
+   "x": 21960,
    "y": 470
   },
   {
@@ -835,7 +861,7 @@
    "description": "Every event a source capability subscribes to is a webhook of the target or an internal event, unless the capability is deferred (manual, blocked, dropped).",
    "id": "zx_9d42507cbb41",
    "name": "no_event_is_lost",
-   "x": 17760,
+   "x": 21960,
    "y": 590
   },
   {
@@ -849,8 +875,22 @@
    "description": "OPEN. Every privilege a capability needs is granted by the target.",
    "id": "zx_8d6072173b08",
    "name": "data_access_is_granted",
-   "x": 17760,
+   "x": 21960,
    "y": 710
+  },
+  {
+   "category": "lean",
+   "kind": "lean_theorem",
+   "declKind": "theorem",
+   "params": "",
+   "statement": "zxSubset zxHooked zxOffered = true",
+   "proofMode": "tactic",
+   "tactics": "set_option maxRecDepth 1000000 in decide",
+   "description": "Every webhook of the target listens to an event that the Shopware version in zxShopware offers.",
+   "id": "zx_b0233310bf99",
+   "name": "webhooks_exist_in_shopware",
+   "x": 21960,
+   "y": 830
   },
   {
    "category": "lean",
@@ -863,8 +903,8 @@
    "description": "OPEN. No source capability is opaque.",
    "id": "zx_167f98014332",
    "name": "everything_is_understood",
-   "x": 17760,
-   "y": 830
+   "x": 21960,
+   "y": 950
   },
   {
    "category": "lean",
@@ -877,8 +917,8 @@
    "description": "No source capability is left manual or blocked.",
    "id": "zx_a6e3ed826116",
    "name": "migration_is_complete",
-   "x": 17760,
-   "y": 950
+   "x": 21960,
+   "y": 1070
   },
   {
    "category": "lean",
@@ -891,8 +931,8 @@
    "description": "The document compiles back to the package it was read from. The digests are recorded by the recompiler; Lean checks that they agree.",
    "id": "zx_a0e8d9573439",
    "name": "round_trip_is_lossless",
-   "x": 17760,
-   "y": 1070
+   "x": 21960,
+   "y": 1190
   },
   {
    "category": "domain",
@@ -952,7 +992,7 @@
    "description": "Entity of app.custom-entity:custom_entity_blog. Fields can be added, renamed, retyped and removed.",
    "id": "zxv_36f3c0162fc3",
    "name": "custom_entity_blog",
-   "x": 18260,
+   "x": 22460,
    "y": 110
   },
   {
@@ -989,7 +1029,7 @@
    "description": "Entity of app.custom-entity:custom_entity_blog_comment. Fields can be added, renamed, retyped and removed.",
    "id": "zxv_a91e63db08ad",
    "name": "custom_entity_blog_comment",
-   "x": 18260,
+   "x": 22460,
    "y": 350
   },
   {
@@ -1026,6 +1066,51 @@
    "name": "app_description",
    "x": 580,
    "y": 110
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Registration",
+   "subtitle": "Handshake between shop and app backend",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_45192e4903a2",
+   "name": "card_Registration",
+   "x": 15630,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "container",
+   "tag": "section",
+   "layout": "col",
+   "styleVariant": "bordered",
+   "id": "zxv_ecc58cf432bd",
+   "name": "area_data",
+   "x": 14760,
+   "y": 350
+  },
+  {
+   "category": "view",
+   "kind": "text",
+   "tag": "h2",
+   "staticText": "Data",
+   "prefixText": "",
+   "suffixText": "",
+   "id": "zxv_9d1fbd9c20c0",
+   "name": "title_data",
+   "x": 15030,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "app.example.com/register",
+   "variant": "info",
+   "id": "zxv_79a4d815b02e",
+   "name": "registration",
+   "x": 15630,
+   "y": 640
   },
   {
    "category": "view",
@@ -1129,6 +1214,135 @@
   {
    "category": "view",
    "kind": "card",
+   "title": "Templates",
+   "subtitle": "How the app's templates are loaded",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_8a0c6dc86dff",
+   "name": "card_Templates",
+   "x": 4590,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "container",
+   "tag": "section",
+   "layout": "col",
+   "styleVariant": "bordered",
+   "id": "zxv_6b9d0f29fb3a",
+   "name": "area_storefront",
+   "x": 3720,
+   "y": 350
+  },
+  {
+   "category": "view",
+   "kind": "text",
+   "tag": "h2",
+   "staticText": "Storefront",
+   "prefixText": "",
+   "suffixText": "",
+   "id": "zxv_7cfee90db33b",
+   "name": "title_storefront",
+   "x": 3990,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "load priority 100",
+   "variant": "neutral",
+   "id": "zxv_074fe2c8acd1",
+   "name": "template_priority",
+   "x": 4590,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Permissions",
+   "subtitle": "What the app may read and write",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_801ced65b4ab",
+   "name": "card_Permissions",
+   "x": 16230,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "custom_entity_blog: create",
+   "variant": "warning",
+   "id": "zxv_0400af159f2e",
+   "name": "may_custom_entity_blog",
+   "x": 16230,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "order: read",
+   "variant": "info",
+   "id": "zxv_5740aedc33e5",
+   "name": "may_order",
+   "x": 16230,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "product: read, update",
+   "variant": "warning",
+   "id": "zxv_d2862a6fbfeb",
+   "name": "may_product",
+   "x": 16230,
+   "y": 940
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "system_config:read",
+   "variant": "warning",
+   "id": "zxv_13fedb298da8",
+   "name": "may_system_config_read",
+   "x": 16230,
+   "y": 1090
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Allowed hosts",
+   "subtitle": "Hosts the shop may call for this app",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_bbf128cdec82",
+   "name": "card_Allowed_hosts",
+   "x": 16830,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "app.example.com",
+   "variant": "neutral",
+   "id": "zxv_51b85a6958d0",
+   "name": "host_app_example_com",
+   "x": 16830,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "cdn.example.com",
+   "variant": "neutral",
+   "id": "zxv_5700e6764e72",
+   "name": "host_cdn_example_com",
+   "x": 16830,
+   "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "card",
    "title": "Example set",
    "subtitle": "Custom fields on order, product",
    "footerText": "swag_example_set",
@@ -1182,7 +1396,7 @@
    "elevated": true,
    "id": "zxv_e07159523840",
    "name": "card_Webhooks",
-   "x": 9550,
+   "x": 11950,
    "y": 490
   },
   {
@@ -1193,7 +1407,7 @@
    "styleVariant": "bordered",
    "id": "zxv_9f7cb1b8a6d4",
    "name": "area_automation",
-   "x": 8680,
+   "x": 11080,
    "y": 350
   },
   {
@@ -1205,7 +1419,7 @@
    "suffixText": "",
    "id": "zxv_c52175381418",
    "name": "title_automation",
-   "x": 8950,
+   "x": 11350,
    "y": 490
   },
   {
@@ -1215,7 +1429,7 @@
    "variant": "info",
    "id": "zxv_19b9d19356ab",
    "name": "webhook_product_written",
-   "x": 9550,
+   "x": 11950,
    "y": 640
   },
   {
@@ -1225,7 +1439,7 @@
    "variant": "info",
    "id": "zxv_d61d2d2694d5",
    "name": "webhook_order_placed",
-   "x": 9550,
+   "x": 11950,
    "y": 790
   },
   {
@@ -1235,7 +1449,7 @@
    "variant": "info",
    "id": "zxv_3db6340536ce",
    "name": "webhook_customer_written",
-   "x": 9550,
+   "x": 11950,
    "y": 940
   },
   {
@@ -1247,30 +1461,7 @@
    "elevated": true,
    "id": "zxv_d266033bdec6",
    "name": "card_Cookies",
-   "x": 4590,
-   "y": 490
-  },
-  {
-   "category": "view",
-   "kind": "container",
-   "tag": "section",
-   "layout": "col",
-   "styleVariant": "bordered",
-   "id": "zxv_6b9d0f29fb3a",
-   "name": "area_storefront",
-   "x": 3720,
-   "y": 350
-  },
-  {
-   "category": "view",
-   "kind": "text",
-   "tag": "h2",
-   "staticText": "Storefront",
-   "prefixText": "",
-   "suffixText": "",
-   "id": "zxv_7cfee90db33b",
-   "name": "title_storefront",
-   "x": 3990,
+   "x": 5190,
    "y": 490
   },
   {
@@ -1279,7 +1470,7 @@
    "label": "example.cookie.name",
    "id": "zxv_0154631ecda0",
    "name": "cookie_swag_example",
-   "x": 4590,
+   "x": 5190,
    "y": 640
   },
   {
@@ -1291,7 +1482,7 @@
    "elevated": true,
    "id": "zxv_933057a5e2b7",
    "name": "cookies_example_cookie_group",
-   "x": 5190,
+   "x": 5790,
    "y": 490
   },
   {
@@ -1300,7 +1491,7 @@
    "label": "example.cookie.tracking",
    "id": "zxv_27a34d7892d2",
    "name": "cookie_swag_tracking",
-   "x": 5190,
+   "x": 5790,
    "y": 640
   },
   {
@@ -1312,7 +1503,7 @@
    "elevated": true,
    "id": "zxv_30cc308ee9a3",
    "name": "payment_method_examplePay",
-   "x": 7670,
+   "x": 9470,
    "y": 490
   },
   {
@@ -1323,7 +1514,7 @@
    "styleVariant": "bordered",
    "id": "zxv_33070f4a9939",
    "name": "area_checkout",
-   "x": 6800,
+   "x": 8600,
    "y": 350
   },
   {
@@ -1335,7 +1526,7 @@
    "suffixText": "",
    "id": "zxv_dce5bd65be03",
    "name": "title_checkout",
-   "x": 7070,
+   "x": 8870,
    "y": 490
   },
   {
@@ -1345,7 +1536,7 @@
    "variant": "success",
    "id": "zxv_993f16f47ce0",
    "name": "payment_method_kind_examplePay",
-   "x": 7670,
+   "x": 9470,
    "y": 640
   },
   {
@@ -1357,7 +1548,7 @@
    "elevated": true,
    "id": "zxv_6f00862f28d7",
    "name": "rule_swag_first_name",
-   "x": 10150,
+   "x": 12550,
    "y": 490
   },
   {
@@ -1368,7 +1559,7 @@
    "placeholder": "",
    "id": "zxv_4f2ac81eb4cc",
    "name": "rule_swag_first_name_firstName",
-   "x": 10150,
+   "x": 12550,
    "y": 640
   },
   {
@@ -1380,7 +1571,7 @@
    "elevated": true,
    "id": "zxv_cbfff43dd668",
    "name": "tax_provider_exampleTax",
-   "x": 8270,
+   "x": 10070,
    "y": 490
   },
   {
@@ -1390,7 +1581,29 @@
    "variant": "success",
    "id": "zxv_ffe0209d5142",
    "name": "tax_provider_kind_exampleTax",
-   "x": 8270,
+   "x": 10070,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Gateways",
+   "subtitle": "Backend calls during checkout",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_7066aac33984",
+   "name": "card_Gateways",
+   "x": 10670,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "checkout -> app.example.com",
+   "variant": "success",
+   "id": "zxv_410183de7ed9",
+   "name": "gateway_checkout",
+   "x": 10670,
    "y": 640
   },
   {
@@ -1402,30 +1615,7 @@
    "elevated": true,
    "id": "zxv_62687f796e78",
    "name": "data_custom_entity_blog",
-   "x": 13230,
-   "y": 490
-  },
-  {
-   "category": "view",
-   "kind": "container",
-   "tag": "section",
-   "layout": "col",
-   "styleVariant": "bordered",
-   "id": "zxv_ecc58cf432bd",
-   "name": "area_data",
-   "x": 12360,
-   "y": 350
-  },
-  {
-   "category": "view",
-   "kind": "text",
-   "tag": "h2",
-   "staticText": "Data",
-   "prefixText": "",
-   "suffixText": "",
-   "id": "zxv_9d1fbd9c20c0",
-   "name": "title_data",
-   "x": 12630,
+   "x": 17430,
    "y": 490
   },
   {
@@ -1469,7 +1659,7 @@
    "initialRows": [],
    "id": "zxv_c6ef64bc6351",
    "name": "rows_custom_entity_blog",
-   "x": 12960,
+   "x": 17160,
    "y": 640
   },
   {
@@ -1506,7 +1696,7 @@
    ],
    "id": "zxv_2ed487d28f09",
    "name": "table_custom_entity_blog",
-   "x": 13230,
+   "x": 17430,
    "y": 640
   },
   {
@@ -1518,7 +1708,7 @@
    "elevated": true,
    "id": "zxv_a9453e8d4846",
    "name": "data_custom_entity_blog_comment",
-   "x": 13830,
+   "x": 18030,
    "y": 490
   },
   {
@@ -1542,7 +1732,7 @@
    "initialRows": [],
    "id": "zxv_90621e73e7ee",
    "name": "rows_custom_entity_blog_comment",
-   "x": 13560,
+   "x": 17760,
    "y": 640
   },
   {
@@ -1563,7 +1753,7 @@
    ],
    "id": "zxv_d4944ac65146",
    "name": "table_custom_entity_blog_comment",
-   "x": 13830,
+   "x": 18030,
    "y": 640
   },
   {
@@ -1575,7 +1765,7 @@
    "elevated": true,
    "id": "zxv_dc0cd41af741",
    "name": "card_Flow_triggers",
-   "x": 10750,
+   "x": 13150,
    "y": 490
   },
   {
@@ -1585,7 +1775,7 @@
    "variant": "success",
    "id": "zxv_673b7df61f08",
    "name": "trigger_swag_blog_published",
-   "x": 10750,
+   "x": 13150,
    "y": 640
   },
   {
@@ -1597,7 +1787,7 @@
    "elevated": true,
    "id": "zxv_1aa07091a3af",
    "name": "flow_slackmessage",
-   "x": 11350,
+   "x": 13750,
    "y": 490
   },
   {
@@ -1608,7 +1798,7 @@
    "placeholder": "",
    "id": "zxv_1f6f5ea87b4a",
    "name": "flow_slackmessage_message",
-   "x": 11350,
+   "x": 13750,
    "y": 640
   },
   {
@@ -1620,7 +1810,7 @@
    "elevated": true,
    "id": "zxv_3319dab92c9a",
    "name": "cms_swag_image_text_reversed",
-   "x": 5790,
+   "x": 6390,
    "y": 490
   },
   {
@@ -1630,7 +1820,7 @@
    "variant": "info",
    "id": "zxv_d04803bf7279",
    "name": "slot_swag_image_text_reversed_left",
-   "x": 5790,
+   "x": 6390,
    "y": 640
   },
   {
@@ -1640,7 +1830,7 @@
    "variant": "info",
    "id": "zxv_546a35568986",
    "name": "slot_swag_image_text_reversed_right",
-   "x": 5790,
+   "x": 6390,
    "y": 790
   },
   {
@@ -1719,7 +1909,7 @@
    "elevated": true,
    "id": "zxv_05d09534fbb9",
    "name": "card_App_scripts",
-   "x": 11950,
+   "x": 14350,
    "y": 490
   },
   {
@@ -1729,7 +1919,7 @@
    "variant": "warning",
    "id": "zxv_3d719a5f6019",
    "name": "script_cart_discount_twig",
-   "x": 11950,
+   "x": 14350,
    "y": 640
   },
   {
@@ -1739,7 +1929,7 @@
    "variant": "warning",
    "id": "zxv_137d257880c4",
    "name": "script_product_page_loaded_add_data_twig",
-   "x": 11950,
+   "x": 14350,
    "y": 790
   },
   {
@@ -1749,7 +1939,7 @@
    "variant": "warning",
    "id": "zxv_3766f10964f3",
    "name": "script_rule_conditions_custom_condition_twig",
-   "x": 11950,
+   "x": 14350,
    "y": 940
   },
   {
@@ -1761,7 +1951,7 @@
    "elevated": true,
    "id": "zxv_f6e4491bece2",
    "name": "template_index_html_twig",
-   "x": 6390,
+   "x": 6990,
    "y": 490
   },
   {
@@ -1771,7 +1961,7 @@
    "variant": "neutral",
    "id": "zxv_a4fc0b8fa146",
    "name": "block_page_product_detail_headline",
-   "x": 6390,
+   "x": 6990,
    "y": 640
   },
   {
@@ -1781,8 +1971,52 @@
    "variant": "neutral",
    "id": "zxv_2be5e25b7fc0",
    "name": "block_page_product_detail_tabs",
-   "x": 6390,
+   "x": 6990,
    "y": 790
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Snippets",
+   "subtitle": "Translations",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_7ea7be752990",
+   "name": "card_Snippets",
+   "x": 7590,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "de-DE: 4 keys",
+   "variant": "neutral",
+   "id": "zxv_c5b9cb92e117",
+   "name": "snippets_storefront_de_DE_json",
+   "x": 7590,
+   "y": 640
+  },
+  {
+   "category": "view",
+   "kind": "card",
+   "title": "Code",
+   "subtitle": "Source files, carried as they are",
+   "footerText": "",
+   "elevated": true,
+   "id": "zxv_38ec0f753872",
+   "name": "card_Code",
+   "x": 8190,
+   "y": 490
+  },
+  {
+   "category": "view",
+   "kind": "badge",
+   "label": "Storefront JavaScript and styles: 1 files",
+   "variant": "neutral",
+   "id": "zxv_35cfb1266bb3",
+   "name": "code_storefront_bundle",
+   "x": 8190,
+   "y": 640
   },
   {
    "id": "zx_1080106def8c",
@@ -1791,8 +2025,8 @@
    "name": "Shopware view: SwagExampleApp",
    "x": 0,
    "y": 40,
-   "width": 14280,
-   "height": 1140,
+   "width": 18480,
+   "height": 1290,
    "color": "#189eff"
   },
   {
@@ -1800,7 +2034,7 @@
    "category": "organization",
    "kind": "group",
    "name": "Types",
-   "x": 14440,
+   "x": 18640,
    "y": 40,
    "width": 340,
    "height": 470,
@@ -1811,7 +2045,7 @@
    "category": "organization",
    "kind": "group",
    "name": "Rules",
-   "x": 14940,
+   "x": 19140,
    "y": 40,
    "width": 600,
    "height": 1550,
@@ -1822,10 +2056,10 @@
    "category": "organization",
    "kind": "group",
    "name": "Tables",
-   "x": 15700,
+   "x": 19900,
    "y": 40,
    "width": 340,
-   "height": 950,
+   "height": 1190,
    "color": "#64748b"
   },
   {
@@ -1833,7 +2067,7 @@
    "category": "organization",
    "kind": "group",
    "name": "Source: SwagExampleApp",
-   "x": 16200,
+   "x": 20400,
    "y": 40,
    "width": 860,
    "height": 1550,
@@ -1844,7 +2078,7 @@
    "category": "organization",
    "kind": "group",
    "name": "Target app",
-   "x": 17220,
+   "x": 21420,
    "y": 40,
    "width": 340,
    "height": 230,
@@ -1855,10 +2089,10 @@
    "category": "organization",
    "kind": "group",
    "name": "Proof obligations",
-   "x": 17720,
+   "x": 21920,
    "y": 40,
    "width": 340,
-   "height": 1190,
+   "height": 1310,
    "color": "#16a34a"
   },
   {
@@ -1866,7 +2100,7 @@
    "category": "organization",
    "kind": "group",
    "name": "Entities",
-   "x": 18220,
+   "x": 22420,
    "y": 40,
    "width": 340,
    "height": 590,
@@ -2233,20 +2467,34 @@
   },
   {
    "id": "e52",
+   "fromNode": "zx_cf0e1fdb4af1",
+   "fromPort": "fn",
+   "toNode": "zx_b0233310bf99",
+   "toPort": "deps"
+  },
+  {
+   "id": "e53",
+   "fromNode": "zx_c409fd8bf17b",
+   "fromPort": "fn",
+   "toNode": "zx_b0233310bf99",
+   "toPort": "deps"
+  },
+  {
+   "id": "e54",
    "fromNode": "zx_637cae33c668",
    "fromPort": "fn",
    "toNode": "zx_167f98014332",
    "toPort": "deps"
   },
   {
-   "id": "e53",
+   "id": "e55",
    "fromNode": "zx_637cae33c668",
    "fromPort": "fn",
    "toNode": "zx_a6e3ed826116",
    "toPort": "deps"
   },
   {
-   "id": "e54",
+   "id": "e56",
    "fromNode": "zx_637cae33c668",
    "fromPort": "fn",
    "toNode": "zx_a0e8d9573439",
@@ -2270,427 +2518,553 @@
    "id": "v3",
    "fromNode": "zxv_dc76e9f0c000",
    "fromPort": "children",
-   "toNode": "zxv_2d22afbb5ebd",
-   "toPort": "parent"
-  },
-  {
-   "id": "v4",
-   "fromNode": "zxv_2d22afbb5ebd",
-   "fromPort": "children",
-   "toNode": "zxv_7a6d96ec1fe6",
-   "toPort": "parent"
-  },
-  {
-   "id": "v5",
-   "fromNode": "zxv_2d22afbb5ebd",
-   "fromPort": "children",
-   "toNode": "zxv_c5987183f3ad",
-   "toPort": "parent"
-  },
-  {
-   "id": "v6",
-   "fromNode": "zxv_c5987183f3ad",
-   "fromPort": "children",
-   "toNode": "zxv_ca8e63cc86a6",
-   "toPort": "parent"
-  },
-  {
-   "id": "v7",
-   "fromNode": "zxv_c5987183f3ad",
-   "fromPort": "children",
-   "toNode": "zxv_6f1cd47154c0",
-   "toPort": "parent"
-  },
-  {
-   "id": "v8",
-   "fromNode": "zxv_2d22afbb5ebd",
-   "fromPort": "children",
-   "toNode": "zxv_43d30740d6b4",
-   "toPort": "parent"
-  },
-  {
-   "id": "v9",
-   "fromNode": "zxv_43d30740d6b4",
-   "fromPort": "children",
-   "toNode": "zxv_e9f11c5a4d26",
-   "toPort": "parent"
-  },
-  {
-   "id": "v10",
-   "fromNode": "zxv_2d22afbb5ebd",
-   "fromPort": "children",
-   "toNode": "zxv_f7787f1c798d",
-   "toPort": "parent"
-  },
-  {
-   "id": "v11",
-   "fromNode": "zxv_f7787f1c798d",
-   "fromPort": "children",
-   "toNode": "zxv_2940776a95d0",
-   "toPort": "parent"
-  },
-  {
-   "id": "v12",
-   "fromNode": "zxv_2d22afbb5ebd",
-   "fromPort": "children",
-   "toNode": "zxv_21c84a748dfd",
-   "toPort": "parent"
-  },
-  {
-   "id": "v13",
-   "fromNode": "zxv_21c84a748dfd",
-   "fromPort": "children",
-   "toNode": "zxv_cd2beca9bf99",
-   "toPort": "parent"
-  },
-  {
-   "id": "v14",
-   "fromNode": "zxv_21c84a748dfd",
-   "fromPort": "children",
-   "toNode": "zxv_d0affd50773e",
-   "toPort": "parent"
-  },
-  {
-   "id": "v15",
-   "fromNode": "zxv_21c84a748dfd",
-   "fromPort": "children",
-   "toNode": "zxv_308d30ff22eb",
-   "toPort": "parent"
-  },
-  {
-   "id": "v16",
-   "fromNode": "zxv_dc76e9f0c000",
-   "fromPort": "children",
-   "toNode": "zxv_9f7cb1b8a6d4",
-   "toPort": "parent"
-  },
-  {
-   "id": "v17",
-   "fromNode": "zxv_9f7cb1b8a6d4",
-   "fromPort": "children",
-   "toNode": "zxv_c52175381418",
-   "toPort": "parent"
-  },
-  {
-   "id": "v18",
-   "fromNode": "zxv_9f7cb1b8a6d4",
-   "fromPort": "children",
-   "toNode": "zxv_e07159523840",
-   "toPort": "parent"
-  },
-  {
-   "id": "v19",
-   "fromNode": "zxv_e07159523840",
-   "fromPort": "children",
-   "toNode": "zxv_19b9d19356ab",
-   "toPort": "parent"
-  },
-  {
-   "id": "v20",
-   "fromNode": "zxv_e07159523840",
-   "fromPort": "children",
-   "toNode": "zxv_d61d2d2694d5",
-   "toPort": "parent"
-  },
-  {
-   "id": "v21",
-   "fromNode": "zxv_e07159523840",
-   "fromPort": "children",
-   "toNode": "zxv_3db6340536ce",
-   "toPort": "parent"
-  },
-  {
-   "id": "v22",
-   "fromNode": "zxv_dc76e9f0c000",
-   "fromPort": "children",
-   "toNode": "zxv_6b9d0f29fb3a",
-   "toPort": "parent"
-  },
-  {
-   "id": "v23",
-   "fromNode": "zxv_6b9d0f29fb3a",
-   "fromPort": "children",
-   "toNode": "zxv_7cfee90db33b",
-   "toPort": "parent"
-  },
-  {
-   "id": "v24",
-   "fromNode": "zxv_6b9d0f29fb3a",
-   "fromPort": "children",
-   "toNode": "zxv_d266033bdec6",
-   "toPort": "parent"
-  },
-  {
-   "id": "v25",
-   "fromNode": "zxv_d266033bdec6",
-   "fromPort": "children",
-   "toNode": "zxv_0154631ecda0",
-   "toPort": "parent"
-  },
-  {
-   "id": "v26",
-   "fromNode": "zxv_6b9d0f29fb3a",
-   "fromPort": "children",
-   "toNode": "zxv_933057a5e2b7",
-   "toPort": "parent"
-  },
-  {
-   "id": "v27",
-   "fromNode": "zxv_933057a5e2b7",
-   "fromPort": "children",
-   "toNode": "zxv_27a34d7892d2",
-   "toPort": "parent"
-  },
-  {
-   "id": "v28",
-   "fromNode": "zxv_dc76e9f0c000",
-   "fromPort": "children",
-   "toNode": "zxv_33070f4a9939",
-   "toPort": "parent"
-  },
-  {
-   "id": "v29",
-   "fromNode": "zxv_33070f4a9939",
-   "fromPort": "children",
-   "toNode": "zxv_dce5bd65be03",
-   "toPort": "parent"
-  },
-  {
-   "id": "v30",
-   "fromNode": "zxv_33070f4a9939",
-   "fromPort": "children",
-   "toNode": "zxv_30cc308ee9a3",
-   "toPort": "parent"
-  },
-  {
-   "id": "v31",
-   "fromNode": "zxv_30cc308ee9a3",
-   "fromPort": "children",
-   "toNode": "zxv_993f16f47ce0",
-   "toPort": "parent"
-  },
-  {
-   "id": "v32",
-   "fromNode": "zxv_9f7cb1b8a6d4",
-   "fromPort": "children",
-   "toNode": "zxv_6f00862f28d7",
-   "toPort": "parent"
-  },
-  {
-   "id": "v33",
-   "fromNode": "zxv_6f00862f28d7",
-   "fromPort": "children",
-   "toNode": "zxv_4f2ac81eb4cc",
-   "toPort": "parent"
-  },
-  {
-   "id": "v34",
-   "fromNode": "zxv_33070f4a9939",
-   "fromPort": "children",
-   "toNode": "zxv_cbfff43dd668",
-   "toPort": "parent"
-  },
-  {
-   "id": "v35",
-   "fromNode": "zxv_cbfff43dd668",
-   "fromPort": "children",
-   "toNode": "zxv_ffe0209d5142",
-   "toPort": "parent"
-  },
-  {
-   "id": "v36",
-   "fromNode": "zxv_dc76e9f0c000",
-   "fromPort": "children",
    "toNode": "zxv_ecc58cf432bd",
    "toPort": "parent"
   },
   {
-   "id": "v37",
+   "id": "v4",
    "fromNode": "zxv_ecc58cf432bd",
    "fromPort": "children",
    "toNode": "zxv_9d1fbd9c20c0",
    "toPort": "parent"
   },
   {
-   "id": "v38",
+   "id": "v5",
    "fromNode": "zxv_ecc58cf432bd",
    "fromPort": "children",
-   "toNode": "zxv_62687f796e78",
+   "toNode": "zxv_45192e4903a2",
+   "toPort": "parent"
+  },
+  {
+   "id": "v6",
+   "fromNode": "zxv_45192e4903a2",
+   "fromPort": "children",
+   "toNode": "zxv_79a4d815b02e",
+   "toPort": "parent"
+  },
+  {
+   "id": "v7",
+   "fromNode": "zxv_dc76e9f0c000",
+   "fromPort": "children",
+   "toNode": "zxv_2d22afbb5ebd",
+   "toPort": "parent"
+  },
+  {
+   "id": "v8",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_7a6d96ec1fe6",
+   "toPort": "parent"
+  },
+  {
+   "id": "v9",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_c5987183f3ad",
+   "toPort": "parent"
+  },
+  {
+   "id": "v10",
+   "fromNode": "zxv_c5987183f3ad",
+   "fromPort": "children",
+   "toNode": "zxv_ca8e63cc86a6",
+   "toPort": "parent"
+  },
+  {
+   "id": "v11",
+   "fromNode": "zxv_c5987183f3ad",
+   "fromPort": "children",
+   "toNode": "zxv_6f1cd47154c0",
+   "toPort": "parent"
+  },
+  {
+   "id": "v12",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_43d30740d6b4",
+   "toPort": "parent"
+  },
+  {
+   "id": "v13",
+   "fromNode": "zxv_43d30740d6b4",
+   "fromPort": "children",
+   "toNode": "zxv_e9f11c5a4d26",
+   "toPort": "parent"
+  },
+  {
+   "id": "v14",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_f7787f1c798d",
+   "toPort": "parent"
+  },
+  {
+   "id": "v15",
+   "fromNode": "zxv_f7787f1c798d",
+   "fromPort": "children",
+   "toNode": "zxv_2940776a95d0",
+   "toPort": "parent"
+  },
+  {
+   "id": "v16",
+   "fromNode": "zxv_dc76e9f0c000",
+   "fromPort": "children",
+   "toNode": "zxv_6b9d0f29fb3a",
+   "toPort": "parent"
+  },
+  {
+   "id": "v17",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_7cfee90db33b",
+   "toPort": "parent"
+  },
+  {
+   "id": "v18",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_8a0c6dc86dff",
+   "toPort": "parent"
+  },
+  {
+   "id": "v19",
+   "fromNode": "zxv_8a0c6dc86dff",
+   "fromPort": "children",
+   "toNode": "zxv_074fe2c8acd1",
+   "toPort": "parent"
+  },
+  {
+   "id": "v20",
+   "fromNode": "zxv_ecc58cf432bd",
+   "fromPort": "children",
+   "toNode": "zxv_801ced65b4ab",
+   "toPort": "parent"
+  },
+  {
+   "id": "v21",
+   "fromNode": "zxv_801ced65b4ab",
+   "fromPort": "children",
+   "toNode": "zxv_0400af159f2e",
+   "toPort": "parent"
+  },
+  {
+   "id": "v22",
+   "fromNode": "zxv_801ced65b4ab",
+   "fromPort": "children",
+   "toNode": "zxv_5740aedc33e5",
+   "toPort": "parent"
+  },
+  {
+   "id": "v23",
+   "fromNode": "zxv_801ced65b4ab",
+   "fromPort": "children",
+   "toNode": "zxv_d2862a6fbfeb",
+   "toPort": "parent"
+  },
+  {
+   "id": "v24",
+   "fromNode": "zxv_801ced65b4ab",
+   "fromPort": "children",
+   "toNode": "zxv_13fedb298da8",
+   "toPort": "parent"
+  },
+  {
+   "id": "v25",
+   "fromNode": "zxv_ecc58cf432bd",
+   "fromPort": "children",
+   "toNode": "zxv_bbf128cdec82",
+   "toPort": "parent"
+  },
+  {
+   "id": "v26",
+   "fromNode": "zxv_bbf128cdec82",
+   "fromPort": "children",
+   "toNode": "zxv_51b85a6958d0",
+   "toPort": "parent"
+  },
+  {
+   "id": "v27",
+   "fromNode": "zxv_bbf128cdec82",
+   "fromPort": "children",
+   "toNode": "zxv_5700e6764e72",
+   "toPort": "parent"
+  },
+  {
+   "id": "v28",
+   "fromNode": "zxv_2d22afbb5ebd",
+   "fromPort": "children",
+   "toNode": "zxv_21c84a748dfd",
+   "toPort": "parent"
+  },
+  {
+   "id": "v29",
+   "fromNode": "zxv_21c84a748dfd",
+   "fromPort": "children",
+   "toNode": "zxv_cd2beca9bf99",
+   "toPort": "parent"
+  },
+  {
+   "id": "v30",
+   "fromNode": "zxv_21c84a748dfd",
+   "fromPort": "children",
+   "toNode": "zxv_d0affd50773e",
+   "toPort": "parent"
+  },
+  {
+   "id": "v31",
+   "fromNode": "zxv_21c84a748dfd",
+   "fromPort": "children",
+   "toNode": "zxv_308d30ff22eb",
+   "toPort": "parent"
+  },
+  {
+   "id": "v32",
+   "fromNode": "zxv_dc76e9f0c000",
+   "fromPort": "children",
+   "toNode": "zxv_9f7cb1b8a6d4",
+   "toPort": "parent"
+  },
+  {
+   "id": "v33",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_c52175381418",
+   "toPort": "parent"
+  },
+  {
+   "id": "v34",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_e07159523840",
+   "toPort": "parent"
+  },
+  {
+   "id": "v35",
+   "fromNode": "zxv_e07159523840",
+   "fromPort": "children",
+   "toNode": "zxv_19b9d19356ab",
+   "toPort": "parent"
+  },
+  {
+   "id": "v36",
+   "fromNode": "zxv_e07159523840",
+   "fromPort": "children",
+   "toNode": "zxv_d61d2d2694d5",
+   "toPort": "parent"
+  },
+  {
+   "id": "v37",
+   "fromNode": "zxv_e07159523840",
+   "fromPort": "children",
+   "toNode": "zxv_3db6340536ce",
+   "toPort": "parent"
+  },
+  {
+   "id": "v38",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_d266033bdec6",
    "toPort": "parent"
   },
   {
    "id": "v39",
-   "fromNode": "zxv_62687f796e78",
+   "fromNode": "zxv_d266033bdec6",
    "fromPort": "children",
-   "toNode": "zxv_2ed487d28f09",
+   "toNode": "zxv_0154631ecda0",
    "toPort": "parent"
   },
   {
    "id": "v40",
-   "fromNode": "zxv_c6ef64bc6351",
-   "fromPort": "items",
-   "toNode": "zxv_2ed487d28f09",
-   "toPort": "rows"
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_933057a5e2b7",
+   "toPort": "parent"
   },
   {
    "id": "v41",
-   "fromNode": "zxv_ecc58cf432bd",
+   "fromNode": "zxv_933057a5e2b7",
    "fromPort": "children",
-   "toNode": "zxv_a9453e8d4846",
+   "toNode": "zxv_27a34d7892d2",
    "toPort": "parent"
   },
   {
    "id": "v42",
-   "fromNode": "zxv_a9453e8d4846",
+   "fromNode": "zxv_dc76e9f0c000",
    "fromPort": "children",
-   "toNode": "zxv_d4944ac65146",
+   "toNode": "zxv_33070f4a9939",
    "toPort": "parent"
   },
   {
    "id": "v43",
-   "fromNode": "zxv_90621e73e7ee",
-   "fromPort": "items",
-   "toNode": "zxv_d4944ac65146",
-   "toPort": "rows"
+   "fromNode": "zxv_33070f4a9939",
+   "fromPort": "children",
+   "toNode": "zxv_dce5bd65be03",
+   "toPort": "parent"
   },
   {
    "id": "v44",
-   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromNode": "zxv_33070f4a9939",
    "fromPort": "children",
-   "toNode": "zxv_dc0cd41af741",
+   "toNode": "zxv_30cc308ee9a3",
    "toPort": "parent"
   },
   {
    "id": "v45",
-   "fromNode": "zxv_dc0cd41af741",
+   "fromNode": "zxv_30cc308ee9a3",
    "fromPort": "children",
-   "toNode": "zxv_673b7df61f08",
+   "toNode": "zxv_993f16f47ce0",
    "toPort": "parent"
   },
   {
    "id": "v46",
    "fromNode": "zxv_9f7cb1b8a6d4",
    "fromPort": "children",
-   "toNode": "zxv_1aa07091a3af",
+   "toNode": "zxv_6f00862f28d7",
    "toPort": "parent"
   },
   {
    "id": "v47",
+   "fromNode": "zxv_6f00862f28d7",
+   "fromPort": "children",
+   "toNode": "zxv_4f2ac81eb4cc",
+   "toPort": "parent"
+  },
+  {
+   "id": "v48",
+   "fromNode": "zxv_33070f4a9939",
+   "fromPort": "children",
+   "toNode": "zxv_cbfff43dd668",
+   "toPort": "parent"
+  },
+  {
+   "id": "v49",
+   "fromNode": "zxv_cbfff43dd668",
+   "fromPort": "children",
+   "toNode": "zxv_ffe0209d5142",
+   "toPort": "parent"
+  },
+  {
+   "id": "v50",
+   "fromNode": "zxv_33070f4a9939",
+   "fromPort": "children",
+   "toNode": "zxv_7066aac33984",
+   "toPort": "parent"
+  },
+  {
+   "id": "v51",
+   "fromNode": "zxv_7066aac33984",
+   "fromPort": "children",
+   "toNode": "zxv_410183de7ed9",
+   "toPort": "parent"
+  },
+  {
+   "id": "v52",
+   "fromNode": "zxv_ecc58cf432bd",
+   "fromPort": "children",
+   "toNode": "zxv_62687f796e78",
+   "toPort": "parent"
+  },
+  {
+   "id": "v53",
+   "fromNode": "zxv_62687f796e78",
+   "fromPort": "children",
+   "toNode": "zxv_2ed487d28f09",
+   "toPort": "parent"
+  },
+  {
+   "id": "v54",
+   "fromNode": "zxv_c6ef64bc6351",
+   "fromPort": "items",
+   "toNode": "zxv_2ed487d28f09",
+   "toPort": "rows"
+  },
+  {
+   "id": "v55",
+   "fromNode": "zxv_ecc58cf432bd",
+   "fromPort": "children",
+   "toNode": "zxv_a9453e8d4846",
+   "toPort": "parent"
+  },
+  {
+   "id": "v56",
+   "fromNode": "zxv_a9453e8d4846",
+   "fromPort": "children",
+   "toNode": "zxv_d4944ac65146",
+   "toPort": "parent"
+  },
+  {
+   "id": "v57",
+   "fromNode": "zxv_90621e73e7ee",
+   "fromPort": "items",
+   "toNode": "zxv_d4944ac65146",
+   "toPort": "rows"
+  },
+  {
+   "id": "v58",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_dc0cd41af741",
+   "toPort": "parent"
+  },
+  {
+   "id": "v59",
+   "fromNode": "zxv_dc0cd41af741",
+   "fromPort": "children",
+   "toNode": "zxv_673b7df61f08",
+   "toPort": "parent"
+  },
+  {
+   "id": "v60",
+   "fromNode": "zxv_9f7cb1b8a6d4",
+   "fromPort": "children",
+   "toNode": "zxv_1aa07091a3af",
+   "toPort": "parent"
+  },
+  {
+   "id": "v61",
    "fromNode": "zxv_1aa07091a3af",
    "fromPort": "children",
    "toNode": "zxv_1f6f5ea87b4a",
    "toPort": "parent"
   },
   {
-   "id": "v48",
+   "id": "v62",
    "fromNode": "zxv_6b9d0f29fb3a",
    "fromPort": "children",
    "toNode": "zxv_3319dab92c9a",
    "toPort": "parent"
   },
   {
-   "id": "v49",
+   "id": "v63",
    "fromNode": "zxv_3319dab92c9a",
    "fromPort": "children",
    "toNode": "zxv_d04803bf7279",
    "toPort": "parent"
   },
   {
-   "id": "v50",
+   "id": "v64",
    "fromNode": "zxv_3319dab92c9a",
    "fromPort": "children",
    "toNode": "zxv_546a35568986",
    "toPort": "parent"
   },
   {
-   "id": "v51",
+   "id": "v65",
    "fromNode": "zxv_2d22afbb5ebd",
    "fromPort": "children",
    "toNode": "zxv_7feee9782df2",
    "toPort": "parent"
   },
   {
-   "id": "v52",
+   "id": "v66",
    "fromNode": "zxv_7feee9782df2",
    "fromPort": "children",
    "toNode": "zxv_8ac208fea84c",
    "toPort": "parent"
   },
   {
-   "id": "v53",
+   "id": "v67",
    "fromNode": "zxv_20b2b9dd8a29",
    "fromPort": "val",
    "toNode": "zxv_8ac208fea84c",
    "toPort": "value"
   },
   {
-   "id": "v54",
+   "id": "v68",
    "fromNode": "zxv_7feee9782df2",
    "fromPort": "children",
    "toNode": "zxv_9470fcc81810",
    "toPort": "parent"
   },
   {
-   "id": "v55",
+   "id": "v69",
    "fromNode": "zxv_efe67e0f7912",
    "fromPort": "val",
    "toNode": "zxv_9470fcc81810",
    "toPort": "value"
   },
   {
-   "id": "v56",
+   "id": "v70",
    "fromNode": "zxv_7feee9782df2",
    "fromPort": "children",
    "toNode": "zxv_c303298b3952",
    "toPort": "parent"
   },
   {
-   "id": "v57",
+   "id": "v71",
    "fromNode": "zxv_9f7cb1b8a6d4",
    "fromPort": "children",
    "toNode": "zxv_05d09534fbb9",
    "toPort": "parent"
   },
   {
-   "id": "v58",
+   "id": "v72",
    "fromNode": "zxv_05d09534fbb9",
    "fromPort": "children",
    "toNode": "zxv_3d719a5f6019",
    "toPort": "parent"
   },
   {
-   "id": "v59",
+   "id": "v73",
    "fromNode": "zxv_05d09534fbb9",
    "fromPort": "children",
    "toNode": "zxv_137d257880c4",
    "toPort": "parent"
   },
   {
-   "id": "v60",
+   "id": "v74",
    "fromNode": "zxv_05d09534fbb9",
    "fromPort": "children",
    "toNode": "zxv_3766f10964f3",
    "toPort": "parent"
   },
   {
-   "id": "v61",
+   "id": "v75",
    "fromNode": "zxv_6b9d0f29fb3a",
    "fromPort": "children",
    "toNode": "zxv_f6e4491bece2",
    "toPort": "parent"
   },
   {
-   "id": "v62",
+   "id": "v76",
    "fromNode": "zxv_f6e4491bece2",
    "fromPort": "children",
    "toNode": "zxv_a4fc0b8fa146",
    "toPort": "parent"
   },
   {
-   "id": "v63",
+   "id": "v77",
    "fromNode": "zxv_f6e4491bece2",
    "fromPort": "children",
    "toNode": "zxv_2be5e25b7fc0",
+   "toPort": "parent"
+  },
+  {
+   "id": "v78",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_7ea7be752990",
+   "toPort": "parent"
+  },
+  {
+   "id": "v79",
+   "fromNode": "zxv_7ea7be752990",
+   "fromPort": "children",
+   "toNode": "zxv_c5b9cb92e117",
+   "toPort": "parent"
+  },
+  {
+   "id": "v80",
+   "fromNode": "zxv_6b9d0f29fb3a",
+   "fromPort": "children",
+   "toNode": "zxv_38ec0f753872",
+   "toPort": "parent"
+  },
+  {
+   "id": "v81",
+   "fromNode": "zxv_38ec0f753872",
+   "fromPort": "children",
+   "toNode": "zxv_35cfb1266bb3",
    "toPort": "parent"
   }
  ]

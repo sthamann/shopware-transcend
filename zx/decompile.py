@@ -11,6 +11,7 @@ import json
 import re
 
 from . import liftxml, phpscan, schemas
+from . import shopware as sw
 from .ir import Graph, sha, tree_digest
 from .phpscan import Arr, const_name
 from .validate import validate
@@ -41,6 +42,7 @@ class Ctx(object):
         self.files = files
         self.left = set(files)
         self.di = {}      # class -> service definition read from PHP or YAML configuration
+        self.own_entities = set()
 
     def claim(self, path, node, mode):
         if path not in self.left:
@@ -101,10 +103,21 @@ def _lift_app(ctx):
         icon = meta.config.get("icon")
         if icon:
             ctx.claim(icon, meta, "described")
+    ctx.lift_xml(res + "config/custom-fields.xml", schemas.CUSTOM_FIELDS)
     ctx.lift_xml(res + "entities.xml", schemas.ENTITIES)
+    ctx.lift_xml(res + "config/admin-ui.xml", schemas.ADMIN_UI)
     ctx.lift_xml(res + "flow.xml", schemas.FLOW)
     ctx.lift_xml(res + "flow-action.xml", schemas.FLOW_LEGACY)
     ctx.lift_xml(res + "cms.xml", schemas.CMS)
+    ctx.lift_xml(res + "mcp.xml", schemas.MCP)
+    # Each CMS block ships a preview and a stylesheet for the administration.
+    for node in g.by_kind("app.cms-block"):
+        for path in ctx.under("%scms/blocks/%s/" % (res, node.config.get("name"))):
+            ctx.claim(path, node, "described")
+    if "manifest.local.xml" in ctx.left:
+        local = g.add("app.local-manifest", "inert", "manifest.local.xml", {"file": "manifest.local.xml"})
+        local.notes.append("Development override of manifest.xml. Shopware prefers it when it is present.")
+        ctx.claim("manifest.local.xml", local, "carried")
     _lift_resources(ctx, res)
     for node in list(g.nodes.values()):
         _describe_app_node(node)
@@ -125,6 +138,8 @@ def _describe_app_node(n):
         for op, eff in (("read", "read"), ("create", "write"), ("update", "write"), ("delete", "delete")):
             for entity in aslist(c.get(op)):
                 n.effect("dal:%s:%s" % (eff, entity))
+        for entity in aslist(c.get("crud")):
+            n.effect("dal:read:" + entity, "dal:write:" + entity, "dal:delete:" + entity)
         for priv in aslist(c.get("permission")):
             n.effect("acl:grant:" + priv)
     elif k == "app.custom-entity":
@@ -169,6 +184,23 @@ def _describe_app_node(n):
         n.effect("rule:condition:" + c.get("identifier", "?"))
     elif k == "app.cookie":
         n.effect("storefront:cookie:" + c.get("cookie", "?"))
+    elif k == "app.storefront":
+        for seo in aslist(c.get("seo-url")) + aslist(c.get("entity-seo-url")):
+            n.effect("storefront:seo-url:" + seo.get("name", "?"))
+            if seo.get("entity"):
+                n.effect("dal:read:" + seo["entity"])
+    elif k == "app.document-type":
+        n.effect("document:type:" + c.get("identifier", "?"))
+    elif k == "app.requirements":
+        for flag in aslist(c.get("requirements")):
+            n.effect("shop:require:" + flag)
+    elif k == "app.entity-admin-ui":
+        n.effect("admin:entity-ui:" + c.get("name", "?"))
+    elif k in ("app.mcp-tool", "app.mcp-prompt", "app.mcp-resource"):
+        n.effect("mcp:%s:%s" % (k.rsplit("-", 1)[1], c.get("name", "?")))
+        for priv in aslist((c.get("required-privileges") or {}).get("privilege")):
+            n.effect("acl:require:" + priv)
+        urls.append(c.get("url"))
     for url in urls:
         if isinstance(url, str) and _host(url):
             n.effect("net:out:" + _host(url))
@@ -177,6 +209,22 @@ def _describe_app_node(n):
 # == resources shared by apps and plugins ====================================
 _TWIG_EXTENDS = re.compile(r"\{%-?\s*(?:sw_extends|extends)\s+(?:\{\s*template:\s*)?['\"]([^'\"]+)['\"]")
 _TWIG_BLOCK = re.compile(r"\{%-?\s*block\s+([A-Za-z0-9_]+)")
+_TWIG_NEST = re.compile(r"\{%-?\s*(block\s+([A-Za-z0-9_]+)([^%]*)|endblock)")
+
+
+def top_blocks(text):
+    """Blocks at the top level of a template. In a template that extends
+    another, only these replace something; blocks nested inside are new."""
+    out, depth = [], 0
+    for m in _TWIG_NEST.finditer(text):
+        if m.group(2):
+            if depth == 0 and m.group(2) not in out:
+                out.append(m.group(2))
+            if not m.group(3).strip(" -"):      # {% block x 'short form' %} has no endblock
+                depth += 1
+        else:
+            depth = max(0, depth - 1)
+    return out
 _SCRIPT_READ = re.compile(r"services\.(?:repository|store)\.(?:search|ids|aggregate)\(\s*['\"]([a-z0-9_]+)['\"]")
 _SCRIPT_WRITE = re.compile(r"['\"]?entity['\"]?\s*:\s*['\"]([a-z0-9_]+)['\"]")
 _SCRIPT_SERVICE = re.compile(r"\bservices\.([a-zA-Z]+)")
@@ -189,6 +237,7 @@ _JS = [
     (re.compile(r"registerCmsBlock\(\s*\{[^}]*?name:\s*['\"]([\w-]+)['\"]", re.S), "cms:block:"),
     (re.compile(r"PluginManager\.register\(\s*['\"]([\w-]+)['\"]"), "storefront:plugin:"),
     (re.compile(r"PluginManager\.override\(\s*['\"]([\w-]+)['\"]"), "storefront:override:"),
+    (re.compile(r"\bparent:\s*['\"](sw-[\w-]+)['\"]"), "admin:nav-parent:"),
 ]
 _SDK = re.compile(r"@shopware-ag/(meteor-admin-sdk|admin-extension-sdk)")
 _JS_SOURCE = (".js", ".ts", ".vue", ".mjs", ".jsx", ".tsx")
@@ -213,22 +262,33 @@ def _lift_resources(ctx, res):
         node.config["services"] = sorted(set(_SCRIPT_SERVICE.findall(text)))
         ctx.claim(path, node, "described")
 
+    assets = []
     for path in ctx.under(res + "views/"):
         rel = path[len(res + "views/"):]
         if not path.endswith(".twig"):
+            if rel.startswith("components/"):
+                assets.append(path)
             continue
         text = ctx.text(path)
         ext = _TWIG_EXTENDS.search(text)
         blocks = _TWIG_BLOCK.findall(text)
         node = g.add("storefront.template", "sandbox", rel, {"template": rel, "blocks": blocks})
+        node.config["area"] = rel.split("/")[0] if "/" in rel else ""
         if ext:
             node.config["extends"] = ext.group(1)
+            node.config["overrides"] = top_blocks(text)
             node.effect("twig:extend:" + ext.group(1))
             for b in blocks:
                 node.effect("twig:block:%s#%s" % (ext.group(1), b))
         else:
             node.effect("twig:define:" + rel)
         ctx.claim(path, node, "described")
+    if assets:
+        # Scripts and styles that sit next to Twig components; Shopware builds them with the storefront.
+        node = g.add("storefront.component-assets", "sandbox", "components",
+                     {"root": res + "views/components/", "files": len(assets)})
+        for path in assets:
+            ctx.claim(path, node, "described")
 
     for path in ctx.under(res + "snippet/"):
         if not path.endswith(".json"):
@@ -417,6 +477,7 @@ def _lift_plugin(ctx):
         for k, v in cls.consts.items():
             if isinstance(v, str):
                 consts[fq + "::" + k] = v
+    ctx.own_entities = set(v for k, v in consts.items() if k.endswith("::ENTITY_NAME"))
     # Service definitions written in PHP or YAML: read first, they decide roles.
     for path, pf in list(scanned):
         if pf.classes:
@@ -503,7 +564,9 @@ def _service_info(node):
             continue
         node.dep("service:" + sid)
         if sid.endswith(".repository"):
-            repos.add(sid[:-len(".repository")])
+            entity = sid[:-len(".repository")]
+            # sales_channel.product.repository is the storefront view of product
+            repos.add(entity[len("sales_channel."):] if entity.startswith("sales_channel.") else entity)
     for name in tags:
         if name in ROLE_BY_TAG:
             roles.append(ROLE_BY_TAG[name])
@@ -620,7 +683,7 @@ def _php_node(ctx, path, pf, index, consts, plugin_class):
         if target and target.endswith("::class"):
             cfg["extendsEntity"] = _entity_guess(pf.resolve(target[:-7]))
             node.effect("dal:extend:" + cfg["extendsEntity"])
-            cfg["fields"] = _fields(cls.methods.get("extendFields"), pf)
+            cfg["fields"] = _fields(cls.methods.get("extendFields"), pf, consts, cls.fqcn)
     if "migration" in roles:
         ts = phpscan.returned_value(cls.methods["getCreationTimestamp"]) if "getCreationTimestamp" in cls.methods else None
         cfg["migration"] = {"timestamp": ts if isinstance(ts, int) else None,
@@ -642,7 +705,13 @@ def _php_node(ctx, path, pf, index, consts, plugin_class):
     for typ, var in (ctor.params if ctor and autowired else []):
         short = typ.split("\\")[-1]
         if short in ("EntityRepository", "EntityRepositoryInterface", "SalesChannelRepository") and var.endswith("Repository"):
-            repos.add(_snake(var[1:-len("Repository")]))
+            guess = _snake(var[1:-len("Repository")])
+            if guess in sw.symbols()["entities"] or guess in ctx.own_entities:
+                repos.add(guess)
+            else:
+                # $paymentRepository says little: it may be payment_method, or an entity of another extension.
+                node.effect("dal:unresolved:" + guess)
+                node.notes.append("Uses a repository injected as %s; its entity could not be determined." % var)
         elif typ.startswith(_FRAMEWORK):
             node.dep("service:" + typ)
     _dal(node, repos, methods)
@@ -724,10 +793,22 @@ def _entity_guess(fqcn):
     return _snake(short[:-len("Definition")] if short.endswith("Definition") else short)
 
 
-def _fields(method, pf):
+def _field_name(text, pf, consts, own=None):
+    """'tax_id' stays; 'LanguageDefinition::ENTITY_NAME' becomes the value of that constant."""
+    if "::" not in text:
+        return text
+    owner, member = text.rsplit("::", 1)
+    fq = own if own and owner.lower() in ("self", "static") else pf.resolve(owner)
+    if fq + "::" + member in (consts or {}):
+        return consts[fq + "::" + member]
+    return _entity_guess(fq) if member == "ENTITY_NAME" else text
+
+
+def _fields(method, pf, consts=None, own=None):
     out = []
     for f in (phpscan.fields_of(method) if method else []):
-        strings = [a for a in f["args"] if isinstance(a, str) and not a.endswith("::class")]
+        strings = [_field_name(a, pf, consts, own) for a in f["args"]
+                   if isinstance(a, str) and not a.endswith("::class")]
         refs = [pf.resolve(a[:-7]) for a in f["args"] if isinstance(a, str) and a.endswith("::class")]
         field = {"type": f["type"]}
         if strings:
@@ -753,7 +834,7 @@ def _entity(cls, pf, consts):
             fq = cls.fqcn if owner.lower() in ("self", "static") else pf.resolve(owner)
             name = consts.get(fq + "::" + member)
     return {"name": name if isinstance(name, str) else None,
-            "fields": _fields(cls.methods.get("defineFields"), pf)}
+            "fields": _fields(cls.methods.get("defineFields"), pf, consts, cls.fqcn)}
 
 
 # == everything else ==========================================================

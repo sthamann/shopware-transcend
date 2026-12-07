@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Uses every declaration the Shopware app system offers, and is valid against Shopware's schemas. -->
+<manifest xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/Framework/App/Manifest/Schema/manifest-3.0.xsd">
+    <meta>
+        <name>SwagCompleteApp</name>
+        <label>Complete app</label>
+        <label lang="de-DE">Vollständige App</label>
+        <description>Uses every extension point of the app system</description>
+        <description lang="de-DE">Nutzt jeden Erweiterungspunkt des App-Systems</description>
+        <author>shopware AG</author>
+        <copyright>(c) shopware AG</copyright>
+        <version>2.0.0</version>
+        <icon>Resources/config/plugin.png</icon>
+        <license>MIT</license>
+        <compatibility>~6.7.0</compatibility>
+        <privacy>https://brands.example.com/privacy</privacy>
+        <privacyPolicyExtensions>Brand data is sent to brands.example.com</privacyPolicyExtensions>
+        <privacyPolicyExtensions lang="de-DE">Markendaten werden an brands.example.com gesendet</privacyPolicyExtensions>
+    </meta>
+    <setup>
+        <registrationUrl>https://brands.example.com/register</registrationUrl>
+    </setup>
+    <admin>
+        <action-button action="syncBrand" entity="product" view="detail" url="https://brands.example.com/action/sync-brand">
+            <label>Sync brand</label>
+            <label lang="de-DE">Marke abgleichen</label>
+        </action-button>
+        <module name="brandDashboard" source="https://brands.example.com/admin/dashboard" parent="sw-catalogue" position="50">
+            <label>Brand dashboard</label>
+            <label lang="de-DE">Marken-Dashboard</label>
+        </module>
+        <main-module source="https://brands.example.com/admin/main"/>
+        <base-app-url>https://brands.example.com/admin/sdk</base-app-url>
+    </admin>
+    <storefront>
+        <template-load-priority>100</template-load-priority>
+        <seo-url name="brand-list" hook="brand">
+            <path>brands</path>
+            <path lang="de-DE">marken</path>
+        </seo-url>
+        <entity-seo-url name="brand-detail" entity="custom_entity_brand">
+            <default-template>brand/{{ custom_entity_brand.name }}</default-template>
+        </entity-seo-url>
+    </storefront>
+    <permissions>
+        <read>product</read>
+        <update>product</update>
+        <read>customer</read>
+        <crud>order</crud>
+        <crud>custom_entity_brand</crud>
+        <permission>system_config:read</permission>
+    </permissions>
+    <allowed-hosts>
+        <host>brands.example.com</host>
+    </allowed-hosts>
+    <webhooks>
+        <webhook name="product-written" url="https://brands.example.com/webhook/product-written" event="product.written" onlyLiveVersion="true"/>
+        <webhook name="order-placed" url="https://brands.example.com/webhook/order-placed" event="checkout.order.placed"/>
+        <webhook name="order-paid" url="https://brands.example.com/webhook/order-paid" event="state_enter.order_transaction.state.paid"/>
+        <webhook name="app-deleted" url="https://brands.example.com/webhook/app-deleted" event="app.deleted"/>
+    </webhooks>
+    <cookies>
+        <cookie>
+            <cookie>swag-brand</cookie>
+            <snippet-name>swagBrand.cookie.name</snippet-name>
+            <snippet-description>swagBrand.cookie.description</snippet-description>
+            <value>1</value>
+            <expiration>30</expiration>
+        </cookie>
+        <group>
+            <snippet-name>swagBrand.cookie.group</snippet-name>
+            <entries>
+                <cookie>
+                    <cookie>swag-brand-tracking</cookie>
+                    <snippet-name>swagBrand.cookie.tracking</snippet-name>
+                </cookie>
+            </entries>
+        </group>
+    </cookies>
+    <payments>
+        <payment-method>
+            <identifier>brandPay</identifier>
+            <name>Brand pay</name>
+            <name lang="de-DE">Markenzahlung</name>
+            <description>Pay with your brand account</description>
+            <pay-url>https://brands.example.com/payment/pay</pay-url>
+            <finalize-url>https://brands.example.com/payment/finalize</finalize-url>
+            <validate-url>https://brands.example.com/payment/validate</validate-url>
+            <refund-url>https://brands.example.com/payment/refund</refund-url>
+            <recurring-url>https://brands.example.com/payment/recurring</recurring-url>
+            <icon>Resources/config/plugin.png</icon>
+        </payment-method>
+    </payments>
+    <shipping-methods>
+        <shipping-method>
+            <identifier>brandExpress</identifier>
+            <name>Brand express</name>
+            <name lang="de-DE">Marken-Express</name>
+            <description>Delivered by the brand</description>
+            <active>true</active>
+            <delivery-time>
+                <id>c8864e36a4d84bd4a16cc31b5953431b</id>
+                <name>1-2 days</name>
+                <min>1</min>
+                <max>2</max>
+                <unit>day</unit>
+            </delivery-time>
+            <position>3</position>
+            <tracking-url>https://brands.example.com/track/%s</tracking-url>
+        </shipping-method>
+    </shipping-methods>
+    <rule-conditions>
+        <rule-condition>
+            <identifier>swag_brand_fan</identifier>
+            <name>Customer follows a brand</name>
+            <name lang="de-DE">Kunde folgt einer Marke</name>
+            <group>customer</group>
+            <script>brand-fan.twig</script>
+            <constraints>
+                <text name="brand">
+                    <label>Brand</label>
+                </text>
+            </constraints>
+        </rule-condition>
+    </rule-conditions>
+    <tax>
+        <tax-provider>
+            <identifier>brandTax</identifier>
+            <name>Brand tax</name>
+            <priority>1</priority>
+            <process-url>https://brands.example.com/tax/process</process-url>
+        </tax-provider>
+    </tax>
+    <gateways>
+        <checkout>https://brands.example.com/gateway/checkout</checkout>
+        <context>https://brands.example.com/gateway/context</context>
+        <inAppPurchases>https://brands.example.com/gateway/in-app-purchases</inAppPurchases>
+    </gateways>
+    <documents>
+        <document-type>
+            <identifier>swag_brand_certificate</identifier>
+            <label>Brand certificate</label>
+            <label lang="de-DE">Markenzertifikat</label>
+            <formats>
+                <format>html</format>
+                <format>pdf</format>
+            </formats>
+            <config>
+                <page-size>a4</page-size>
+                <page-orientation>portrait</page-orientation>
+                <display-header>true</display-header>
+                <display-footer>true</display-footer>
+            </config>
+        </document-type>
+    </documents>
+    <requirements>
+        <public-access/>
+    </requirements>
+</manifest>

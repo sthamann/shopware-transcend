@@ -118,17 +118,23 @@ def zxPrivilegeNames : List (Nat × String) :=
     (1, "product:read"),
     (2, "order:read"),
     (3, "custom_entity_blog:create"),
-    (4, "product:update"),
-    (5, "customer:read")
+    (4, "custom_entity_blog:read"),
+    (5, "product:update"),
+    (6, "system_config:read"),
+    (7, "customer:read")
   ]
 
 /-- Digest of the package that was read. -/
 def zxSourceDigest : String :=
-  "574ba888f1480c9396cdd4966152733f037da3acd51f328a5c17dc5a3d3805dc"
+  "9099ffc96774ab7e7502a9a4968f383079232017c4cf15aacf0368cabb4a949a"
 
 /-- Digest of the package this document compiles to. -/
 def zxOutputDigest : String :=
-  "574ba888f1480c9396cdd4966152733f037da3acd51f328a5c17dc5a3d3805dc"
+  "9099ffc96774ab7e7502a9a4968f383079232017c4cf15aacf0368cabb4a949a"
+
+/-- The Shopware version whose events, entities and hooks this document was checked against. -/
+def zxShopware : String :=
+  "shopware/shopware@d4111d6908"
 
 /-- Events the target receives as webhooks. -/
 def zxHooked : List Nat :=
@@ -140,7 +146,11 @@ def zxInternalEvents : List Nat :=
 
 /-- Privileges the target grants. -/
 def zxGranted : List Nat :=
-  [1, 2, 3, 4]
+  [1, 2, 3, 4, 5, 6]
+
+/-- Events of zxEventNames that the Shopware version in zxShopware offers to webhooks. -/
+def zxOffered : List Nat :=
+  [1, 2, 3]
 
 /-- app.meta, declarative -/
 def cap_meta_SwagExampleApp : ZxCap :=
@@ -280,7 +290,7 @@ def cap_permissions_permissions : ZxCap :=
     ],
     events := [],
     needs := [],
-    grants := [1, 2, 3, 4] }
+    grants := [1, 2, 3, 4, 5, 6] }
 
 /-- app.allowed-hosts, declarative -/
 def cap_allowed_hosts_allowed_hosts : ZxCap :=
@@ -357,7 +367,7 @@ def cap_webhook_order_placed : ZxCap :=
       ("event", "checkout.order.placed")
     ],
     events := [2],
-    needs := [],
+    needs := [2],
     grants := [] }
 
 /-- app.webhook, remote -/
@@ -374,7 +384,7 @@ def cap_webhook_customer_written : ZxCap :=
       ("onlyLiveVersion", "true")
     ],
     events := [3],
-    needs := [5],
+    needs := [7],
     grants := [] }
 
 /-- app.cookie, declarative -/
@@ -545,9 +555,11 @@ def cap_custom_entity_custom_entity_blog_comment : ZxCap :=
       ("name", "custom_entity_blog_comment"),
       ("fields.string.@name", "author_name"),
       ("fields.string.@required", "true"),
+      ("fields.string.@store-api-aware", "true"),
       ("fields.many-to-one.@name", "blog"),
       ("fields.many-to-one.@reference", "custom_entity_blog"),
       ("fields.many-to-one.@required", "true"),
+      ("fields.many-to-one.@store-api-aware", "true"),
       ("fields.many-to-one.@on-delete", "cascade")
     ],
     events := [],
@@ -731,7 +743,10 @@ def cap_template_index_html_twig : ZxCap :=
       ("template", "storefront/page/product-detail/index.html.twig"),
       ("blocks.0", "page_product_detail_headline"),
       ("blocks.1", "page_product_detail_tabs"),
+      ("area", "storefront"),
       ("extends", "@Storefront/storefront/page/product-detail/index.html.twig"),
+      ("overrides.0", "page_product_detail_headline"),
+      ("overrides.1", "page_product_detail_tabs"),
       ("source", "{% sw_extends '@Storefront/storefront/page/product-detail/index.html.twig' %}\n\n{% block page_product_detail_headline %}\n    {{ parent() }}\n    <p class=\"swag-example\">{{ 'example.headline'|trans }}</p>\n{% endblock %}\n\n{% block page_product_detail_tabs %}\n    {{ parent() }}\n{% endblock %}\n")
     ],
     events := [],
@@ -844,6 +859,11 @@ theorem no_event_is_lost :
 theorem data_access_is_granted :
     (zxAll (zxMayAccess zxGranted) zxSource && zxAll (zxMayAccess zxGranted) zxTarget) = true := by
   sorry
+
+/-- Every webhook of the target listens to an event that the Shopware version in zxShopware offers. -/
+theorem webhooks_exist_in_shopware :
+    zxSubset zxHooked zxOffered = true := by
+  set_option maxRecDepth 1000000 in decide
 
 /-- OPEN. No source capability is opaque. -/
 theorem everything_is_understood :

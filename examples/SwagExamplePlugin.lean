@@ -127,7 +127,8 @@ def zxPrivilegeNames : List (Nat × String) :=
     (5, "custom_entity_swag_bundle:create"),
     (6, "custom_entity_swag_bundle:update"),
     (7, "custom_entity_swag_bundle:delete"),
-    (8, "customer:read")
+    (8, "order:read"),
+    (9, "customer:read")
   ]
 
 /-- Digest of the package that was read. -/
@@ -137,6 +138,10 @@ def zxSourceDigest : String :=
 /-- Digest of the package this document compiles to. -/
 def zxOutputDigest : String :=
   "81dfb57052678d1a2e15bcc44b3ef0020ebcdc5c726ada9579ccc15f64d56bdc"
+
+/-- The Shopware version whose events, entities and hooks this document was checked against. -/
+def zxShopware : String :=
+  "shopware/shopware@d4111d6908"
 
 /-- Events the target receives as webhooks. -/
 def zxHooked : List Nat :=
@@ -148,7 +153,11 @@ def zxInternalEvents : List Nat :=
 
 /-- Privileges the target grants. -/
 def zxGranted : List Nat :=
-  [4, 1, 8, 5, 2, 6, 3, 7]
+  [4, 8, 1, 9, 5, 2, 6, 3, 7]
+
+/-- Events of zxEventNames that the Shopware version in zxShopware offers to webhooks. -/
+def zxOffered : List Nat :=
+  [1, 2, 6, 7, 8]
 
 /-- plugin.meta, declarative -/
 def cap_meta_example_plugin : ZxCap :=
@@ -550,7 +559,9 @@ def cap_template_buy_widget_html_twig : ZxCap :=
     props := [
       ("template", "storefront/page/product-detail/buy-widget.html.twig"),
       ("blocks.0", "page_product_detail_buy_container"),
+      ("area", "storefront"),
       ("extends", "@Storefront/storefront/page/product-detail/buy-widget.html.twig"),
+      ("overrides.0", "page_product_detail_buy_container"),
       ("source", "{% sw_extends '@Storefront/storefront/page/product-detail/buy-widget.html.twig' %}\n\n{% block page_product_detail_buy_container %}\n    {{ parent() }}\n    {% if page.extensions.swagBundles %}\n        <div class=\"swag-bundle\">{{ 'swag-bundle.available'|trans }}</div>\n    {% endif %}\n{% endblock %}\n")
     ],
     events := [],
@@ -734,11 +745,12 @@ def app_custom_entity_custom_entity_swag_bundle : ZxCap :=
     props := [
       ("name", "custom_entity_swag_bundle"),
       ("fields.string.@name", "name"),
-      ("fields.string.@required", "true"),
       ("fields.string.@store-api-aware", "true"),
+      ("fields.string.@required", "true"),
       ("fields.float.@name", "discount"),
       ("fields.float.@store-api-aware", "true"),
       ("fields.bool.@name", "active"),
+      ("fields.bool.@store-api-aware", "false"),
       ("fields.many-to-one.@name", "product"),
       ("fields.many-to-one.@reference", "product"),
       ("fields.many-to-one.@store-api-aware", "false"),
@@ -781,7 +793,9 @@ def app_template_buy_widget_html_twig : ZxCap :=
     props := [
       ("template", "storefront/page/product-detail/buy-widget.html.twig"),
       ("blocks.0", "page_product_detail_buy_container"),
+      ("area", "storefront"),
       ("extends", "@Storefront/storefront/page/product-detail/buy-widget.html.twig"),
+      ("overrides.0", "page_product_detail_buy_container"),
       ("source", "{% sw_extends '@Storefront/storefront/page/product-detail/buy-widget.html.twig' %}\n\n{% block page_product_detail_buy_container %}\n    {{ parent() }}\n    {% if page.extensions.swagBundles %}\n        <div class=\"swag-bundle\">{{ 'swag-bundle.available'|trans }}</div>\n    {% endif %}\n{% endblock %}\n")
     ],
     events := [],
@@ -858,6 +872,7 @@ def app_admin_module_swag_bundle : ZxCap :=
     props := [
       ("name", "swag-bundle"),
       ("source", "https://app-backend.invalid/admin/swag-bundle"),
+      ("parent", "sw-catalogue"),
       ("label.default", "swag-bundle")
     ],
     events := [],
@@ -873,8 +888,9 @@ def app_permissions_permissions : ZxCap :=
     verdict := ZxVerdict.vAuto,
     props := [
       ("read.0", "custom_entity_swag_bundle"),
-      ("read.1", "product"),
-      ("read.2", "customer"),
+      ("read.1", "order"),
+      ("read.2", "product"),
+      ("read.3", "customer"),
       ("create.0", "custom_entity_swag_bundle"),
       ("create.1", "product"),
       ("update.0", "custom_entity_swag_bundle"),
@@ -883,7 +899,7 @@ def app_permissions_permissions : ZxCap :=
     ],
     events := [],
     needs := [],
-    grants := [4, 1, 8, 5, 2, 6, 3, 7] }
+    grants := [4, 8, 1, 9, 5, 2, 6, 3, 7] }
 
 /-- app.webhook, remote -/
 def app_webhook_checkout_order_placed : ZxCap :=
@@ -898,7 +914,7 @@ def app_webhook_checkout_order_placed : ZxCap :=
       ("event", "checkout.order.placed")
     ],
     events := [1],
-    needs := [],
+    needs := [8],
     grants := [] }
 
 /-- app.webhook, remote -/
@@ -930,7 +946,7 @@ def app_webhook_customer_deleted : ZxCap :=
       ("event", "customer.deleted")
     ],
     events := [6],
-    needs := [8],
+    needs := [9],
     grants := [] }
 
 /-- app.webhook, remote -/
@@ -1002,6 +1018,11 @@ theorem no_event_is_lost :
 /-- Every privilege a capability needs is granted by the target. -/
 theorem data_access_is_granted :
     (zxAll (zxMayAccess zxGranted) zxSource && zxAll (zxMayAccess zxGranted) zxTarget) = true := by
+  set_option maxRecDepth 1000000 in decide
+
+/-- Every webhook of the target listens to an event that the Shopware version in zxShopware offers. -/
+theorem webhooks_exist_in_shopware :
+    zxSubset zxHooked zxOffered = true := by
   set_option maxRecDepth 1000000 in decide
 
 /-- OPEN. No source capability is opaque. -/

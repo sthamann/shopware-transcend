@@ -6,7 +6,7 @@ emitted in schema order. Anything missing here still round-trips (see Spec).
 from __future__ import annotations
 
 from .liftxml import Entry, FileSchema
-from .xmlcodec import Spec
+from .xmlcodec import FlagSpec, Spec
 
 XSI = "http://www.w3.org/2001/XMLSchema-instance"
 MANIFEST_XSD = ("https://raw.githubusercontent.com/shopware/shopware/trunk/"
@@ -21,9 +21,13 @@ META = Spec([("name", "s"), ("label", "i"), ("description", "i"), ("author", "s"
              ("version", "s"), ("icon", "s"), ("license", "s"), ("compatibility", "s"),
              ("privacy", "s"), ("privacyPolicyExtensions", "i")])
 SETUP = Spec([("registrationUrl", "s"), ("secret", "s")])
-PERMISSIONS = Spec([("read", "l"), ("create", "l"), ("update", "l"), ("delete", "l"), ("permission", "l")])
+PERMISSIONS = Spec([("read", "l"), ("create", "l"), ("update", "l"), ("delete", "l"), ("crud", "l"),
+                    ("permission", "l")])
 ALLOWED_HOSTS = Spec([("host", "l")])
-STOREFRONT = Spec([("template-load-priority", "s")])
+SEO_URL = Spec([("path", "i")], attrs=["name", "hook"])
+ENTITY_SEO_URL = Spec([("default-template", "s")], attrs=["name", "hook", "entity"])
+STOREFRONT = Spec([("template-load-priority", "s"), ("seo-url", "n", SEO_URL),
+                   ("entity-seo-url", "n", ENTITY_SEO_URL)])
 GATEWAYS = Spec([("checkout", "s"), ("context", "s"), ("inAppPurchases", "s")])
 WEBHOOK = Spec(attrs=["name", "url", "event", "onlyLiveVersion"])
 ACTION_BUTTON = Spec([("label", "i")], attrs=["action", "entity", "view", "url"])
@@ -43,6 +47,15 @@ SHIPPING = Spec([("identifier", "s"), ("name", "i"), ("description", "i"), ("ico
 RULE_CONDITION = Spec([("identifier", "s"), ("name", "i"), ("group", "s"), ("script", "s"),
                        ("constraints", "x")])
 TAX_PROVIDER = Spec([("identifier", "s"), ("name", "s"), ("priority", "s"), ("process-url", "s")])
+DOCUMENT_CONFIG = Spec([(key, "s") for key in (
+    "page-size", "page-orientation", "items-per-page", "display-header", "display-footer",
+    "display-page-count", "display-line-items", "display-prices", "filename-prefix", "filename-suffix",
+    "display-company-address", "display-return-address", "display-customer-vat-id",
+    "display-line-item-position", "display-divergent-delivery-address")])
+DOCUMENT_TYPE = Spec([("identifier", "s"), ("label", "i"), ("formats", "o", Spec([("format", "l")])),
+                      ("config", "o", DOCUMENT_CONFIG)])
+# <requirements> holds one empty element per requirement the shop has to meet.
+REQUIREMENTS = FlagSpec("requirements")
 
 MANIFEST = FileSchema(
     "app.manifest", "manifest", "app.fragment",
@@ -53,6 +66,7 @@ MANIFEST = FileSchema(
         "allowed-hosts": Entry("app.allowed-hosts", D, ALLOWED_HOSTS),
         "storefront": Entry("app.storefront", D, STOREFRONT),
         "gateways": Entry("app.gateways", R, GATEWAYS),
+        "requirements": Entry("app.requirements", D, REQUIREMENTS),
     },
     each={
         "admin": {
@@ -69,16 +83,42 @@ MANIFEST = FileSchema(
         "shipping-methods": {"shipping-method": Entry("app.shipping-method", D, SHIPPING)},
         "rule-conditions": {"rule-condition": Entry("app.rule-condition", S_, RULE_CONDITION)},
         "tax": {"tax-provider": Entry("app.tax-provider", R, TAX_PROVIDER)},
+        "documents": {"document-type": Entry("app.document-type", D, DOCUMENT_TYPE, name_key="identifier")},
     },
     order=["meta", "setup", "admin", "storefront", "permissions", "allowed-hosts", "custom-fields",
-           "webhooks", "cookies", "payments", "shipping-methods", "rule-conditions", "tax", "gateways"],
+           "webhooks", "cookies", "payments", "shipping-methods", "rule-conditions", "tax", "gateways",
+           "documents", "requirements"],
 )
+
+# -- Resources/config/custom-fields.xml (preferred over the manifest section) --
+CUSTOM_FIELDS = FileSchema(
+    "app.custom-fields", "custom-fields", "app.custom-fields-fragment",
+    items={"custom-field-set": Entry("app.custom-field-set", D, CUSTOM_FIELD_SET)})
 
 # -- Resources/entities.xml ------------------------------------------------
 CUSTOM_ENTITY = Spec([("fields", "x")],
                      attrs=["name", "custom-fields-aware", "label-property", "cms-aware"])
 ENTITIES = FileSchema("app.entities", "entities", "app.entities-fragment",
                       items={"entity": Entry("app.custom-entity", D, CUSTOM_ENTITY)})
+
+# -- Resources/config/admin-ui.xml: administration pages for custom entities --
+ADMIN_UI_ENTITY = Spec([("listing", "x"), ("detail", "x")],
+                       attrs=["name", "navigation-parent", "position", "icon", "color"])
+ADMIN_UI = FileSchema("app.admin-ui", "admin-ui", "app.admin-ui-fragment",
+                      items={"entity": Entry("app.entity-admin-ui", D, ADMIN_UI_ENTITY)})
+
+# -- Resources/mcp.xml: tools, prompts and resources offered to AI agents ---
+MCP_TOOL = Spec([("label", "i"), ("description", "i"), ("input-schema", "x"),
+                 ("required-privileges", "o", Spec([("privilege", "l")]))], attrs=["name", "url"])
+MCP_PROMPT = Spec([("label", "i"), ("description", "i")], attrs=["name", "url"])
+MCP_RESOURCE = Spec([("label", "i"), ("description", "i")], attrs=["name", "uri", "url", "mime-type"])
+MCP = FileSchema(
+    "app.mcp", "mcp", "app.mcp-fragment",
+    each={"mcp-tools": {"mcp-tool": Entry("app.mcp-tool", R, MCP_TOOL)},
+          "mcp-prompts": {"mcp-prompt": Entry("app.mcp-prompt", R, MCP_PROMPT)},
+          "mcp-resources": {"mcp-resource": Entry("app.mcp-resource", R, MCP_RESOURCE)}},
+    order=["mcp-tools", "mcp-prompts", "mcp-resources"],
+)
 
 # -- Resources/flow.xml ----------------------------------------------------
 FLOW_META = Spec([("name", "s"), ("label", "i"), ("description", "i"), ("headline", "i"), ("url", "s"),
@@ -110,14 +150,19 @@ CMS = FileSchema(
 # -- Resources/config/config.xml (same format for apps and plugins) --------
 INPUT_FIELD = Spec([("name", "s"), ("label", "i"), ("placeholder", "i"), ("helpText", "i"),
                     ("defaultValue", "s"), ("required", "s"), ("disabled", "s"), ("copyable", "s"),
-                    ("options", "x")], attrs=["type"])
+                    ("css", "s"), ("options", "x")], attrs=["type", "cache-relevant"])
+# A <component> passes its children to the administration component as properties, so the list is open.
 COMPONENT = Spec([("name", "s"), ("entity", "s"), ("label", "i"), ("placeholder", "i"), ("helpText", "i"),
-                  ("defaultValue", "s")], attrs=[("name", "component")])
+                  ("defaultValue", "s"), ("required", "s"), ("disabled", "s"), ("options", "x")],
+                 attrs=[("name", "component"), "cache-relevant"])
+CARD = Spec([("title", "i"), ("subtitle", "i"), ("name", "s"), ("ai-badge", "s"), ("flag", "s"),
+             ("input-field", "n", INPUT_FIELD), ("component", "n", COMPONENT)])
 CONFIG = FileSchema(
     "config.xml", "config", "config.fragment",
-    items={"card": Entry("config.card", D, Spec(
-        [("title", "i"), ("name", "s"), ("flag", "s"), ("input-field", "n", INPUT_FIELD),
-         ("component", "n", COMPONENT)]), name_key="name")},
+    items={"card": Entry("config.card", D, CARD, name_key="name")},
+    # A <tab> is a node of its own (title, name) and holds cards.
+    each={"tab": {"card": Entry("config.card", D, CARD, name_key="name")}},
+    heads={"tab": Entry("config.tab", D, Spec([("title", "i"), ("name", "s")]), name_key="name")},
 )
 
 # -- Resources/config/services.xml (Symfony DI, plugins) -------------------
@@ -133,4 +178,5 @@ SERVICES = FileSchema(
     order=["imports", "parameters", "services"],
 )
 
-EMITTERS = dict((s.name, s) for s in (MANIFEST, ENTITIES, FLOW, FLOW_LEGACY, CMS, CONFIG, SERVICES))
+EMITTERS = dict((s.name, s) for s in (MANIFEST, CUSTOM_FIELDS, ENTITIES, ADMIN_UI, MCP, FLOW, FLOW_LEGACY,
+                                      CMS, CONFIG, SERVICES))

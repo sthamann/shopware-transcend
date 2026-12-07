@@ -4,7 +4,7 @@
     "name": "SwagExampleApp",
     "version": "1.4.0",
     "origin": "shopware-app",
-    "sourceDigest": "574ba888f1480c9396cdd4966152733f037da3acd51f328a5c17dc5a3d3805dc",
+    "sourceDigest": "9099ffc96774ab7e7502a9a4968f383079232017c4cf15aacf0368cabb4a949a",
     "archiveRoot": ""
   },
   "stats": {
@@ -21,7 +21,7 @@
     "modes": {
       "lifted": {
         "files": 5,
-        "bytes": 10601
+        "bytes": 10647
       },
       "described": {
         "files": 7,
@@ -32,7 +32,7 @@
         "bytes": 858
       }
     },
-    "understood": 0.9409,
+    "understood": 0.9411,
     "kinds": {
       "app.webhook": 3,
       "app.script": 3,
@@ -66,7 +66,7 @@
     },
     "diagnostics": {
       "error": 1,
-      "warning": 1
+      "warning": 2
     }
   },
   "proof": {
@@ -75,8 +75,8 @@
     "missing": [],
     "extra": [],
     "changed": [],
-    "sourceDigest": "574ba888f1480c9396cdd4966152733f037da3acd51f328a5c17dc5a3d3805dc",
-    "outputDigest": "574ba888f1480c9396cdd4966152733f037da3acd51f328a5c17dc5a3d3805dc",
+    "sourceDigest": "9099ffc96774ab7e7502a9a4968f383079232017c4cf15aacf0368cabb4a949a",
+    "outputDigest": "9099ffc96774ab7e7502a9a4968f383079232017c4cf15aacf0368cabb4a949a",
     "lifted": 5,
     "modelComplete": true,
     "modelFailed": []
@@ -337,8 +337,14 @@
     {
       "level": "error",
       "code": "WEBHOOK_PERMISSION",
-      "message": "Webhook 'customer-written' listens to customer.written but the app has no read permission for 'customer'.",
+      "message": "Webhook 'customer-written' listens to customer.written but the app does not hold customer:read.",
       "node": "app.webhook:customer-written"
+    },
+    {
+      "level": "warning",
+      "code": "UNKNOWN_TEMPLATE",
+      "message": "storefront/page/product-detail/index.html.twig extends @Storefront/storefront/page/product-detail/index.html.twig, which does not exist in shopware/shopware@d4111d6908.",
+      "node": "storefront.template:storefront/page/product-detail/index.html.twig"
     },
     {
       "level": "warning",
@@ -387,5 +393,131 @@
       "@Storefront/storefront/page/product-detail/index.html.twig#page_product_detail_headline",
       "@Storefront/storefront/page/product-detail/index.html.twig#page_product_detail_tabs"
     ]
-  }
+  },
+  "shopware": {
+    "version": "shopware/shopware@d4111d6908",
+    "xsd": [
+      {
+        "file": "Resources/cms.xml",
+        "schema": "cms",
+        "errors": []
+      },
+      {
+        "file": "Resources/config/config.xml",
+        "schema": "config",
+        "errors": []
+      },
+      {
+        "file": "Resources/entities.xml",
+        "schema": "entities",
+        "errors": []
+      },
+      {
+        "file": "Resources/flow.xml",
+        "schema": "flow",
+        "errors": []
+      },
+      {
+        "file": "manifest.xml",
+        "schema": "manifest",
+        "errors": [
+          "manifest.xml:134: element future-section: Schemas validity error : Element 'future-section': This element is not expected."
+        ]
+      }
+    ],
+    "findings": [
+      {
+        "level": "error",
+        "code": "WEBHOOK_PERMISSION",
+        "message": "Webhook 'customer-written' listens to customer.written but the app does not hold customer:read.",
+        "node": "app.webhook:customer-written"
+      },
+      {
+        "level": "warning",
+        "code": "UNKNOWN_TEMPLATE",
+        "message": "storefront/page/product-detail/index.html.twig extends @Storefront/storefront/page/product-detail/index.html.twig, which does not exist in shopware/shopware@d4111d6908.",
+        "node": "storefront.template:storefront/page/product-detail/index.html.twig"
+      },
+      {
+        "level": "warning",
+        "code": "SECRET_IN_MANIFEST",
+        "message": "The manifest contains an app secret. Shopware allows that for development only.",
+        "node": "app.setup:setup"
+      }
+    ]
+  },
+  "backend": [
+    {
+      "type": "action",
+      "name": "syncProduct",
+      "path": "/action/sync",
+      "fn": "action_sync_product"
+    },
+    {
+      "type": "module",
+      "name": "exampleModule",
+      "path": "/admin/module",
+      "fn": "module_example_module"
+    },
+    {
+      "type": "module",
+      "name": "main",
+      "path": "/admin/main",
+      "fn": "module_main"
+    },
+    {
+      "type": "module",
+      "name": "sdk",
+      "path": "/admin/sdk",
+      "fn": "module_sdk"
+    },
+    {
+      "type": "webhook",
+      "name": "product-written",
+      "path": "/hook/product",
+      "fn": "webhook_product_written"
+    },
+    {
+      "type": "webhook",
+      "name": "order-placed",
+      "path": "/hook/order",
+      "fn": "webhook_order_placed"
+    },
+    {
+      "type": "webhook",
+      "name": "customer-written",
+      "path": "/hook/customer",
+      "fn": "webhook_customer_written"
+    },
+    {
+      "type": "payment-pay",
+      "name": "examplePay",
+      "path": "/pay",
+      "fn": "payment_pay_example_pay"
+    },
+    {
+      "type": "payment-finalize",
+      "name": "examplePay",
+      "path": "/finalize",
+      "fn": "payment_finalize_example_pay"
+    },
+    {
+      "type": "tax",
+      "name": "exampleTax",
+      "path": "/process",
+      "fn": "tax_example_tax"
+    },
+    {
+      "type": "gateway-checkout",
+      "name": "checkout",
+      "path": "/gateway/checkout",
+      "fn": "gateway_checkout_checkout"
+    },
+    {
+      "type": "flow-action",
+      "name": "slackmessage",
+      "path": "/services/example",
+      "fn": "flow_action_slackmessage"
+    }
+  ]
 }

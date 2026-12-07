@@ -1,0 +1,115 @@
+{
+  "app": "SwagExampleApp",
+  "registration": "/register",
+  "endpoints": [
+    {
+      "type": "action",
+      "name": "syncProduct",
+      "fn": "action_sync_product",
+      "path": "/action/sync",
+      "host": "app.example.com",
+      "ref": "app.action-button:syncProduct",
+      "event": null
+    },
+    {
+      "type": "module",
+      "name": "exampleModule",
+      "fn": "module_example_module",
+      "path": "/admin/module",
+      "host": "app.example.com",
+      "ref": "app.admin-module:exampleModule",
+      "event": null
+    },
+    {
+      "type": "module",
+      "name": "main",
+      "fn": "module_main",
+      "path": "/admin/main",
+      "host": "app.example.com",
+      "ref": "app.main-module:main-module",
+      "event": null
+    },
+    {
+      "type": "module",
+      "name": "sdk",
+      "fn": "module_sdk",
+      "path": "/admin/sdk",
+      "host": "app.example.com",
+      "ref": "app.base-app-url:base-app-url",
+      "event": null
+    },
+    {
+      "type": "webhook",
+      "name": "product-written",
+      "fn": "webhook_product_written",
+      "path": "/hook/product",
+      "host": "app.example.com",
+      "ref": "app.webhook:product-written",
+      "event": "product.written"
+    },
+    {
+      "type": "webhook",
+      "name": "order-placed",
+      "fn": "webhook_order_placed",
+      "path": "/hook/order",
+      "host": "app.example.com",
+      "ref": "app.webhook:order-placed",
+      "event": "checkout.order.placed"
+    },
+    {
+      "type": "webhook",
+      "name": "customer-written",
+      "fn": "webhook_customer_written",
+      "path": "/hook/customer",
+      "host": "app.example.com",
+      "ref": "app.webhook:customer-written",
+      "event": "customer.written"
+    },
+    {
+      "type": "payment-pay",
+      "name": "examplePay",
+      "fn": "payment_pay_example_pay",
+      "path": "/pay",
+      "host": "pay.example.com",
+      "ref": "app.payment-method:examplePay",
+      "event": null
+    },
+    {
+      "type": "payment-finalize",
+      "name": "examplePay",
+      "fn": "payment_finalize_example_pay",
+      "path": "/finalize",
+      "host": "pay.example.com",
+      "ref": "app.payment-method:examplePay",
+      "event": null
+    },
+    {
+      "type": "tax",
+      "name": "exampleTax",
+      "fn": "tax_example_tax",
+      "path": "/process",
+      "host": "tax.example.com",
+      "ref": "app.tax-provider:Example tax",
+      "event": null
+    },
+    {
+      "type": "gateway-checkout",
+      "name": "checkout",
+      "fn": "gateway_checkout_checkout",
+      "path": "/gateway/checkout",
+      "host": "app.example.com",
+      "ref": "app.gateways:gateways",
+      "event": null
+    },
+    {
+      "type": "flow-action",
+      "name": "slackmessage",
+      "fn": "flow_action_slackmessage",
+      "path": "/services/example",
+      "host": "hooks.slack.com",
+      "ref": "app.flow-action:slackmessage",
+      "event": null
+    }
+  ],
+  "jobs": []
+}

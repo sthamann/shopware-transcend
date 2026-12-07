@@ -60,7 +60,7 @@
       "dev.tests": 1
     },
     "diagnostics": {
-      "warning": 3
+      "warning": 4
     }
   },
   "proof": {
@@ -267,6 +267,12 @@
   "diagnostics": [
     {
       "level": "warning",
+      "code": "UNKNOWN_TEMPLATE",
+      "message": "storefront/page/product-detail/buy-widget.html.twig extends @Storefront/storefront/page/product-detail/buy-widget.html.twig, which does not exist in shopware/shopware@d4111d6908.",
+      "node": "storefront.template:storefront/page/product-detail/buy-widget.html.twig"
+    },
+    {
+      "level": "warning",
       "code": "RISK_SQL_RAW",
       "message": "Swag\\ExamplePlugin\\Migration\\Migration1700000000CreateBundle runs SQL directly, bypassing the data abstraction layer.",
       "node": "php:Swag\\ExamplePlugin\\Migration\\Migration1700000000CreateBundle"
@@ -286,6 +292,7 @@
   ],
   "surface": {
     "admin": [
+      "sw-catalogue",
       "sw-product-detail-base",
       "swag-bundle",
       "swag-bundle-list"
@@ -367,5 +374,71 @@
       "@Storefront/storefront/page/product-detail/buy-widget.html.twig",
       "@Storefront/storefront/page/product-detail/buy-widget.html.twig#page_product_detail_buy_container"
     ]
-  }
+  },
+  "shopware": {
+    "version": "shopware/shopware@d4111d6908",
+    "xsd": [
+      {
+        "file": "Resources/config/config.xml",
+        "schema": "config",
+        "errors": []
+      },
+      {
+        "file": "Resources/entities.xml",
+        "schema": "entities",
+        "errors": []
+      },
+      {
+        "file": "manifest.xml",
+        "schema": "manifest",
+        "errors": []
+      }
+    ],
+    "findings": [
+      {
+        "level": "warning",
+        "code": "UNKNOWN_TEMPLATE",
+        "message": "storefront/page/product-detail/buy-widget.html.twig extends @Storefront/storefront/page/product-detail/buy-widget.html.twig, which does not exist in shopware/shopware@d4111d6908.",
+        "node": "storefront.template:storefront/page/product-detail/buy-widget.html.twig"
+      }
+    ]
+  },
+  "backend": [
+    {
+      "type": "module",
+      "name": "swag-bundle",
+      "path": "/admin/swag-bundle",
+      "fn": "module_swag_bundle"
+    },
+    {
+      "type": "webhook",
+      "name": "checkout-order-placed",
+      "path": "/webhook/checkout-order-placed",
+      "fn": "webhook_checkout_order_placed"
+    },
+    {
+      "type": "webhook",
+      "name": "product-written",
+      "path": "/webhook/product-written",
+      "fn": "webhook_product_written"
+    },
+    {
+      "type": "webhook",
+      "name": "customer-deleted",
+      "path": "/webhook/customer-deleted",
+      "fn": "webhook_customer_deleted"
+    },
+    {
+      "type": "webhook",
+      "name": "app-deleted",
+      "path": "/webhook/app-deleted",
+      "fn": "webhook_app_deleted"
+    },
+    {
+      "type": "webhook",
+      "name": "app-installed",
+      "path": "/webhook/app-installed",
+      "fn": "webhook_app_installed"
+    }
+  ]
 }

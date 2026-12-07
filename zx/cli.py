@@ -6,7 +6,8 @@ import json
 import os
 import sys
 
-from . import __version__, lean, veyndo
+from . import __version__, backend, lean, veyndo
+from . import shopware as sw
 from .apply import apply
 from .cloud import project, summarise
 from .compile import compile_graph
@@ -61,6 +62,74 @@ def _print_veyndo(manifest, steps, errors):
     print("  veyndo rules  %s" % ("passed" if not errors else "%d violation(s)" % len(errors)))
     for err in errors:
         print("    " + err)
+
+
+def _write_backend(base, g, app, plan, contract, force=False):
+    """<base>.backend/: the service the app's URLs point to. -> number of endpoints (0: nothing written)"""
+    count = len(backend.endpoints(app)[1])
+    if not count:
+        return 0
+    files = backend.generate(app, contract if app is not g else None, plan, g if app is not g else None)
+    for path, data in files.items():
+        full = os.path.join(base + ".backend", path)
+        if path == "handlers.py" and os.path.exists(full) and not force:
+            continue                    # handlers.py is the developer's file once it exists
+        _save(full, data)
+    return count
+
+
+def _shopware(app):
+    """Shopware's own rules for the app package. -> (xsd results or None, errors, warnings)"""
+    xsd = sw.check_xsd(compile_graph(app))
+    return (xsd, [d for d in app.diagnostics if d["level"] == "error"],
+            [d for d in app.diagnostics if d["level"] == "warning"])
+
+
+def _print_shopware(app, verbose=False):
+    xsd, errors, warnings = _shopware(app)
+    if xsd is None:
+        print("  shopware xsd  not checked (xmllint not found)")
+    else:
+        bad = [x for x in xsd if x["errors"]]
+        print("  shopware xsd  %d file(s) checked against %s: %s" % (
+            len(xsd), sw.version(), "valid" if not bad else "%d INVALID" % len(bad)))
+        for x in bad:
+            for line in x["errors"][:5]:
+                print("    " + line)
+    print("  shopware rules  %d error(s), %d warning(s)" % (len(errors), len(warnings)))
+    for d in errors + (warnings if verbose else []):
+        print("    %-7s %-22s %s" % (d["level"], d["code"], d["message"]))
+    return not errors and not (xsd and any(x["errors"] for x in xsd))
+
+
+def cmd_backend(a):
+    g = _open(a.source)
+    app, plan, contract = project(g, a.backend)
+    base = os.path.join(a.out, g.meta.get("name") or "extension")
+    count = _write_backend(base, g, app, plan, contract, a.force)
+    print(text(g))
+    if not count:
+        print("  backend       the app declares no URL; it needs no backend")
+        return 0
+    registration, eps = backend.endpoints(app)
+    for ep in eps:
+        print("    %-24s %-34s %s" % (ep["type"], ep["path"], ep["fn"]))
+    print("  backend       %d endpoint(s), registration %s" % (count, registration or "none"))
+    print("  written       %s.backend/ (run: python3 selftest.py)" % base)
+    return 0
+
+
+def cmd_lint(a):
+    g = _open(a.source)
+    app, plan, _ = project(g, a.backend)
+    print(text(g))
+    if app is not g:
+        print("  as an app:")
+    ok = _print_shopware(app, True)
+    for d in app.diagnostics:
+        if d["level"] == "info":
+            print("    %-7s %-22s %s" % (d["level"], d["code"], d["message"]))
+    return 0 if ok else 1
 
 
 def cmd_veyndo(a):
@@ -128,9 +197,8 @@ def cmd_apply(a):
               json.dumps(result["contract"], indent=2, ensure_ascii=False).encode("utf-8"))
     _write_lean(base, result["document"])
     _print_veyndo(*_write_veyndo(base, g, result["plan"], app))
-    for d in app.diagnostics:
-        if d["level"] == "error":
-            print("  error    %s  %s" % (d["code"], d["message"]))
+    _write_backend(base, g, app, result["plan"], result["contract"])
+    _print_shopware(app)
     _print_obligations(result["document"])
     print("  written       %s.{zx,zip,leanui.json,lean}" % base)
     return 0
@@ -150,13 +218,22 @@ def cmd_recompile(a):
     doc, _ = lean.specgraph(g, plan, app)
     _write_lean(base, doc)
     as_veyndo = _write_veyndo(base, g, plan, app)
-    _save(base + ".report.html", html_report(g, proof, plan, contract, lean.obligations(doc), as_veyndo))
+    endpoints = _write_backend(base, g, app, plan, contract)
+    xsd, errors, warnings = _shopware(app)
+    checked = {"version": sw.version(), "xsd": xsd, "findings": [d for d in app.diagnostics if d["level"] != "info"]}
+    _save(base + ".report.html", html_report(g, proof, plan, contract, lean.obligations(doc), as_veyndo, checked,
+                                             backend.endpoints(app)))
     _save(base + ".report.json", json.dumps(
         {"meta": g.meta, "stats": stats(g), "proof": proof, "placement": summarise(plan), "plan": plan,
-         "diagnostics": g.diagnostics, "surface": g.surface()}, indent=2, ensure_ascii=False).encode("utf-8"))
+         "diagnostics": g.diagnostics, "surface": g.surface(), "shopware": checked,
+         "backend": [dict((k, ep[k]) for k in ("type", "name", "path", "fn")) for ep in backend.endpoints(app)[1]]},
+        indent=2, ensure_ascii=False).encode("utf-8"))
     print(text(g, proof, plan))
     _print_obligations(doc)
     _print_veyndo(*as_veyndo)
+    _print_shopware(app)
+    if endpoints:
+        print("  backend       %d endpoint(s) in %s.backend/" % (endpoints, base))
     print("  written       %s.{zx,leanui.json,lean,roundtrip.zip,cloud-app.zip,veyndo/manifest.json,report.html,"
           "report.json}" % base)
     return 0 if proof["identical"] and proof["modelComplete"] else 1
@@ -269,6 +346,18 @@ def main(argv=None):
     s.add_argument("source")
     s.add_argument("-o", "--out", default="zx-out")
     s.set_defaults(fn=cmd_veyndo)
+
+    s = sub.add_parser("backend", help="package or bundle -> the service its URLs point to (protocol + stubs)")
+    s.add_argument("source")
+    s.add_argument("-o", "--out", default="zx-out")
+    s.add_argument("--backend", default="https://app-backend.invalid", help="base URL of the app backend")
+    s.add_argument("--force", action="store_true", help="overwrite an existing handlers.py")
+    s.set_defaults(fn=cmd_backend)
+
+    s = sub.add_parser("lint", help="check a package or bundle against Shopware's schemas and install rules")
+    s.add_argument("source")
+    s.add_argument("--backend", default="https://app-backend.invalid")
+    s.set_defaults(fn=cmd_lint)
 
     s = sub.add_parser("check", help="let a local Lean 4 check a .lean document (or the document of a package)")
     s.add_argument("source")
