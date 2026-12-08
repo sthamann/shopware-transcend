@@ -4,7 +4,15 @@ namespace Zx\Host\Http;
 
 use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Api\Context\AdminApiSource;
+use Shopware\Core\Framework\Api\ApiDefinition\Generator\EntitySchemaGenerator;
 use Shopware\Core\Framework\Context;
+use Shopware\Core\Framework\DataAbstractionLayer\DefinitionInstanceRegistry;
+use Shopware\Core\Framework\DataAbstractionLayer\EntityDefinition;
+use Shopware\Core\Framework\DataAbstractionLayer\Field\AssociationField;
+use Shopware\Core\Framework\DataAbstractionLayer\Field\ManyToManyAssociationField;
+use Shopware\Core\Framework\DataAbstractionLayer\Field\OneToManyAssociationField;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\RequestCriteriaBuilder;
 use Shopware\Core\PlatformRequest;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -17,6 +25,8 @@ use Symfony\Component\Routing\RequestContext;
 use Zx\Host\Host;
 use Zx\Host\Refused;
 use Zx\Host\Remote\Locator;
+use Zx\Host\Remote\Registry;
+use Zx\Host\Remote\SchemaLink;
 use Zx\Host\ShopClient;
 use Zx\Host\ShopError;
 use Zx\Host\Shops;
@@ -288,6 +298,10 @@ final class Admin
         if ($own !== null) {
             return self::run($own, $method, $path, $query, $headers, $body);
         }
+        $entity = self::entities($shop, $method, $path, $target, $headers, $body, $passed);
+        if ($entity !== null) {
+            return $entity;
+        }
         [$status, $type, $raw] = $shop->pass($method, $target, $body, $passed);
         if ($status >= 400 && Host::dev()) {
             Host::log(sprintf('administration: %s /api%s answered %d: %s', $method, $path, $status, substr($raw, 0, 300)));
@@ -396,6 +410,201 @@ final class Admin
         return $out;
     }
 
+    // -- the plugin's own entities ------------------------------------------------------------------
+
+    /**
+     * The plugin's entities, for the administration. The shop keeps them as custom entities under
+     * other names, so a module that asks for `frosh_share_basket` would be told there is no such
+     * entity. Here the host is the Admin API for them: the schema comes from the plugin's own
+     * definitions, a search runs through the same repository the plugin's PHP uses (which knows the
+     * names on both sides), and the answer is written the way the administration reads it.
+     *
+     * @param array<string, string> $headers
+     * @param array<string, string> $passed
+     *
+     * @return array{0: int, 1: mixed, 2: null, 3: array<string, string>}|null null: not about an entity of the plugin
+     */
+    private static function entities(ShopClient $shop, string $method, string $path, string $target, array $headers, string $body, array $passed): ?array
+    {
+        Host::linker();
+        $own = [];
+        foreach (array_keys((array) (Host::$config['entities'] ?? [])) as $name) {
+            if (Registry::instance()->has((string) $name)) {
+                $own[str_replace('_', '-', (string) $name)] = Registry::instance()->getByEntityName((string) $name);
+            }
+        }
+        if ($own === []) {
+            return null;
+        }
+        $context = self::context($headers);
+        try {
+            if ($method === 'GET' && $path === '/_info/entity-schema.json') {
+                return [200, self::make(EntitySchemaGenerator::class)->getSchema(array_values($own)) + (array) $shop->admin('GET', $target), null, []];
+            }
+            if ($method === 'POST' && preg_match('#^/(search|search-ids)/([a-z0-9-]+)$#', $path, $m) && isset($own[$m[2]])) {
+                return self::search($own[$m[2]], $m[1] === 'search-ids', (array) json_decode($body, true), $headers, $context);
+            }
+            if ($method === 'POST' && $path === '/_action/sync') {
+                $mine = $rest = [];
+                foreach ((array) json_decode($body, true) as $key => $operation) {
+                    $name = str_replace('_', '-', (string) ($operation['entity'] ?? ''));
+                    isset($own[$name]) ? $mine[$key] = [$own[$name], $operation] : $rest[$key] = $operation;
+                }
+                if ($mine === []) {
+                    return null;
+                }
+                foreach ($mine as [$definition, $operation]) {
+                    $repository = Registry::instance()->getRepository($definition->getEntityName());
+                    ($operation['action'] ?? '') === 'delete'
+                        ? $repository->delete(array_values((array) ($operation['payload'] ?? [])), $context)
+                        : $repository->upsert(array_values((array) ($operation['payload'] ?? [])), $context);
+                }
+                if ($rest !== []) {
+                    [$status, $type, $raw] = $shop->pass('POST', $target, (string) json_encode($rest), $passed);
+                    if ($status >= 400) {
+                        return [$status, $raw, null, ['Content-Type' => $type !== '' ? $type : 'application/json']];
+                    }
+                }
+
+                return [200, ['data' => [], 'notFound' => [], 'deleted' => []], null, []];
+            }
+            if (preg_match('#^/([a-z0-9-]+)(?:/([0-9a-f]{32}))?$#', $path, $m) && isset($own[$m[1]])) {
+                $definition = $own[$m[1]];
+                $repository = Registry::instance()->getRepository($definition->getEntityName());
+                $id = $m[2] ?? null;
+                if ($method === 'GET') {
+                    return self::search($definition, false, $id !== null ? ['ids' => [$id]] : [], $headers, $context, $id !== null);
+                }
+                if ($method === 'DELETE' && $id !== null) {
+                    $repository->delete([['id' => $id]], $context);
+
+                    return [204, null, null, []];
+                }
+                if ($method === 'POST' || ($method === 'PATCH' && $id !== null)) {
+                    $repository->upsert([(array) json_decode($body, true) + ($id !== null ? ['id' => $id] : [])], $context);
+
+                    return [204, null, null, []];
+                }
+            }
+        } catch (ShopError $e) {
+            return [$e->status >= 400 ? $e->status : 502, ['errors' => [['status' => (string) $e->status, 'code' => 'ZX_HOST__SHOP', 'title' => 'The shop refused', 'detail' => $e->getMessage()]]], null, []];
+        } catch (Unlinked $e) {
+            return [501, ['errors' => [['status' => '501', 'code' => 'ZX_HOST__UNLINKED', 'title' => 'Not Implemented', 'detail' => $e->getMessage()]]], null, []];
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<string, string> $headers
+     *
+     * @return array{0: int, 1: mixed, 2: null, 3: array<string, string>}
+     */
+    private static function search(EntityDefinition $definition, bool $idsOnly, array $payload, array $headers, Context $context, bool $single = false): array
+    {
+        $criteria = self::make(RequestCriteriaBuilder::class)->fromArray($payload, new Criteria(), $definition, $context);
+        $repository = Registry::instance()->getRepository($definition->getEntityName());
+        if ($idsOnly) {
+            $found = $repository->searchIds($criteria, $context);
+
+            return [200, ['total' => $found->getTotal(), 'data' => array_values($found->getIds())], null, []];
+        }
+        $result = $repository->search($criteria, $context);
+        $data = $single ? $result->first() : $result->getEntities();
+        if ($single && $data === null) {
+            throw new Refused(404, 'No such ' . $definition->getEntityName() . '.');
+        }
+        $aggregations = json_decode((string) json_encode($result->getAggregations()), true) ?: [];
+        if (!str_contains($headers['accept'] ?? '', 'vnd.api+json')) {
+            return [200, $single ? ['data' => $data] : ['total' => $result->getTotal(), 'data' => array_values($data->getElements()), 'aggregations' => $aggregations], null, []];
+        }
+        $base = (($headers['x-forwarded-proto'] ?? '') === 'https' ? 'https' : 'http') . '://' . ($headers['host'] ?? 'localhost') . '/api';
+        $rows = json_decode((string) json_encode($single ? [$data] : array_values($data->getElements()), \JSON_PARTIAL_OUTPUT_ON_ERROR | \JSON_PRESERVE_ZERO_FRACTION), true) ?: [];
+        $included = $resources = [];
+        foreach ($rows as $row) {
+            $resources[] = self::resource($definition, $row, $base, $included);
+        }
+        $document = [
+            'data' => $single ? $resources[0] : $resources, 'included' => array_values($included),
+            'links' => ['self' => $base . '/' . str_replace('_', '-', $definition->getEntityName())],
+            'meta' => ['total' => $result->getTotal()], 'aggregations' => $aggregations,
+        ];
+
+        return [200, json_encode($document, \JSON_UNESCAPED_SLASHES | \JSON_PRESERVE_ZERO_FRACTION), null, ['Content-Type' => 'application/vnd.api+json']];
+    }
+
+    /**
+     * One entity as the administration reads it (JSON:API): fields as attributes, associations as
+     * relationships, what was loaded with it in `included`. Shopware has an encoder for this; it reads
+     * every association from the entity object, and a plugin's entity class that declares one without
+     * a default cannot be asked for it when it was not loaded.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, array<string, mixed>> $included
+     *
+     * @return array<string, mixed>
+     */
+    private static function resource(EntityDefinition $definition, array $row, string $base, array &$included): array
+    {
+        $self = $base . '/' . str_replace('_', '-', $definition->getEntityName()) . '/' . ($row['id'] ?? '');
+        $attributes = ['translated' => $row['translated'] ?? []];
+        $relationships = [];
+        foreach ($definition->getFields() as $field) {
+            $name = $field->getPropertyName();
+            if (!$field instanceof AssociationField) {
+                if ($name !== 'id' && \array_key_exists($name, $row)) {
+                    $attributes[$name] = $row[$name];
+                }
+                continue;
+            }
+            $target = SchemaLink::target($field);
+            $many = $field instanceof OneToManyAssociationField || $field instanceof ManyToManyAssociationField;
+            $value = $row[$name] ?? null;
+            $linked = $many ? [] : null;
+            foreach (\is_array($value) ? ($many ? $value : [$value]) : [] as $child) {
+                if (!\is_array($child) || !isset($child['id'])) {
+                    continue;
+                }
+                $pointer = ['type' => $target->getEntityName(), 'id' => $child['id']];
+                $many ? $linked[] = $pointer : $linked = $pointer;
+                $included[$pointer['type'] . '-' . $pointer['id']] ??= self::resource($target, $child, $base, $included);
+            }
+            $relationships[$name] = ['data' => $linked, 'links' => ['related' => $self . '/' . strtolower((string) preg_replace('/(?<!^)[A-Z]/', '-$0', $name))]];
+        }
+
+        return ['id' => $row['id'] ?? null, 'type' => $definition->getEntityName(), 'attributes' => $attributes,
+            'links' => ['self' => $self], 'relationships' => $relationships, 'meta' => null];
+    }
+
+    /** A service of Shopware that needs nothing but its like and the registry of definitions. */
+    private static function make(string $class): object
+    {
+        $arguments = [];
+        foreach ((new \ReflectionClass($class))->getConstructor()?->getParameters() ?? [] as $parameter) {
+            $type = $parameter->getType();
+            $name = $type instanceof \ReflectionNamedType && !$type->isBuiltin() ? $type->getName() : null;
+            $arguments[] = match (true) {
+                $name === DefinitionInstanceRegistry::class => Registry::instance(),
+                $name !== null && class_exists($name) => self::make($name),
+                $parameter->isDefaultValueAvailable() => $parameter->getDefaultValue(),
+                default => null,
+            };
+        }
+
+        return new $class(...$arguments);
+    }
+
+    /** @param array<string, string> $headers */
+    private static function context(array $headers): Context
+    {
+        $language = preg_match('/^[0-9a-f]{32}$/', $headers['sw-language-id'] ?? '') ? $headers['sw-language-id'] : Defaults::LANGUAGE_SYSTEM;
+        $source = new AdminApiSource(null);
+        $source->setIsAdmin(true);
+
+        return new Context($source, [], Defaults::CURRENCY, array_values(array_unique([$language, Defaults::LANGUAGE_SYSTEM])));
+    }
+
     // -- the plugin's own Admin API routes -------------------------------------------------------
 
     /**
@@ -407,9 +616,14 @@ final class Admin
     {
         $path = '/' . ltrim((string) preg_replace('#^/api(?=/)#', '', $path), '/');
         [$path, $query] = explode('?', $path, 2) + [1 => ''];
-        $match = self::route($method, $path) ?? throw new Refused(404, "The plugin has no Admin API route for $method /api$path.");
+        $headers = ['content-type' => 'application/json', 'accept' => getenv('ZX_ACCEPT') ?: 'application/json'];
+        $match = self::route($method, $path);
+        if ($match !== null) {
+            return self::run($match, $method, $path, $query, $headers, $body);
+        }
 
-        return self::run($match, $method, $path, $query, ['content-type' => 'application/json'], $body);
+        return self::entities(Host::shop(), $method, $path, $path . ($query !== '' ? '?' . $query : ''), $headers, $body, $headers)
+            ?? throw new Refused(404, "The plugin has no Admin API route and no entity for $method /api$path.");
     }
 
     /** @return array<string, mixed>|null the matched route of the plugin, if it has one of scope api here */
@@ -445,10 +659,7 @@ final class Admin
             parse_str($body, $form);
             $request->request->replace($form);
         }
-        $language = preg_match('/^[0-9a-f]{32}$/', $headers['sw-language-id'] ?? '') ? $headers['sw-language-id'] : Defaults::LANGUAGE_SYSTEM;
-        $source = new AdminApiSource(null);
-        $source->setIsAdmin(true);
-        $context = new Context($source, [], Defaults::CURRENCY, array_values(array_unique([$language, Defaults::LANGUAGE_SYSTEM])));
+        $context = self::context($headers);
         $request->attributes->replace($match + [PlatformRequest::ATTRIBUTE_CONTEXT_OBJECT => $context]);
         $linker->get('request_stack')->push($request);
         try {

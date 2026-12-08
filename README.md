@@ -507,6 +507,8 @@ the feature flags and ids of the shop's own. Its API is the host (`Http/Admin.ph
 | `_info/me`, user settings, store and update checks | A user that stands for the app; empty answers where the shop would ask for a person. |
 | `_admin/snippets` | The shop's texts and the plugin's `snippet/*.json`. |
 | a route of the plugin's controllers of scope `api` | The controller runs in the host. |
+| `_info/entity-schema.json` | The shop's, and the plugin's entities under their own names, made from the plugin's definitions by Shopware's `EntitySchemaGenerator`. The shop knows them only as custom entities under other names. |
+| search, read, save and delete of an entity of the plugin (`search/frosh-share-basket`, `_action/sync`) | The host is the Admin API for them. The criteria are read by Shopware's `RequestCriteriaBuilder`, the search runs through the repository the plugin's PHP uses, which knows the names on both sides, and the answer is written as JSON:API from the definition. |
 | everything else | Passed to the shop's Admin API as the app. |
 
 The shop's administration waits five seconds for a frame to say `sw-app-loaded` and shows an error
@@ -727,6 +729,7 @@ The plugin's administration module and its SQL, in the same shop:
 |---|---|
 | Administration module `frosh-share-basket` (Vue, 290 lines, built by `tools/build_plugin_js.sh`) | "Share basket" is in the Marketing menu of the shop's administration. Opened, it shows the plugin's page "Products in saved baskets" with its columns and its filter sidebar, in the inner administration from the host. Seen in a browser. |
 | `POST /api/frosh/sharebasket/statistics` | The module calls it; the controller runs in the host. Its query (`SQL_CALC_FOUND_ROWS`, `IFNULL`, a join from the plugin's two tables over `product` to `product_translation` twice, `GROUP BY` a column that is not selected, ids as binary parameters, `SELECT FOUND_ROWS()`) runs unchanged on the host's MySQL 8.0 and answers the product, how often it was saved and the quantity, with its name. With a sales channel as filter it answers the same row, with another id none. |
+| The plugin's entity in the administration's own data layer | In the inner administration, `repositoryFactory.create('frosh_share_basket')` searched with a sorting, a range filter and the association `lineItems` (2 of 7 baskets, the line items attached to theirs), changed `saveCount` with `repository.save()`, read 105 back with `get()`, set it back to 5, and counted 7 ids. Run in the browser's console; the plugin's own module does not use it. |
 | The copy behind it | First call: 4 tables, 42 rows, 8 calls to the shop. Every call after: 8 calls and no rows, until something changes. After a cart was saved again in the storefront, the next call fetched the one changed row and the answer went from 10 saves and 25 pieces to 12 and 29. |
 | Storefront plugin `FroshShareBasketButtons` (TypeScript) | Built into the app, compiled into the shop's theme, registered on every page. After "Save cart" it is on the fragment the shop rendered, and its copy button selects the link. Run in a browser. |
 
@@ -813,12 +816,11 @@ the view as in the screenshot above.
     shop works in it with the app's rights; the rights of their own role are not applied, and a
     route of the plugin that asks for a privilege is not checked against them. What the app may not
     read, the inner administration shows as an error.
-  - *The plugin's own entities in its administration.* The shop knows them as custom entities
-    under another name, so `repositoryFactory.create('frosh_mail_archive')` finds no such entity.
-    A module that lists its own tables through repositories, the common case, does not work yet;
-    ShareBasket's works because it reads through its own route. The names would have to be
-    translated in the entity schema, the criteria and the JSON:API answers, as `SchemaLink` does
-    for PHP.
+  - *The plugin's own entities in its administration* are answered by the host for search, ids,
+    save and delete. Not for the rest of the Admin API: no versions, no clone, no aggregated
+    search route, and an association of an entity of Shopware to one of the plugin is not there.
+    Shopware's JSON:API encoder could not be used: it reads every association from the entity
+    object, and ShareBasket's entity class declares one without a default.
   - *Overrides of Shopware's administration.* `Component.override('sw-product-detail', ...)` takes
     effect in the inner administration, not in the shop's own, where the merchant edits products.
   - *Routes of scope `store-api`* and of a plugin's own scopes are found and not served.
