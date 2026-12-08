@@ -4,10 +4,13 @@ import io
 import json
 import os
 import random
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -15,6 +18,7 @@ sys.path.insert(0, ROOT)
 import copy  # noqa: E402
 
 from zx import backend, lean, liftxml, phpscan, schemas, studio, veyndo  # noqa: E402
+from zx import host as hostgen  # noqa: E402
 from zx import shopware as sw  # noqa: E402
 from zx.apply import apply  # noqa: E402
 from zx.cloud import project, summarise  # noqa: E402
@@ -2113,6 +2117,199 @@ class Backend(unittest.TestCase):
             self.assertEqual(run("backend", COMPLETE, "-o", tmp, "--force").returncode, 0)
             with open(handlers) as fh:
                 self.assertNotIn("# my work", fh.read())
+
+
+class PhpHost(unittest.TestCase):
+    """zx host: the plugin's PHP runs unchanged in a service; the app carries the bridge to it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.g, cls.source = graph(PLUGIN)
+        cls.app, cls.host, cls.plan, cls.info = hostgen.build(cls.g, "https://host.example/", "dev-secret", ["customer:read"])
+
+    def text(self, path):
+        return self.app[path].decode("utf-8")
+
+    def test_the_plugin_is_carried_byte_for_byte(self):
+        carried = dict((k[len("plugin/"):], v) for k, v in self.host.items() if k.startswith("plugin/"))
+        php = [k for k in carried if k.endswith(".php")]
+        self.assertGreater(len(php), 5)
+        for path in php:
+            self.assertEqual(carried[path], self.source[path], path)
+
+    def test_the_runtime_comes_along(self):
+        for path in ("runtime/boot.php", "runtime/bin/zx", "runtime/src/Linker.php", "runtime/src/Remote/Repository.php",
+                     "runtime/src/Http/Call.php", "public/index.php", "composer.json", "Dockerfile", "README.md"):
+            self.assertIn(path, self.host)
+        config = json.loads(self.host["host.json"])
+        self.assertEqual(config["url"], "https://host.example")
+        self.assertEqual(config["plugin"]["class"], "Swag\\ExamplePlugin\\SwagExamplePlugin")
+        self.assertEqual(config["entities"], {"swag_bundle": "custom_entity_swag_bundle"})
+        self.assertEqual(config["ticket"], self.info["ticket"])
+        self.assertIn("shopware/core", json.loads(self.host["composer.json"])["require"])
+        # Shopware's own routes, so that a redirect of the plugin to one of them can be built outside the shop
+        self.assertEqual(json.loads(self.host["shop-routes.json"])["frontend.checkout.cart.page"], "/checkout/cart")
+
+    def test_every_storefront_route_has_an_entry_in_the_shop(self):
+        self.assertEqual([r["hook"] for r in self.info["routes"]], ["swag-bundle-delete", "swag-bundle-detail"])
+        for route in self.info["routes"]:
+            script = self.text("Resources/scripts/storefront-%s/%s.twig" % (route["hook"], route["hook"]))
+            self.assertIn("'hook': '%s'" % route["hook"], script)
+            self.assertIn("storefront/zx/run.html.twig", script)
+            self.assertNotIn("501", script)                    # no stub: the route is served
+        base = self.text("Resources/views/storefront/base.html.twig")
+        self.assertIn("routes: ['swag-bundle-delete', 'swag-bundle-detail']", base)
+        self.assertIn("path('frontend.gateway.context')", base)
+        self.assertIn("window.fetch = function", base)
+        self.assertIn("XMLHttpRequest.prototype.send", base)
+
+    def test_the_bridge_script_is_balanced(self):
+        for a, b in ("{}", "()", "[]"):
+            self.assertEqual(hostgen.BRIDGE_JS.count(a), hostgen.BRIDGE_JS.count(b), a + b)
+
+    def test_the_answer_comes_back_through_a_ticket(self):
+        finish = self.text("Resources/scripts/storefront-zx-finish/zx-finish.twig")
+        ticket = self.info["ticket"]
+        self.assertTrue(ticket.startswith("ce_zxt_"))
+        self.assertIn("services.repository.search('%s'" % ticket, finish)
+        self.assertIn("services.writer.delete('%s'" % ticket, finish)     # read once
+        self.assertIn("services.response.redirect(a.route", finish)
+        self.assertIn("services.response.render(a.view", finish)
+        self.assertIn('<entity name="%s">' % ticket, self.text("Resources/entities.xml"))
+
+    def test_shopware_entities_are_loaded_in_the_shop(self):
+        finish = self.text("Resources/scripts/storefront-zx-finish/zx-finish.twig")
+        self.assertIn("services.store.search(load.entity, load.criteria)", finish)
+        self.assertEqual(finish.count("['@zx'] is defined"), hostgen.HYDRATE_DEPTH)
+        self.assertEqual(hostgen._hydrate("x", 0), "x")
+        self.assertIn("x|map(z1 => z1)", hostgen._hydrate("x", 1))
+
+    def test_the_manifest_leads_to_the_host(self):
+        root = ET.fromstring(self.app["manifest.xml"])
+        self.assertEqual(root.findtext("setup/registrationUrl"), "https://host.example/register")
+        self.assertEqual(root.findtext("setup/secret"), "dev-secret")
+        self.assertEqual(root.findtext("gateways/context"), "https://host.example/gateway/context")
+        order = [child.tag for child in root]
+        self.assertEqual(order, sorted(order, key=hostgen.MANIFEST_ORDER.index))
+        granted = set((el.tag, el.text) for el in root.find("permissions"))
+        for needed in (("permission", "context_gateway"), ("read", "system_config"), ("read", "sales_channel_domain"),
+                       ("read", self.info["ticket"]), ("create", self.info["ticket"]), ("delete", self.info["ticket"]),
+                       ("read", "customer")):
+            self.assertIn(needed, granted)
+
+    def test_the_app_is_one_zx_accepts(self):
+        self.assertEqual([d for d in self.info["diagnostics"] if d["level"] == "error"], [])
+
+    @unittest.skipUnless(sw.xmllint(), "no xmllint on this machine")
+    def test_shopware_schemas_accept_the_app(self):
+        result = sw.check_xsd(self.app)
+        self.assertTrue(result)
+        self.assertEqual([r for r in result if r["errors"]], [])
+
+    def test_the_plan_says_where_the_code_runs(self):
+        by_kind = dict((p["kind"], p) for p in self.plan if p["target"] == "PHP host")
+        self.assertEqual(by_kind["php.controller"]["verdict"], "remote")
+        self.assertIn("/storefront/script/swag-bundle-detail", by_kind["php.controller"]["why"])
+        self.assertIn("php.service", by_kind)
+
+    def test_a_block_the_plugin_has_already_gets_the_bridge_inside(self):
+        block = "{% block base_body_script %}\n    {{ parent() }}\n    <script>BRIDGE</script>\n{% endblock %}\n"
+        own = ("{% sw_extends 'x' %}\n{% block base_body_script %}\n{{ parent() }}{% block inner %}i{% endblock %}OWN\n"
+               "{% endblock %}\n{% block other %}{% endblock %}\n")
+        merged = hostgen._into_block(own, "base_body_script", block)
+        self.assertEqual(merged.count("{% block base_body_script %}"), 1)
+        self.assertLess(merged.index("OWN"), merged.index("BRIDGE"))
+        self.assertLess(merged.index("BRIDGE"), merged.index("{% block other %}"))
+        self.assertIn("BRIDGE", hostgen._into_block("{% sw_extends 'x' %}\n", "base_body_script", block))
+
+    def test_a_many_to_many_needs_its_mapping_entity(self):
+        xml = (b'<entities><entity name="custom_entity_a"><fields><many-to-many name="customers" reference="customer"/>'
+               b'</fields></entity></entities>')
+        self.assertEqual(hostgen.mapping_grants(xml), ["custom_entity_a_customers:read", "custom_entity_a_customers:create",
+                                                       "custom_entity_a_customers:delete"])
+        self.assertEqual(hostgen.mapping_grants(None), [])
+
+    def test_criteria_paths_become_read_rights(self):
+        php = (b"<?php $criteria->addAssociation('product.cover.media'); $c->addFilter(new EqualsFilter('order.id', $x));"
+               b" $this->log('not.a.path');")
+        found = hostgen.reads(self.g, {"src/Any.php": php})
+        self.assertIn("product_media:read", found)
+        self.assertIn("media:read", found)
+        self.assertNotIn("custom_entity_swag_bundle:read", found)     # its own entities are granted anyway
+
+    def test_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run([sys.executable, "-m", "zx", "host", PLUGIN, "-o", tmp, "--url", "https://h.example"],
+                               cwd=ROOT, capture_output=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(b"/storefront/script/swag-bundle-detail", r.stdout)
+            for name in ("SwagExamplePlugin.host/host.json", "SwagExamplePlugin.host/runtime/boot.php",
+                         "SwagExamplePlugin.host-app/manifest.xml", "SwagExamplePlugin.host-app.zip",
+                         "SwagExamplePlugin.host-plan.json"):
+                self.assertTrue(os.path.exists(os.path.join(tmp, name)), name)
+            r = subprocess.run([sys.executable, "-m", "zx", "host", APP, "-o", tmp, "--url", "https://h.example"],
+                               cwd=ROOT, capture_output=True)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn(b"is an app", r.stderr)
+            # the bridge needs the context gateway
+            r = subprocess.run([sys.executable, "-m", "zx", "--shopware", "6.6.10.32", "host", PLUGIN, "-o", tmp,
+                                "--url", "https://h.example"], cwd=ROOT, capture_output=True)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn(b"no context gateway", r.stderr)
+
+
+class HostRuntime(unittest.TestCase):
+    """The PHP of the runtime cannot run here. What can be held to: its files are where the autoloader looks."""
+
+    KIT = os.path.join(ROOT, "zx", "hostkit")
+
+    def files(self):
+        for base, _, names in os.walk(os.path.join(self.KIT, "src")):
+            for name in names:
+                if name.endswith(".php"):
+                    yield os.path.join(base, name)
+
+    def test_namespace_and_class_match_the_path(self):
+        count = 0
+        for path in self.files():
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            rel = os.path.relpath(path, os.path.join(self.KIT, "src"))[:-4].split(os.sep)
+            self.assertTrue(text.startswith("<?php declare(strict_types=1);"), path)
+            self.assertIn("namespace %s;" % "\\".join(["Zx", "Host"] + rel[:-1]), text, path)
+            self.assertRegex(text, r"\n(final |abstract )?(class|interface|trait|enum) %s\b" % rel[-1], path)
+            count += 1
+        self.assertGreater(count, 25)
+
+    def test_every_class_it_uses_from_itself_exists(self):
+        have = set(os.path.relpath(p, os.path.join(self.KIT, "src"))[:-4].replace(os.sep, "\\") for p in self.files())
+        for path in self.files():
+            with open(path, encoding="utf-8") as fh:
+                for used in re.findall(r"^use Zx\\Host\\([\w\\]+);", fh.read(), re.M):
+                    self.assertIn(used, have, "%s uses Zx\\Host\\%s" % (path, used))
+
+    @unittest.skipUnless(shutil.which("php"), "no PHP on this machine")
+    def test_php_accepts_the_syntax(self):
+        for path in self.files():
+            r = subprocess.run(["php", "-l", path], capture_output=True)
+            self.assertEqual(r.returncode, 0, r.stdout)
+
+
+class ShopwareForHosts(unittest.TestCase):
+    """What a service outside the shop has to know about the shop, per version."""
+
+    def test_route_paths_and_associations(self):
+        for name in sw.available():
+            sw.use(name)
+            try:
+                symbols = sw.symbols()
+                self.assertEqual(symbols["routePaths"]["frontend.checkout.cart.page"], "/checkout/cart")
+                self.assertEqual(symbols["routePaths"]["frontend.script_endpoint"], "/storefront/script/{hook}")
+                self.assertEqual(symbols["associations"]["product"]["cover"], "product_media")
+                self.assertEqual(symbols["associations"]["product_media"]["media"], "media")
+                self.assertEqual(symbols["associations"]["order"]["lineItems"], "order_line_item")
+            finally:
+                sw.use(None)
 
 
 class Kernel(unittest.TestCase):

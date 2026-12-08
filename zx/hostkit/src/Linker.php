@@ -1,0 +1,707 @@
+<?php declare(strict_types=1);
+
+namespace Zx\Host;
+
+use Psr\Log\LoggerInterface;
+use Shopware\Core\Checkout\Cart\SalesChannel\CartService;
+use Shopware\Core\Framework\DataAbstractionLayer\DefinitionInstanceRegistry;
+use Shopware\Core\Framework\DataAbstractionLayer\EntityDefinition;
+use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
+use Shopware\Core\System\SalesChannel\Entity\SalesChannelRepository;
+use Shopware\Core\System\SystemConfig\SystemConfigService;
+use Symfony\Component\Config\FileLocator;
+use Symfony\Component\Config\Loader\DelegatingLoader;
+use Symfony\Component\Config\Loader\LoaderResolver;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\DependencyInjection\ChildDefinition;
+use Symfony\Component\DependencyInjection\Compiler\CheckArgumentsValidityPass;
+use Symfony\Component\DependencyInjection\Compiler\CheckExceptionOnInvalidReferenceBehaviorPass;
+use Symfony\Component\DependencyInjection\Compiler\CheckReferenceValidityPass;
+use Symfony\Component\DependencyInjection\Compiler\CheckTypeDeclarationsPass;
+use Symfony\Component\DependencyInjection\Compiler\DefinitionErrorExceptionPass;
+use Symfony\Component\DependencyInjection\Compiler\RemoveUnusedDefinitionsPass;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
+use Symfony\Component\DependencyInjection\Loader\XmlFileLoader;
+use Symfony\Component\DependencyInjection\Loader\YamlFileLoader;
+use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Routing\Loader\AttributeClassLoader;
+use Symfony\Component\Routing\Route;
+use Symfony\Component\Routing\RouteCollection;
+use Zx\Host\Remote\Registry;
+
+/**
+ * Links the plugin's services against the host.
+ *
+ * The plugin's own service files are loaded with Symfony's loaders, as Shopware does. Then every
+ * service the plugin's classes ask for is answered in one of four ways:
+ *
+ *   plugin   one of the plugin's own services
+ *   remote   a class of the host that does the same work through the shop's APIs
+ *   copy     one of Shopware's own classes that needs nothing from the shop (a calculator, a builder)
+ *   trap     a stand-in that raises when it is called (see Trap)
+ *
+ * Only a type that cannot even be stood in for (a final class) leaves a service unlinked; it then
+ * fails when it is first needed, not at start.
+ */
+final class Linker
+{
+    private ContainerBuilder $container;
+
+    private ?RouteCollection $routes = null;
+
+    /** @var array<string, array{class: string, state: string, needs: array<string, string>, error?: string}> */
+    private array $report = [];
+
+    /** @var array<string, string> type or id -> how it was answered */
+    private array $answers = [];
+
+    /** @var list<string> */
+    private array $notes = [];
+
+    /** @var array<string, bool> the plugin's own service ids */
+    private array $own = [];
+
+    /** @var array<string, array{class: string, state: string, needs: array<string, string>, error?: string}> services whose class cannot be loaded */
+    private array $broken = [];
+
+    /** @var array<string, string> the plugin's decorators -> the service of the shop each wraps */
+    private array $decorators = [];
+
+    public function __construct()
+    {
+        $this->build();
+    }
+
+    public function get(string $id): object
+    {
+        return $this->container->get($id);
+    }
+
+    public function has(string $id): bool
+    {
+        return $this->container->has($id);
+    }
+
+    /** @return array{services: array<string, mixed>, answers: array<string, string>, notes: list<string>} */
+    public function report(): array
+    {
+        return ['services' => $this->report, 'answers' => $this->answers, 'notes' => $this->notes, 'decorators' => $this->decorators];
+    }
+
+    private static function remote(): array
+    {
+        return [
+            // id => [class, aliases]
+            'event_dispatcher' => [EventDispatcher::class, [\Symfony\Contracts\EventDispatcher\EventDispatcherInterface::class,
+                \Symfony\Component\EventDispatcher\EventDispatcherInterface::class, \Psr\EventDispatcher\EventDispatcherInterface::class]],
+            'request_stack' => [RequestStack::class, [RequestStack::class]],
+            'router' => [Remote\Router::class, [\Symfony\Component\Routing\RouterInterface::class,
+                \Symfony\Component\Routing\Generator\UrlGeneratorInterface::class, 'router.default']],
+            'twig' => [Remote\Twig::class, [\Twig\Environment::class]],
+            'translator' => [Remote\Translator::class, [\Symfony\Contracts\Translation\TranslatorInterface::class]],
+            'logger' => [Log::class, [LoggerInterface::class]],
+            'messenger.default_bus' => [Remote\Bus::class, [MessageBusInterface::class, 'messenger.bus.shopware', 'messenger.bus.default']],
+            SystemConfigService::class => [Remote\SystemConfig::class, []],
+            CartService::class => [Remote\Cart::class, []],
+            'cache.object' => [\Symfony\Component\Cache\Adapter\ArrayAdapter::class, [\Symfony\Contracts\Cache\CacheInterface::class,
+                \Psr\Cache\CacheItemPoolInterface::class, \Symfony\Component\Cache\Adapter\AdapterInterface::class]],
+            'http_client' => [\Symfony\Component\HttpClient\CurlHttpClient::class, [\Symfony\Contracts\HttpClient\HttpClientInterface::class]],
+            \Shopware\Core\Framework\DataAbstractionLayer\Write\EntityWriter::class => [Remote\Writer::class, [\Shopware\Core\Framework\DataAbstractionLayer\Write\EntityWriterInterface::class]],
+            \Shopware\Core\System\StateMachine\StateMachineRegistry::class => [Remote\StateMachine::class, []],
+            'clock' => [\Symfony\Component\Clock\NativeClock::class, [\Psr\Clock\ClockInterface::class, \Symfony\Component\Clock\ClockInterface::class]],
+        ];
+    }
+
+    private function build(): void
+    {
+        $c = $this->container = new ContainerBuilder();
+        $plugin = Host::$root . '/plugin';
+        foreach (['kernel.project_dir' => Host::$root, 'kernel.environment' => 'prod', 'kernel.debug' => false,
+            'kernel.cache_dir' => Host::var('cache'), 'kernel.logs_dir' => Host::var(), 'kernel.shopware_version' => \Composer\InstalledVersions::getPrettyVersion('shopware/core') ?? '',
+            'kernel.plugin_dir' => $plugin, 'kernel.bundles' => [], 'kernel.charset' => 'UTF-8', 'migration.directories' => [],
+            'shopware.filesystem.public' => [], 'shopware.filesystem.private' => []] as $name => $value) {
+            $c->setParameter($name, $value);
+        }
+        $c->registerForAutoconfiguration(EventSubscriberInterface::class)->addTag('kernel.event_subscriber');
+        $c->registerForAutoconfiguration(Command::class)->addTag('console.command');
+        $c->registerForAutoconfiguration(EntityDefinition::class)->addTag('shopware.entity.definition');
+        $c->registerForAutoconfiguration(\Shopware\Core\Framework\MessageQueue\ScheduledTask\ScheduledTask::class)->addTag('shopware.scheduled.task');
+        $c->registerAttributeForAutoconfiguration(AsMessageHandler::class, static function (ChildDefinition $definition, AsMessageHandler $attribute, \Reflector $reflector): void {
+            $tag = array_filter(['handles' => $attribute->handles, 'method' => $reflector instanceof \ReflectionMethod ? $reflector->getName() : $attribute->method]);
+            $definition->addTag('messenger.message_handler', $tag);
+        });
+        $c->registerAttributeForAutoconfiguration(AsCommand::class, static function (ChildDefinition $definition): void {
+            $definition->addTag('console.command');
+        });
+
+        $c->setParameter('kernel.secret', getenv('APP_SECRET') ?: hash('sha256', Host::$root));
+        foreach (self::defaults() as $name => $value) {
+            $c->setParameter($name, $value);
+        }
+        // A plugin may configure bundles of the shop. Each such bundle gets a stand-in that takes the
+        // configuration and sets it aside; one that is not known yet is learned from the complaint.
+        $bundles = ['shopware', 'framework', 'monolog', 'twig', 'doctrine', 'storefront', 'administration', 'elasticsearch', 'security'];
+        for ($try = 0; $try < 12; ++$try) {
+            foreach ($bundles as $alias) {
+                if (!$c->hasExtension($alias)) {
+                    $c->registerExtension(new NullExtension($alias));
+                }
+            }
+            try {
+                $this->load($c, $plugin, $bundles);
+                break;
+            } catch (\Throwable $e) {
+                if (!preg_match('/configuration for "([^"]+)"/', $e->getMessage(), $m) || \in_array($m[1], $bundles, true)) {
+                    throw $e;
+                }
+                $bundles[] = $m[1];
+            }
+        }
+        foreach ($c->getExtensions() as $alias => $_) {
+            if ($c->getExtensionConfig($alias) !== []) {
+                $this->notes[] = sprintf("The plugin configures '%s'. That is a setting of the shop; it is not applied here.", $alias);
+            }
+        }
+        foreach ($c->getDefinitions() as $id => $definition) {
+            if ($id === 'service_container') {
+                continue;
+            }
+            // A class that cannot be loaded (a Composer package that is not installed) must not stop the rest.
+            $class = $definition->getClass() ?: $id;
+            try {
+                $loadable = !\is_string($class) || $definition->isAbstract() || $definition->isSynthetic() || class_exists($class) || interface_exists($class) || !str_contains($class, '\\');
+                $problem = $loadable ? null : "class $class does not exist";
+            } catch (\Throwable $e) {
+                $problem = $e->getMessage();
+            }
+            if ($problem !== null) {
+                $this->broken[$id] = ['class' => (string) $class, 'state' => 'unlinked', 'needs' => [],
+                    'error' => $problem . '. Is a package of the plugin\'s composer.json missing? Run composer install in the host.'];
+                $c->removeDefinition($id);
+                continue;
+            }
+            $this->own[$id] = true;
+        }
+
+        // -- the plugin's entities join Shopware's ---------------------------------
+        $registry = Registry::instance();
+        foreach ($c->getDefinitions() as $id => $definition) {
+            $class = $definition->getClass() ?: $id;
+            if (!$definition->isAbstract() && \is_string($class) && class_exists($class) && is_subclass_of($class, EntityDefinition::class)) {
+                $registry->add($class);
+            }
+        }
+
+        // -- what the host answers itself --------------------------------------------
+        foreach (self::remote() as $id => [$class, $aliases]) {
+            if (!$c->has($id)) {
+                $c->register($id, $class)->setPublic(true);
+                $this->answers[$id] = 'remote';
+            }
+            foreach ($aliases as $alias) {
+                if (!$c->has($alias)) {
+                    $c->setAlias($alias, $id)->setPublic(true);
+                    $this->answers[$alias] = 'remote';
+                }
+            }
+        }
+        if (!$c->has('validator') && class_exists(\Symfony\Component\Validator\Validation::class)) {
+            $c->register('validator', \Symfony\Component\Validator\Validator\ValidatorInterface::class)->setFactory([\Symfony\Component\Validator\Validation::class, 'createValidator'])->setPublic(true);
+            $c->setAlias(\Symfony\Component\Validator\Validator\ValidatorInterface::class, 'validator')->setPublic(true);
+            $this->answers['validator'] = $this->answers[\Symfony\Component\Validator\Validator\ValidatorInterface::class] = 'remote';
+        }
+        $c->register(DefinitionInstanceRegistry::class, Registry::class)->setFactory([Registry::class, 'instance'])->setPublic(true);
+        $this->answers[DefinitionInstanceRegistry::class] = 'remote';
+        $c->setAlias(ContainerInterface::class, 'service_container')->setPublic(true);
+        $c->setAlias(\Psr\Container\ContainerInterface::class, 'service_container')->setPublic(true);
+        $c->register('parameter_bag', \Symfony\Component\DependencyInjection\ParameterBag\ContainerBag::class)->setArguments([new Reference('service_container')])->setPublic(true);
+        $c->setAlias(\Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface::class, 'parameter_bag')->setPublic(true);
+        foreach ($registry->names() as $entity) {
+            $id = $entity . '.repository';
+            if (!$c->has($id)) {
+                $c->register($id, Remote\Repository::class)->setArguments([$entity])->setPublic(true);
+                $c->registerAliasForArgument($id, EntityRepository::class);
+                $this->answers[$id] = 'remote';
+            }
+        }
+        foreach ($registry->salesChannelNames() as $entity) {
+            $id = 'sales_channel.' . $entity . '.repository';
+            if (!$c->has($id)) {
+                $c->register($id, Remote\SalesChannelRepository::class)->setArguments([$entity])->setPublic(true);
+                $c->registerAliasForArgument($id, SalesChannelRepository::class);
+                $this->answers[$id] = 'remote';
+            }
+        }
+
+        // -- everything else the plugin asks for: a copy where Shopware's class needs nothing, else a trap
+        foreach (array_keys($this->own) as $id) {
+            $definition = $c->getDefinition($id);
+            $definition->setPublic(true);
+            $class = $definition->getClass() ?: $id;
+            $loadable = !$definition->isAbstract() && \is_string($class) && class_exists($class);
+            $decorated = $definition->getDecoratedService()[0] ?? null;
+            foreach ($loadable ? (new \ReflectionClass($class))->getAttributes(\Symfony\Component\DependencyInjection\Attribute\AsDecorator::class) : [] as $attribute) {
+                $decorated ??= $attribute->newInstance()->decorates;
+            }
+            if ($decorated !== null) {
+                // The shop never calls this object, so what it wraps there stays as it is. Here it wraps
+                // the host's answer for that service, so that the class can still be built and used.
+                $this->notes[] = sprintf('%s decorates %s. A service of the shop cannot be decorated from outside: the shop goes on using its own.', $id, $decorated);
+                $this->decorators[$id] = $decorated;
+                if (!$c->has($decorated) && !$this->answer($decorated, 0)) {
+                    $inner = null;
+                    foreach ($loadable ? ((new \ReflectionClass($class))->getConstructor()?->getParameters() ?? []) : [] as $parameter) {
+                        $type = $parameter->getType();
+                        if ($type instanceof \ReflectionNamedType && !$type->isBuiltin() && (!class_exists($decorated) && !interface_exists($decorated) || is_a($decorated, $type->getName(), true)) && Trap::possible($type->getName())) {
+                            $inner = $type->getName();
+                            break;
+                        }
+                    }
+                    $inner !== null
+                        ? $c->register($decorated)->setClass($inner)->setFactory([Trap::class, 'of'])->setArguments([$inner])->setPublic(true)
+                        : $c->register($decorated, \stdClass::class)->setPublic(true);
+                    $this->answers[$decorated] = 'trap';
+                }
+            }
+            if (!$loadable || self::data($class)) {
+                continue;
+            }
+            foreach ($definition->getArguments() as $argument) {
+                if ($argument instanceof Reference && !$c->has((string) $argument)) {
+                    $this->answer((string) $argument, 0);
+                }
+            }
+            $given = $definition->getArguments();
+            foreach ((new \ReflectionClass($class))->getConstructor()?->getParameters() ?? [] as $parameter) {
+                if (\array_key_exists($parameter->getPosition(), $given) || \array_key_exists('$' . $parameter->getName(), $given)) {
+                    continue;                              // wired by the plugin's own configuration
+                }
+                $wired = false;
+                foreach ($parameter->getAttributes(\Symfony\Component\DependencyInjection\Attribute\Autowire::class) as $attribute) {
+                    $value = $attribute->newInstance()->value;
+                    $wired = true;
+                    if ($value instanceof Reference && !$c->has((string) $value)) {
+                        $this->answer((string) $value, 0);
+                    }
+                }
+                if ($wired) {
+                    continue;
+                }
+                $type = $parameter->getType();
+                if ($type instanceof \ReflectionNamedType && !$type->isBuiltin() && !$c->has($type->getName())
+                    && !$c->has($type->getName() . ' $' . $parameter->getName()) && !\in_array($type->getName(), [EntityRepository::class, SalesChannelRepository::class], true)) {
+                    $this->answer($type->getName(), 0);
+                }
+            }
+        }
+
+        $config = $c->getCompilerPassConfig();
+        $tolerant = static fn (array $passes): array => array_values(array_filter($passes, static fn (object $pass): bool => !\in_array($pass::class, [
+            DefinitionErrorExceptionPass::class, CheckExceptionOnInvalidReferenceBehaviorPass::class, CheckArgumentsValidityPass::class,
+            CheckReferenceValidityPass::class, CheckTypeDeclarationsPass::class, RemoveUnusedDefinitionsPass::class,
+        ], true)));
+        $config->setOptimizationPasses($tolerant($config->getOptimizationPasses()));
+        $config->setRemovingPasses($tolerant($config->getRemovingPasses()));
+        $config->setAfterRemovingPasses($tolerant($config->getAfterRemovingPasses()));
+        $c->compile();
+
+        $this->report = $this->broken;
+        $used = [];                                        // ids some other service asks for
+        foreach ($c->getDefinitions() as $definition) {
+            $stack = [$definition->getArguments(), $definition->getProperties(), $definition->getMethodCalls()];
+            while ($stack !== []) {
+                foreach ((array) array_pop($stack) as $value) {
+                    if ($value instanceof Reference) {
+                        $target = (string) $value;
+                        while ($c->hasAlias($target)) {
+                            $target = (string) $c->getAlias($target);
+                        }
+                        $used[$target] = true;
+                    } elseif (\is_array($value)) {
+                        $stack[] = $value;
+                    } elseif ($value instanceof \Symfony\Component\DependencyInjection\Argument\ArgumentInterface) {
+                        $stack[] = $value->getValues();
+                    }
+                }
+            }
+        }
+        foreach (array_keys($this->own) as $id) {
+            if (!$c->hasDefinition($id)) {
+                continue;
+            }
+            $definition = $c->getDefinition($id);
+            $class = $definition->getClass() ?: $id;
+            if ($definition->isAbstract() || !\is_string($class) || !class_exists($class) || $definition->isSynthetic()) {
+                continue;
+            }
+            if (self::data($class)) {
+                continue;
+            }
+            $entry = ['class' => $class, 'state' => 'linked', 'needs' => []];
+            $given = $definition->getArguments();
+            foreach ((new \ReflectionClass($class))->getConstructor()?->getParameters() ?? [] as $parameter) {
+                $type = $parameter->getType();
+                $name = $type instanceof \ReflectionNamedType ? $type->getName() : (string) $type;
+                $argument = $given[$parameter->getPosition()] ?? $given['$' . $parameter->getName()] ?? null;
+                if ($argument instanceof Reference) {
+                    // what the compiled container will really hand over
+                    $target = (string) $argument;
+                    while ($c->hasAlias($target)) {
+                        $target = (string) $c->getAlias($target);
+                    }
+                    $how = $this->answers[$target] ?? $this->answers[(string) $argument] ?? (isset($this->own[$target]) ? 'plugin' : ($c->has($target) ? 'copy' : 'missing'));
+                } elseif ($argument instanceof Definition) {
+                    $how = $this->mine((string) $argument->getClass()) ? 'plugin' : 'copy';
+                } elseif ($argument !== null || $parameter->isDefaultValueAvailable() || $parameter->allowsNull()
+                    || ($type instanceof \ReflectionNamedType && $type->isBuiltin() && \array_key_exists($parameter->getPosition(), $given))) {
+                    $how = 'value';
+                } else {
+                    $how = 'missing';
+                }
+                $entry['needs'][$name . ' $' . $parameter->getName()] = $how;
+                if ($how === 'trap' && $entry['state'] === 'linked') {
+                    $entry['state'] = 'trap';
+                }
+            }
+            if ($definition->hasErrors() || \in_array('missing', $entry['needs'], true)) {
+                if ($definition->getTags() === [] && !isset($used[$id])) {
+                    continue;      // a class swept up by a resource glob (a DTO, the plugin class): nobody asks for it as a service
+                }
+                $entry['state'] = 'unlinked';
+                $entry['error'] = $definition->getErrors()[0] ?? 'an argument of the constructor has no answer';
+            }
+            $this->report[$id] = $entry;
+        }
+        $this->subscribe();
+    }
+
+    /**
+     * Shopware's settings (shopware.yaml), as it ships them. A plugin's services read some as parameters.
+     * They are the defaults: what a shop set differently in its own files is not known here.
+     *
+     * @return array<string, mixed>
+     */
+    private static function defaults(): array
+    {
+        $file = Host::var('cache/shopware-parameters.json');
+        $cached = json_decode((string) @file_get_contents($file), true);
+        if (\is_array($cached)) {
+            return $cached;
+        }
+        $found = [];
+        try {
+            $core = \dirname((string) (new \ReflectionClass(\Shopware\Core\Framework\Framework::class))->getFileName());
+            $scratch = new ContainerBuilder();
+            $scratch->setParameter('kernel.project_dir', Host::$root);
+            $scratch->setParameter('kernel.cache_dir', Host::var('cache'));
+            $extension = new \Shopware\Core\Framework\DependencyInjection\FrameworkExtension();
+            $scratch->registerExtension($extension);
+            foreach (['framework', 'monolog', 'twig', 'doctrine', 'security', 'storefront', 'elasticsearch', 'administration', 'parameters'] as $alias) {
+                $alias === 'parameters' || $scratch->registerExtension(new NullExtension($alias));
+            }
+            (new YamlFileLoader($scratch, new FileLocator($core . '/Resources/config/packages')))->load('shopware.yaml');
+            // Many settings come from the environment. The merge pass lets those through the validation;
+            // one whose variable is not set here stays unknown.
+            (new \Symfony\Component\DependencyInjection\Compiler\MergeExtensionConfigurationPass())->process($scratch);
+            foreach ($scratch->getParameterBag()->all() as $name => $value) {
+                if (!str_starts_with($name, 'shopware.')) {
+                    continue;
+                }
+                try {
+                    $found[$name] = $scratch->resolveEnvPlaceholders($value, true);
+                } catch (\Throwable) {
+                }
+            }
+        } catch (\Throwable $e) {
+            Host::log('Shopware\'s default parameters could not be read: ' . $e->getMessage());
+        }
+        @mkdir(\dirname($file), 0700, true);
+        @file_put_contents($file, json_encode($found));
+
+        return $found;
+    }
+
+    /** A class of the plugin itself. */
+    private function mine(string $class): bool
+    {
+        foreach (array_keys(Host::$config['plugin']['psr4'] ?? []) as $prefix) {
+            if (str_starts_with($class, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Classes the plugin's service file sweeps up that are data, not services: events, entities, structs. */
+    private static function data(string $class): bool
+    {
+        foreach ([\Shopware\Core\Framework\Struct\Struct::class, \Throwable::class, \Symfony\Contracts\EventDispatcher\Event::class,
+            \Shopware\Core\Framework\Event\ShopwareEvent::class, \Shopware\Core\Framework\MessageQueue\ScheduledTask\ScheduledTask::class] as $base) {
+            if (is_a($class, $base, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param list<string> $bundles aliases of the shop's bundles that have a stand-in */
+    private function load(ContainerBuilder $c, string $plugin, array $bundles = []): void
+    {
+        $resources = $plugin . '/' . trim((string) (Host::$config['plugin']['resources'] ?? 'src/Resources'), '/');
+        $locator = new FileLocator($resources . '/config');
+        $loader = new DelegatingLoader(new LoaderResolver([
+            new XmlFileLoader($c, $locator), new YamlFileLoader($c, $locator), new PhpFileLoader($c, $locator),
+        ]));
+        foreach (glob($resources . '/config/services.*') ?: [] as $file) {
+            if (preg_match('/\.(xml|ya?ml|php)$/', $file)) {
+                $loader->load($file);
+            }
+        }
+        // What the plugin class adds in build(): more service files, compiler passes.
+        $class = Host::$config['plugin']['class'] ?? null;
+        if (\is_string($class) && class_exists($class)) {
+            try {
+                // its own configuration tree, with its defaults: parameters the services read
+                $extension = (new $class(true, $plugin))->getContainerExtension();
+                if ($extension !== null && !$c->hasExtension($extension->getAlias())) {
+                    $c->registerExtension($extension);
+                    $c->loadFromExtension($extension->getAlias(), []);
+                }
+            } catch (\Throwable $e) {
+                $this->notes[] = sprintf("%s's own configuration could not be read (%s).", $class, $e->getMessage());
+            }
+            $method = new \ReflectionMethod($class, 'build');
+            if ($method->getDeclaringClass()->getName() === $class) {
+                $scratch = new ContainerBuilder();
+                $scratch->getParameterBag()->add($c->getParameterBag()->all());
+                foreach ($bundles as $alias) {
+                    $scratch->registerExtension(new NullExtension($alias));
+                }
+                try {
+                    (new $class(true, $plugin))->build($scratch);
+                    foreach ($scratch->getDefinitions() as $id => $definition) {
+                        if (!$c->hasDefinition($id) && $id !== 'service_container') {
+                            $c->setDefinition($id, $definition);
+                        }
+                    }
+                    foreach ($scratch->getAliases() as $id => $alias) {
+                        if (!$c->has($id)) {
+                            $c->setAlias($id, $alias);
+                        }
+                    }
+                    foreach ($scratch->getParameterBag()->all() as $name => $value) {
+                        if (!$c->hasParameter($name)) {
+                            $c->setParameter($name, $value);
+                        }
+                    }
+                    foreach ($scratch->getExtensions() as $alias => $_) {
+                        foreach ($scratch->getExtensionConfig($alias) as $config) {
+                            $c->prependExtensionConfig($alias, $config);
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    if (preg_match('/configuration for "([^"]+)"/', $e->getMessage(), $m) && !\in_array($m[1], $bundles, true)) {
+                        throw $e;                       // a bundle without a stand-in yet: build() learns it and loads again
+                    }
+                    $this->notes[] = sprintf('%s::build() could not run outside the shop (%s); only Resources/config/services.* was loaded.', $class, $e->getMessage());
+                }
+            }
+        }
+    }
+
+    /** Answers a type the plugin asks for and nobody has defined. */
+    private function answer(string $type, int $depth): bool
+    {
+        $c = $this->container;
+        if ($c->has($type)) {
+            return true;
+        }
+        if (str_starts_with($type, 'monolog.logger')) {
+            $c->setAlias($type, 'logger')->setPublic(true);          // a channel of the shop's log: here there is one log
+            $this->answers[$type] = 'remote';
+
+            return true;
+        }
+        if (is_subclass_of($type, EntityDefinition::class) && !(new \ReflectionClass($type))->isAbstract()) {
+            // an entity definition of Shopware: the registry has it, compiled
+            $c->register($type, $type)->setFactory([new Reference(DefinitionInstanceRegistry::class), 'get'])->setArguments([$type])->setPublic(true);
+            $this->answers[$type] = 'remote';
+
+            return true;
+        }
+        $added = [];
+        if (Shopware::copy($type, $c, fn (string $id): bool => ($this->answers[$id] ?? '') === 'trap', $added)) {
+            foreach ($added as $id => $what) {
+                if ($c->has($id)) {
+                    continue;
+                }
+                \is_string($what) ? $c->setAlias($id, $what)->setPublic(true) : $c->setDefinition($id, $what->setPublic(true));
+                $this->answers[$id] = 'copy';
+            }
+
+            return true;
+        }
+        if (class_exists($type) && !Shopware::definitions()->has($type) && $this->pure($type, $depth)) {
+            $c->register($type, $type)->setAutowired(true)->setPublic(true);
+            $this->answers[$type] = 'copy';
+
+            return true;
+        }
+        if (Trap::possible($type)) {
+            $c->register($type)->setClass($type)->setFactory([Trap::class, 'of'])->setArguments([$type])->setPublic(true);
+            $this->answers[$type] = 'trap';
+
+            return true;
+        }
+        if (!class_exists($type) && !interface_exists($type)) {
+            // a service id without a class: e.g. 'shopware.filesystem.public'
+            $this->answers[$type] = 'missing';
+        } else {
+            $this->answers[$type] = 'final';
+        }
+
+        return false;
+    }
+
+    /** One of Shopware's or Symfony's classes that can be built from classes that need nothing from the shop. */
+    private function pure(string $type, int $depth): bool
+    {
+        $r = new \ReflectionClass($type);
+        if (!$r->isInstantiable() || !preg_match('/^(Shopware|Symfony|GuzzleHttp|Psr|League)\\\\/', $type)) {
+            return false;
+        }
+        $pending = [];
+        foreach ($r->getConstructor()?->getParameters() ?? [] as $parameter) {
+            $t = $parameter->getType();
+            if ($parameter->isDefaultValueAvailable() || ($t !== null && $t->allowsNull())) {
+                continue;
+            }
+            if (!$t instanceof \ReflectionNamedType || $t->isBuiltin()) {
+                return false;
+            }
+            $name = $t->getName();
+            if ($this->container->has($name)) {
+                if (($this->answers[$name] ?? '') === 'trap') {
+                    return false;
+                }
+                continue;
+            }
+            if (!class_exists($name) || $depth >= 3 || !$this->pure($name, $depth + 1)) {
+                return false;
+            }
+            $pending[] = $name;
+        }
+        foreach ($pending as $name) {
+            if (!$this->container->has($name)) {
+                $this->container->register($name, $name)->setAutowired(true)->setPublic(true);
+                $this->answers[$name] = 'copy';
+            }
+        }
+
+        return true;
+    }
+
+    /** The plugin's event subscribers listen on the host's dispatcher; they are built when an event arrives. */
+    private function subscribe(): void
+    {
+        $dispatcher = $this->container->get('event_dispatcher');
+        foreach ($this->container->findTaggedServiceIds('kernel.event_subscriber') as $id => $_) {
+            $class = $this->container->getDefinition($id)->getClass() ?: $id;
+            if (!is_subclass_of($class, EventSubscriberInterface::class)) {
+                continue;
+            }
+            foreach ($class::getSubscribedEvents() as $event => $listeners) {
+                $listeners = \is_string($listeners) ? [[$listeners]] : (\is_string($listeners[0] ?? null) ? [$listeners] : $listeners);
+                foreach ($listeners as $listener) {
+                    $method = $listener[0];
+                    $dispatcher->addListener($event, fn (...$arguments) => $this->container->get($id)->$method(...$arguments), (int) ($listener[1] ?? 0));
+                }
+            }
+        }
+        foreach ($this->container->findTaggedServiceIds('kernel.event_listener') as $id => $tags) {
+            foreach ($tags as $tag) {
+                if (isset($tag['event'])) {
+                    $method = $tag['method'] ?? '__invoke';
+                    $dispatcher->addListener($tag['event'], fn (...$arguments) => $this->container->get($id)->$method(...$arguments), (int) ($tag['priority'] ?? 0));
+                }
+            }
+        }
+    }
+
+    /** @return list<array{0: string, 1: string}> service id and method of each handler for a message */
+    public function handlers(object $message): array
+    {
+        $found = [];
+        foreach ($this->container->findTaggedServiceIds('messenger.message_handler') as $id => $tags) {
+            $class = $this->container->getDefinition($id)->getClass() ?: $id;
+            foreach ($tags as $tag) {
+                $method = $tag['method'] ?? '__invoke';
+                $handles = $tag['handles'] ?? null;
+                if ($handles === null && method_exists($class, $method)) {
+                    $type = (new \ReflectionMethod($class, $method))->getParameters()[0]?->getType();
+                    $handles = $type instanceof \ReflectionNamedType ? $type->getName() : null;
+                }
+                if ($handles !== null && $message instanceof $handles) {
+                    $found[] = [$id, $method];
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /** @return array<string, string> tag -> service ids */
+    public function tagged(string $tag): array
+    {
+        return array_keys($this->container->findTaggedServiceIds($tag));
+    }
+
+    public function classOf(string $id): string
+    {
+        return $this->container->getDefinition($id)->getClass() ?: $id;
+    }
+
+    /** The plugin's routes, read from the attributes on its controllers as Shopware reads them. */
+    public function routes(): RouteCollection
+    {
+        if ($this->routes === null) {
+            $this->routes = new RouteCollection();
+            $loader = new class extends AttributeClassLoader {
+                protected function configureRoute(Route $route, \ReflectionClass $class, \ReflectionMethod $method, object $attr): void
+                {
+                    $route->setDefault('_controller', $class->getName() . '::' . $method->getName());
+                }
+            };
+            foreach (array_keys($this->own) as $id) {
+                if (!$this->container->hasDefinition($id)) {
+                    continue;
+                }
+                $class = $this->container->getDefinition($id)->getClass() ?: $id;
+                if (\is_string($class) && class_exists($class) && !(new \ReflectionClass($class))->isAbstract()) {
+                    try {
+                        $found = $loader->load($class);
+                    } catch (\Throwable) {
+                        continue;
+                    }
+                    foreach ($found as $name => $route) {
+                        $route->setDefault('_service', $id);
+                        $this->routes->add($name, $route);
+                    }
+                }
+            }
+        }
+
+        return $this->routes;
+    }
+}

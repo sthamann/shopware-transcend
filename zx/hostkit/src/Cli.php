@@ -1,0 +1,118 @@
+<?php declare(strict_types=1);
+
+namespace Zx\Host;
+
+/**
+ * php runtime/bin/zx <command>
+ *
+ *   link                 how each service of the plugin was linked
+ *   routes               the plugin's routes and where they are reached
+ *   shops                the registered shops
+ *   tasks [shop]         run the plugin's scheduled tasks that are due
+ *   run <shop> <command> [args]   run one of the plugin's console commands against a shop
+ *   map <shop> [entity]  how the plugin's entities are laid out in that shop
+ *   api <shop> <METHOD> <path> [json]   one call of the shop's Admin API, as the app
+ */
+final class Cli
+{
+    /** @param list<string> $argv */
+    public static function run(array $argv): int
+    {
+        $command = $argv[1] ?? 'link';
+        try {
+            return match ($command) {
+                'link' => self::link(\in_array('--json', $argv, true)),
+                'routes' => self::routes(),
+                'shops' => self::shops(),
+                'tasks' => Tasks::run($argv[2] ?? null),
+                'run' => Tasks::command($argv[2] ?? '', \array_slice($argv, 3)),
+                'map' => self::map($argv[2] ?? '', $argv[3] ?? null),
+                'api' => self::api($argv[2] ?? '', $argv[3] ?? 'GET', $argv[4] ?? '/_info/version', $argv[5] ?? null),
+                default => self::usage(),
+            };
+        } catch (\Throwable $e) {
+            fwrite(\STDERR, $e::class . ': ' . $e->getMessage() . "\n" . (Host::dev() ? $e->getTraceAsString() . "\n" : ''));
+
+            return 1;
+        }
+    }
+
+    private static function usage(): int
+    {
+        echo "usage: zx link [--json] | routes | shops | tasks [shop-id] | run <shop-id> <command> [arguments]\n"
+            . "       zx map <shop-id> [entity] | api <shop-id> <METHOD> <path> [json]\n";
+
+        return 2;
+    }
+
+    private static function map(string $shop, ?string $entity): int
+    {
+        Host::enter(Shops::get($shop));
+        Host::linker();
+        foreach (array_keys(Host::$config['entities'] ?? []) as $name) {
+            if (($entity === null || $entity === $name) && Remote\Registry::instance()->has($name)) {
+                echo json_encode([$name => Remote\SchemaLink::get()->map(Remote\Registry::instance()->getByEntityName($name))], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES), "\n";
+            }
+        }
+
+        return 0;
+    }
+
+    private static function api(string $shop, string $method, string $path, ?string $json): int
+    {
+        $answer = Shops::get($shop)->admin(strtoupper($method), $path, $json === null ? null : json_decode($json, true, 64, \JSON_THROW_ON_ERROR));
+        echo json_encode($answer, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE), "\n";
+
+        return 0;
+    }
+
+    private static function link(bool $json): int
+    {
+        $report = Host::linker()->report();
+        if ($json) {
+            echo json_encode($report, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES), "\n";
+
+            return 0;
+        }
+        $counts = ['linked' => 0, 'trap' => 0, 'unlinked' => 0];
+        foreach ($report['services'] as $id => $service) {
+            ++$counts[$service['state']];
+            printf("%-9s %s\n", $service['state'], $id);
+            foreach ($service['needs'] as $need => $how) {
+                if (!\in_array($how, ['plugin', 'value'], true)) {
+                    printf("            %-7s %s\n", $how, $need);
+                }
+            }
+            if (isset($service['error'])) {
+                echo '            ', $service['error'], "\n";
+            }
+        }
+        foreach ($report['notes'] as $note) {
+            echo 'note      ', $note, "\n";
+        }
+        printf("\n%d services: %d linked, %d with a trap, %d unlinked\n", array_sum($counts), $counts['linked'], $counts['trap'], $counts['unlinked']);
+
+        return 0;
+    }
+
+    private static function routes(): int
+    {
+        $router = Host::linker()->get('router');
+        foreach (Host::linker()->routes() as $name => $route) {
+            $scope = implode(',', (array) $route->getDefault('_routeScope'));
+            printf("%-10s %-52s %-34s %s\n", $scope, $name, implode('|', $route->getMethods()) . ' ' . $route->getPath(),
+                $router->storefront($name) ? '/storefront/script/' . Remote\Router::hook($name) : '(host) ' . $route->getPath());
+        }
+
+        return 0;
+    }
+
+    private static function shops(): int
+    {
+        foreach (Shops::all() as $shop) {
+            echo $shop->id, '  ', $shop->publicUrl(), "\n";
+        }
+
+        return 0;
+    }
+}

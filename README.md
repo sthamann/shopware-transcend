@@ -10,6 +10,7 @@ app or plugin  ──decompile──▶  capability graph  ──▶  Lean docum
 Shopware package   ◀──compile──      │       ◀──apply──────────┘
 Shopware cloud app ◀──project──  capability graph  ──check──▶  Shopware's schemas and install rules
 app backend        ◀──generate──
+PHP host           ◀──link─────  the plugin's own PHP, unchanged, outside the shop
 Veyndo app         ◀──convert──
 ```
 
@@ -399,6 +400,86 @@ For a plugin the same command writes the app it is translated to, built for that
 `--dev-secret <secret>` writes one into the manifest, as Shopware allows for development. The host
 goes into `<allowed-hosts>` without its port, which is how Shopware compares it.
 
+## PHP host
+
+A cloud shop runs no foreign code in its own process, in any language. So the question for a plugin's
+PHP is not what to compile it to, but where it runs and how it reaches the shop. `zx host` answers:
+it runs as it is, in a service next to the shop, and is linked against the shop instead of against
+Shopware's kernel.
+
+```bash
+python3 -m zx host path/to/Plugin -o zx-out --url https://host.example [--dev-secret s] [--grant entity:op]
+```
+
+| Output | What it is |
+|---|---|
+| `<Name>.host/` | `plugin/`: the plugin's files, byte for byte. `runtime/`: the linker and the remote classes. `public/index.php`, `composer.json`, `Dockerfile`. |
+| `<Name>.host-app/`, `.zip` | The app for the shop: what the cloud projection writes, plus the bridge to the host. |
+| `<Name>.host-plan.json` | The plan, with what runs in the host. |
+
+**Linking.** The runtime builds a Symfony container from the plugin's own service configuration and
+answers everything the plugin's classes ask Shopware for. `php runtime/bin/zx link` prints the answer
+per constructor argument:
+
+| Answer | Meaning |
+|---|---|
+| `plugin` | A service of the plugin itself. |
+| `remote` | A class of the runtime that extends Shopware's class and does its work through the shop's APIs. |
+| `copy` | Shopware's own service definition, taken from its DI configuration, when it and everything below it needs no trap. |
+| `trap` | A generated subclass whose every method raises `Unlinked` and names itself. The service is built; the call fails, where it is made. |
+
+| Shopware service | Remote variant |
+|---|---|
+| `EntityRepository`, `<entity>.repository` | Admin API search and sync. Criteria are converted by Shopware's own converter; rows become the plugin's entity classes again. |
+| `SalesChannelRepository` | Store API, as the customer of the request. |
+| `EntityWriterInterface` | The same sync API. |
+| `CartService` | Store API cart routes, with the customer's context token. |
+| `SystemConfigService` | `/api/_action/system-config`. |
+| `StateMachineRegistry` | `/api/_action/state-machine/...`; with it Shopware's `OrderTransactionStateHandler` is a `copy`. |
+| `RouterInterface` | The plugin's storefront routes as script URLs, Shopware's routes from the symbol table, API routes at the host. |
+| `Environment` (Twig) | Notes template and variables; the shop renders. |
+| `DefinitionInstanceRegistry`, entity definitions | The plugin's definitions and Shopware's 220, compiled. |
+| `EventDispatcherInterface`, `MessageBusInterface`, logger, cache, clock, HTTP client, validator, translator, request stack | Local. |
+
+A plugin's tables are custom entities in the shop, with other property names than the plugin's
+definition gives (`customEntityFroshShareBasketLineItemsId` for `shareBasketId`). `SchemaLink` reads
+the shop's entity schema and maps criteria, payloads and rows in both directions. Three things the
+shop cannot do for a custom entity the host does itself: it applies a definition's `getDefaults()` to
+new rows; it makes joins over a value that is not an id (line items to products by product number)
+with a second search; and it writes a plugin's mapping table through the many-to-many Shopware made.
+
+**The bridge.** An app has one synchronous, signed call from a storefront request to its server that
+carries the customer's cart and context: the context gateway. Every storefront route of the plugin
+becomes a script endpoint, and a request to it takes this way:
+
+```
+browser  POST /gateway/context {route, query, form, ticket}     ticket: 32 hex digits, made in the browser
+shop     POST <host>/gateway/context                            signed; with cart and sales channel context
+host     runs the plugin's controller; writes its answer into the ticket (a custom entity) by Admin API
+browser  GET  /storefront/script/zx-finish?ticket=...           a script reads the ticket once and deletes it
+shop     renders the view, redirects, or answers JSON
+```
+
+A script in `base.html.twig` patches `fetch` and `XMLHttpRequest` for these URLs, so Shopware's own
+storefront JavaScript (`form-ajax-submit`) and a plugin's work without change. A link or a form post
+to a route gets a page that waits and then takes the same way. `renderStorefront()` is answered in
+the shop, with the plugin's template as the app carries it; `redirectToRoute()`, `forwardToRoute()`
+and `addFlash()` arrive as a redirect and as messages. The plugin's entities travel to the template as
+JSON. Shopware's entities travel as references, and the script loads them in the shop with the
+associations the plugin had asked for, because Shopware's templates hand them to Twig filters that
+take objects only. `_loginRequired` redirects to the login page and back.
+
+**Permissions.** An app must be granted every entity it reads. ZX finds the association paths in the
+plugin's code (`addAssociation('lineItems.product.cover.media')`), walks them through the plugin's
+definitions and Shopware's (`associations` in the symbol table) and writes the read rights into the
+manifest, with the mapping entities and what the runtime itself needs. What it misses, the shop's
+answer names, and `--grant` adds.
+
+**Besides requests.** `php runtime/bin/zx tasks` runs the plugin's scheduled tasks that are due,
+`zx run <shop> <command>` one of its console commands against a shop, `zx map <shop>` shows the
+entity mapping, `zx api <shop> METHOD path` makes one Admin API call as the app. Webhooks for written
+and deleted entities are dispatched to the plugin's subscribers as `EntityWrittenEvent`.
+
 ## Commands
 
 | Command | Does |
@@ -410,6 +491,7 @@ goes into `<allowed-hosts>` without its port, which is how Shopware compares it.
 | `zx compile <file.zx> -o out.zip [--target origin\|cloud\|veyndo]` | Bundle to package. |
 | `zx lint <package\|file.zx>` | Check the app (for a plugin: the app it becomes) against Shopware's schemas and install rules. Exit code 1 on an error. |
 | `zx backend <package\|file.zx> [-o dir] [--backend url] [--dev-secret s] [--force]` | Write the app backend: server, handler stubs, self-test. With `--backend`, also the app pointed at it. |
+| `zx host <plugin> [-o dir] --url url [--dev-secret s] [--grant entity:op]` | Write the PHP host (the plugin's code and the runtime) and the app with the bridge to it. Exit code 2 for an app, or for a Shopware version without a context gateway. |
 | `zx veyndo <package\|file.zx> [-o dir]` | Write the Veyndo package and its plan. Exit code 1 on a rule violation. |
 | `zx check <file.lean\|package\|file.zx>` | Let a local Lean 4 check the document. Exit code 3 when no Lean is installed. |
 | `zx verify <package>` | Round-trip proof only. Exit code 1 if anything differs. |
@@ -440,6 +522,8 @@ three fixtures:
 | `zx/apply.py`, `zx/patch.py` | Edited document to graph |
 | `zx/veyndo.py` | Graph to Veyndo manifest; mirror of Veyndo's manifest rules |
 | `zx/backend.py` | App graph to an app backend: protocol server, handler stubs, self-test |
+| `zx/host.py` | Plugin to PHP host and bridged app: scripts, bridge, manifest, read rights |
+| `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine), `Http/` (gateway call, template variables), `Shops.php` (app protocol) |
 | `zx/shopware/` | Shopware's XML schemas and symbol table, one folder per Shopware version; schema check |
 | `tools/shopware_symbols.py` | Rebuilds `zx/shopware/` from a Shopware checkout |
 | `zx/validate.py`, `zx/report.py`, `zx/cli.py` | Findings, reports, command line |
@@ -571,6 +655,45 @@ The container setup is not part of this repository. Any Shopware 6.7 with `bin/c
 `zx backend <package> -o out --backend http://<host>:<port> --dev-secret <secret>`, copy the app
 into `custom/apps/`, start `server.py`, `app:install --activate`.
 
+**PHP host.** FroshPlatformShareBasket 2.1.3 was given to `zx host` and its app installed in the same
+shop, the host running in a second container (PHP 8.2, Shopware 6.7.16.2 as a Composer dependency,
+no database). No line of the plugin was changed.
+
+| Route of the plugin | In the shop |
+|---|---|
+| `POST /sharebasket/save` | Shopware's `form-ajax-submit` sends the form; the plugin saves the cart and the shop renders the plugin's template with the link into the page. Clicked in a browser. |
+| `GET /loadBasket/{basketId}` | A second visitor opens the link: the cart is filled through the Store API, the shop redirects to the cart and shows the plugin's message. Clicked in a browser. |
+| `GET account/saved-carts` | Redirects to the login when nobody is logged in. Lists the customer's carts with product name, number, quantity and image; the products are joined by product number in the host and loaded as entities in the shop. |
+| `GET account/saved-carts/delete/{id}` | Removes the cart from the customer and redirects to the list. |
+
+Saving the same cart twice in one session returns the same link and does not count twice, as the
+plugin decides from its session. With the setting `showSavedCartsInCustomerAccount` off the plugin
+redirects to the account page with its message. The scheduled cleanup task and the console command
+`frosh:share-basket-cleanup` ran through `bin/zx`. A gateway call took 0.3 to 0.75 s, of which the
+host needed 0.25 to 0.6 s for 4 to 8 calls to the shop; the finishing script 0.1 to 0.2 s. All on one
+machine, the shop in development mode.
+
+The other six plugins were linked, not run:
+
+| Plugin | Services | Linked | With a trap | Unlinked | Routes found |
+|---|---|---|---|---|---|
+| FroshPlatformShareBasket | 13 | 12 | 1 | 0 | 4 storefront, 1 api |
+| FroshPlatformMailArchive | 36 | 33 | 1 | 2 | 5 api |
+| FroshPlatformTemplateMail | 13 | 10 | 2 | 1 | |
+| FroshTools | 166 | 85 | 73 | 8 | 63 api |
+| SwagLanguagePack | 15 | 6 | 9 | 0 | |
+| SwagMigrationAssistant | 653 | 627 | 25 | 1 | 32 api |
+| SwagPayPal | 306 | 256 | 24 | 26 | 14 storefront, 36 api, 12 store-api |
+
+Linked means that the object can be built with every constructor argument answered by the plugin, a
+remote class or a copy. It does not say that a method works. Each container is built in 0.2 to 0.4 s.
+The traps are mostly `Doctrine\DBAL\Connection` (FroshTools, the migration assistant), the file
+system and media services; SwagPayPal's unlinked services need its SDK package, which was not
+installed. What the shop showed on the way became part of the runtime: a token of an app that was
+installed again still passes as a token and is answered 403, not 401; Shopware's checkout pages
+replace the block the messages are in; a media's thumbnails are in the object without having been
+loaded as an association.
+
 **Lean kernel.** The generated Lean was checked with Lean 4.37.0-rc2 on live.lean-lang.org:
 
 | Document | Result |
@@ -613,9 +736,33 @@ the view as in the screenshot above.
 - **PHP is shown, not edited.** The service graph of a plugin is a view. Its logic moves to a backend
   or service by hand or by an agent; no theorem says that ported code does what the PHP did.
 - **LeanUI's pinned Lean version (4.14)** was not tested separately; the kernel check used 4.37.
-- **An installed app of a plugin does not do what the plugin did.** It installs, the shop works
-  around it, and every declaration reaches the backend. The handlers and the stand-in scripts are
-  stubs; the PHP behind them is not translated.
+- **The PHP host serves a plugin's storefront routes, tasks and commands. Not more yet.** Listed, with
+  the reason for each:
+  - *SQL.* `Doctrine\DBAL\Connection` is a trap; a cloud shop offers no SQL. ShareBasket's
+    statistics for the administration use it and fail there, with the query in the message.
+  - *Administration.* A module of the plugin is declared and answered 501. The plugin's Vue code is
+    not loaded into the administration, and routes of scope `api` and `store-api` are found and
+    listed but not served.
+  - *Storefront JavaScript.* Sources (`main.ts`) are carried; an app needs the built file. ZX does
+    not run Shopware's storefront build. ShareBasket's copy button does nothing until it is built.
+  - *Events inside a request of the shop.* A subscriber to a page-loaded event is never called:
+    nothing synchronous reaches the host then. ShareBasket shows its link again on the cart page
+    that way; here it shows the button. Business events arrive as webhooks, but only written and
+    deleted entities are turned back into the event objects subscribers expect.
+  - *Decorators* of the shop's services are built and wrap a stand-in. The shop goes on using its own.
+  - *Payment handlers, flow actions, CMS element resolvers* of a plugin are not connected to the
+    app's payment and action endpoints.
+  - *Template variables.* A plugin's object arrives as its JSON, so a template that calls a method
+    on it fails. A Shopware entity is loaded again in the shop; what the plugin changed on the
+    object is lost. An `EntitySearchResult` arrives as its JSON, not as a list.
+  - *The bridge* needs JavaScript in the browser and Shopware 6.7.1. A link to a route shows a page
+    that waits first, so a crawler sees no content there. A ticket is not bound to the session;
+    it is 128 random bits, read once.
+  - *One request costs* two extra round trips and a handful of API calls. Sessions, tokens and
+    registrations are files of one host process.
+  - *Only ShareBasket was run.* For the other six plugins the object graph builds; nothing of them
+    was called. The runtime's PHP has no tests of its own here (no PHP on this machine); the tests
+    cover the generator, and the runtime was exercised in the container.
 - **One shop, one version.** The installation test ran on Shopware 6.7.16.2 in development mode,
   checked with the table of 6.7.17.0, the nearest release held. No 6.6 shop and no production
   mode were tried.

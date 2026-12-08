@@ -128,6 +128,29 @@ def entities(index):
     return out
 
 
+_ASSOC = re.compile(r"new\s+(\w*AssociationField)\(\s*'(\w+)'")
+
+
+def associations(index, by_class):
+    """entity -> {property: entity it leads to}. What a criteria path like lineItems.product.cover walks along."""
+    out = {}
+    for fqcn, name in by_class.items():
+        php, found = index[fqcn], {}
+        for m in _ASSOC.finditer(php.text):
+            depth, end = 1, m.end()
+            while depth and end < len(php.text):          # the arguments of this constructor call
+                depth += {"(": 1, ")": -1}.get(php.text[end], 0)
+                end += 1
+            for ref in re.findall(r"([\w\\]+)::class", php.text[m.end():end]):
+                target = name if ref in ("self", "static") else by_class.get(php.resolve(ref))
+                if target:
+                    found[m.group(2)] = target
+                    break
+        if found:
+            out[name] = dict(sorted(found.items()))
+    return dict(sorted(out.items()))
+
+
 def hookable_from_di(root, by_class):
     found = set()
     for base, dirs, names in os.walk(os.path.join(root, "src")):
@@ -248,6 +271,18 @@ def routes(index):
     return sorted(out)
 
 
+def route_paths(index):
+    """Name -> path of the storefront's routes: what a service outside the shop needs to build a URL of the shop."""
+    out = {}
+    for php in index.values():
+        for m in _ROUTE.finditer(php.text):
+            name = re.search(r"\bname:\s*'(frontend\.[^']+)'", m.group(1))
+            path = re.search(r"\bpath:\s*'([^']*)'", m.group(1)) or re.match(r"\s*'([^']*)'", m.group(1))
+            if name and path:
+                out[name.group(1)] = path.group(1)
+    return dict(sorted(out.items()))
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__)
@@ -304,6 +339,7 @@ def main(argv):
                    "date": git("log", "-1", "--format=%cI"), "tag": tag, "version": version},
         "schemas": schemas,
         "entities": sorted(set(by_class.values())),
+        "associations": associations(index, by_class),
         "hookableEntities": sorted(hookable_from_di(root, by_class) | hookable_from_collector(index, by_class)),
         "events": dict((k, events[k]) for k in sorted(events)),
         "eventPrefixes": ["state_enter.", "state_leave."],
@@ -317,6 +353,7 @@ def main(argv):
         # labels in theme.json are deprecated where Shopware converts them into administration snippets
         "themeSnippets": os.path.exists(os.path.join(root, "src/Storefront/Theme/Snippet/ThemeSnippetFileWriter.php")),
         "routes": routes(index),
+        "routePaths": route_paths(index),
         "templateExtends": templates(root)[1],
         "templates": templates(root)[0],
     }
@@ -325,7 +362,7 @@ def main(argv):
         keys = list(doc)
         for i, key in enumerate(keys):
             value = doc[key]
-            if key in ("templates", "events"):       # one entry per line keeps version diffs readable
+            if key in ("templates", "events", "routePaths", "associations"):       # one entry per line keeps version diffs readable
                 rows = ["  %s: %s" % (json.dumps(k), json.dumps(value[k])) for k in value]
                 text = "{\n" + ",\n".join(rows) + "\n }"
             else:

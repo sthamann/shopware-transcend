@@ -1,0 +1,92 @@
+<?php declare(strict_types=1);
+
+namespace Zx\Host;
+
+/**
+ * The host itself: where things are, what was generated for this plugin, and which shop the current
+ * request is for. One PHP process serves one request, so "current" is a static.
+ */
+final class Host
+{
+    public static string $root;
+
+    /** @var array<string, mixed> host.json, written by `zx host` */
+    public static array $config = [];
+
+    private static ?ShopClient $shop = null;
+
+    private static ?Linker $linker = null;
+
+    public static function boot(string $root): void
+    {
+        self::$root = $root;
+        self::$config = json_decode((string) file_get_contents($root . '/host.json'), true, 64, \JSON_THROW_ON_ERROR);
+        foreach (['var', 'var/sessions', 'var/cache'] as $dir) {
+            if (!is_dir($root . '/' . $dir)) {
+                @mkdir($root . '/' . $dir, 0700, true);
+            }
+        }
+        $plugin = $root . '/plugin';
+        if (is_file($plugin . '/vendor/autoload.php')) {
+            require $plugin . '/vendor/autoload.php';
+        }
+        $loader = new \Composer\Autoload\ClassLoader();
+        foreach (self::$config['plugin']['psr4'] ?? [] as $prefix => $dir) {
+            $loader->addPsr4($prefix, $plugin . '/' . trim((string) $dir, '/'));
+        }
+        $loader->register();
+    }
+
+    public static function var(string $path = ''): string
+    {
+        return (getenv('ZX_VAR') ?: self::$root . '/var') . ($path === '' ? '' : '/' . $path);
+    }
+
+    public static function dev(): bool
+    {
+        return getenv('ZX_DEV') === '1';
+    }
+
+    public static function secret(): string
+    {
+        $secret = getenv('APP_SECRET');
+        if (!\is_string($secret) || $secret === '') {
+            throw new \RuntimeException('APP_SECRET is not set.');
+        }
+
+        return $secret;
+    }
+
+    public static function url(): string
+    {
+        return rtrim(getenv('APP_URL') ?: (string) (self::$config['url'] ?? ''), '/');
+    }
+
+    public static function enter(ShopClient $shop): void
+    {
+        self::$shop = $shop;
+    }
+
+    public static function shop(): ShopClient
+    {
+        if (self::$shop === null) {
+            throw new Unlinked('No shop is selected: this code ran outside a request of a registered shop.');
+        }
+
+        return self::$shop;
+    }
+
+    public static function linker(): Linker
+    {
+        return self::$linker ??= new Linker();
+    }
+
+    public static function log(string $message): void
+    {
+        // its own file: where PHP's error log goes is the server's choice, and often not where one looks
+        @file_put_contents(self::var('host.log'), gmdate('c') . ' ' . $message . "\n", \FILE_APPEND | \LOCK_EX);
+        if (\PHP_SAPI === 'cli') {
+            fwrite(\STDERR, $message . "\n");
+        }
+    }
+}

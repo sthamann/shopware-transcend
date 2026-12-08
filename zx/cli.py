@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from . import __version__, backend, lean, veyndo
+from . import __version__, backend, host, lean, veyndo
 from . import shopware as sw
 from .apply import apply
 from .cloud import project, summarise
@@ -131,6 +131,45 @@ def cmd_backend(a):
         _save(base + ".cloud-app.zip", zip_bytes(compile_graph(app), app.meta["name"]))
         print("  app           built for %s: %s.cloud-app.zip" % (a.backend, base))
     return 0
+
+
+def cmd_host(a):
+    g = _open(a.source)
+    if g.meta.get("origin") != "shopware-plugin":
+        print("error  a host runs a plugin's PHP; %s is an app (use: zx backend)" % (g.meta.get("name") or a.source), file=sys.stderr)
+        return 2
+    if "frontend.gateway.context" not in (sw.symbols().get("routes") or []):
+        # The only synchronous, signed way from a storefront request to an app's server with cart and context.
+        print("error  %s has no context gateway (it came with Shopware 6.7.1); a storefront request cannot reach "
+              "the host there" % sw.version(), file=sys.stderr)
+        return 2
+    app_files, host_files, plan, info = host.build(g, a.url, a.dev_secret, a.grant or ())
+    base = os.path.join(a.out, info["app"])
+    write(base + ".host", host_files)
+    write(base + ".host-app", app_files)
+    _save(base + ".host-app.zip", zip_bytes(app_files, info["app"]))
+    _save(base + ".host-plan.json", json.dumps({"plan": plan, "routes": info["routes"], "entities": info["entities"],
+                                                "ticket": info["ticket"]}, indent=1).encode("utf-8"))
+    print(text(g))
+    for r in info["routes"]:
+        print("    %-44s %-8s %-34s -> /storefront/script/%s" % (r["name"], "|".join(r["methods"]) or "ANY", r["path"], r["hook"]))
+    print("  host          %d file(s): the plugin's PHP unchanged and the runtime that links it to a shop" % len(host_files))
+    print("  bridge        %d storefront route(s) through the context gateway, ticket entity %s" % (len(info["routes"]), info["ticket"]))
+    for kind in ("remote", "partial", "manual", "blocked"):
+        rows = [p for p in plan if p["verdict"] == kind]
+        if rows:
+            print("  %-13s %d" % (kind, len(rows)))
+    for d in info["diagnostics"]:
+        print("    %-7s %-22s %s" % (d["level"], d["code"], d["message"]))
+    xsd = sw.check_xsd(app_files)
+    for r in xsd or []:
+        for e in r["errors"]:
+            print("    xsd     %-22s %s" % (r["file"], e))
+    if xsd is not None and not any(r["errors"] for r in xsd):
+        print("  schemas       %d file(s) valid against Shopware %s" % (len(xsd), sw.version()))
+    print("  written       %s.host/  %s.host-app/  %s.host-app.zip" % (base, base, base))
+    print("  next          in %s.host: php runtime/bin/zx link" % base)
+    return 1 if any(d["level"] == "error" for d in info["diagnostics"]) else 0
 
 
 def cmd_lint(a):
@@ -384,6 +423,16 @@ def main(argv=None):
     s.add_argument("--dev-secret", metavar="SECRET", help="with --backend: write <secret> into the re-hosted "
                    "app, for installing it in a development shop")
     s.set_defaults(fn=cmd_backend)
+
+    s = sub.add_parser("host", help="plugin -> a PHP service that runs its code unchanged, and the app that reaches it")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
+    s.add_argument("source")
+    s.add_argument("-o", "--out", default="zx-out")
+    s.add_argument("--url", required=True, help="base URL the host will be reached at by the shop")
+    s.add_argument("--dev-secret", metavar="SECRET", help="write <secret> into the app, for a development shop")
+    s.add_argument("--grant", action="append", metavar="ENTITY:OP", help="an extra permission the plugin's code "
+                   "needs in the shop (repeatable), e.g. product:read")
+    s.set_defaults(fn=cmd_host)
 
     s = sub.add_parser("lint", help="check a package or bundle against Shopware's schemas and install rules")
     s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)

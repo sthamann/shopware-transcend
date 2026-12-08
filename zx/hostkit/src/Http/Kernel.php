@@ -1,0 +1,89 @@
+<?php declare(strict_types=1);
+
+namespace Zx\Host\Http;
+
+use Zx\Host\Events;
+use Zx\Host\Host;
+use Zx\Host\Refused;
+use Zx\Host\Shops;
+
+/**
+ * The front door. Everything that arrives is one of the calls a shop makes to its app: registration,
+ * the context gateway (a storefront route of the plugin), a webhook, an admin module.
+ */
+final class Kernel
+{
+    public static function serve(): void
+    {
+        $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+        $path = rtrim((string) parse_url($_SERVER['REQUEST_URI'] ?? '/', \PHP_URL_PATH), '/') ?: '/';
+        $query = (string) ($_SERVER['QUERY_STRING'] ?? '');
+        $headers = [];
+        foreach ($_SERVER as $name => $value) {
+            if (str_starts_with($name, 'HTTP_')) {
+                $headers[strtolower(str_replace('_', '-', substr($name, 5)))] = (string) $value;
+            }
+        }
+        $body = $method === 'GET' ? '' : (string) file_get_contents('php://input');
+        $secret = null;
+        try {
+            [$status, $reply, $secret, $extra] = self::route($method, $path, $query, $headers, $body) + [3 => []];
+        } catch (Refused $e) {
+            Host::log(sprintf('refused %s %s: %d %s', $method, $path, $e->status, $e->getMessage()));
+            [$status, $reply, $extra] = [$e->status, ['message' => $e->getMessage()], []];
+        } catch (\Throwable $e) {
+            Host::log($e::class . ': ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
+            [$status, $reply, $extra] = [500, ['message' => Host::dev() ? $e::class . ': ' . $e->getMessage() : 'The host failed.'], []];
+        }
+        $raw = \is_string($reply) ? $reply : ($reply === null ? '' : json_encode($reply, \JSON_UNESCAPED_SLASHES | \JSON_PARTIAL_OUTPUT_ON_ERROR));
+        http_response_code($status);
+        header('Content-Type: ' . ($extra['Content-Type'] ?? (\is_string($reply) ? 'text/html; charset=utf-8' : 'application/json')));
+        foreach ($extra as $name => $value) {
+            if ($name !== 'Content-Type') {
+                header($name . ': ' . $value);
+            }
+        }
+        if ($secret !== null) {
+            header('shopware-app-signature: ' . Shops::sign($raw, $secret));
+        }
+        echo $raw;
+    }
+
+    /**
+     * @param array<string, string> $headers
+     *
+     * @return array{0: int, 1: mixed, 2: ?string, 3?: array<string, string>}
+     */
+    private static function route(string $method, string $path, string $query, array $headers, string $body): array
+    {
+        if ($method === 'GET' && $path === '/register') {
+            return [200, Shops::register($query, $headers), null];
+        }
+        if ($method === 'POST' && $path === '/register/confirm') {
+            Shops::confirm($body, $headers);
+
+            return [204, null, null];
+        }
+        if ($method === 'GET' && $path === '/health') {
+            return [200, ['app' => Host::$config['app'], 'ok' => true], null];
+        }
+        if ($method === 'POST' && $path === '/gateway/context') {
+            [$shop, $payload] = Shops::sender($body, $headers);
+            Host::enter($shop);
+
+            return [200, Call::gateway($shop, $payload), $shop->secret()];
+        }
+        if ($method === 'POST' && str_starts_with($path, '/webhook/')) {
+            [$shop, $payload] = Shops::sender($body, $headers);
+            Host::enter($shop);
+            Events::webhook($shop, $payload);
+
+            return [204, null, $shop->secret()];
+        }
+        if (str_starts_with($path, '/admin/')) {
+            return Admin::serve($method, $path, $query, $headers, $body);
+        }
+
+        throw new Refused(404, 'Nothing is served at ' . $path . '.');
+    }
+}
