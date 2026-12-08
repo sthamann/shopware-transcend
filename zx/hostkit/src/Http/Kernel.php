@@ -9,7 +9,8 @@ use Zx\Host\Shops;
 
 /**
  * The front door. Everything that arrives is one of the calls a shop makes to its app: registration,
- * the context gateway (a storefront route of the plugin), a webhook, an admin module.
+ * the context gateway (a storefront route of the plugin), a webhook, or the administration in the
+ * shop's iframe with its files and its API.
  */
 final class Kernel
 {
@@ -80,7 +81,7 @@ final class Kernel
 
             return [204, null, $shop->secret()];
         }
-        if (str_starts_with($path, '/admin/')) {
+        if (str_starts_with($path, '/admin/') || str_starts_with($path, '/api/') || str_starts_with($path, '/bundles/')) {
             return Admin::serve($method, $path, $query, $headers, $body);
         }
 

@@ -143,7 +143,7 @@ def cmd_host(a):
         print("error  %s has no context gateway (it came with Shopware 6.7.1); a storefront request cannot reach "
               "the host there" % sw.version(), file=sys.stderr)
         return 2
-    app_files, host_files, plan, info = host.build(g, a.url, a.dev_secret, a.grant or ())
+    app_files, host_files, plan, info = host.build(g, a.url, a.dev_secret, a.grant or (), a.admin_url)
     base = os.path.join(a.out, info["app"])
     write(base + ".host", host_files)
     write(base + ".host-app", app_files)
@@ -430,6 +430,8 @@ def main(argv=None):
     s.add_argument("-o", "--out", default="zx-out")
     s.add_argument("--url", required=True, help="base URL the host will be reached at by the shop")
     s.add_argument("--dev-secret", metavar="SECRET", help="write <secret> into the app, for a development shop")
+    s.add_argument("--admin-url", metavar="URL", help="the address a browser reaches the host at, when it is not "
+                   "--url (a shop in a container reaches the host under another name than the browser does)")
     s.add_argument("--grant", action="append", metavar="ENTITY:OP", help="an extra permission the plugin's code "
                    "needs in the shop (repeatable), e.g. product:read")
     s.set_defaults(fn=cmd_host)

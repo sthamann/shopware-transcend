@@ -2258,6 +2258,82 @@ class PhpHost(unittest.TestCase):
             self.assertIn(b"no context gateway", r.stderr)
 
 
+class HostAdministration(unittest.TestCase):
+    """The plugin's administration module, its Admin API routes and its SQL, in the host."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.g, cls.source = graph(PLUGIN)
+        cls.app, cls.host, cls.plan, cls.info = hostgen.build(cls.g, "https://host.example/", "dev-secret", (), "https://admin.example/")
+
+    def test_the_module_opens_at_the_address_a_browser_reaches(self):
+        root = ET.fromstring(self.app["manifest.xml"])
+        module = root.find("admin/module")
+        self.assertEqual(module.get("source"), "https://admin.example/admin/swag-bundle")
+        self.assertEqual(root.find("setup/registrationUrl").text, "https://host.example/register")
+        # without one, the browser is sent where the shop is sent
+        app, _, _, _ = hostgen.build(self.g, "https://host.example")
+        self.assertEqual(ET.fromstring(app["manifest.xml"]).find("admin/module").get("source"), "https://host.example/admin/swag-bundle")
+
+    def test_the_host_knows_the_route_the_menu_entry_opens(self):
+        self.assertEqual(self.info["adminModules"], {"swag-bundle": "swag.bundle.list"})
+        self.assertEqual(json.loads(self.host["host.json"])["admin"], {"modules": {"swag-bundle": "swag.bundle.list"}})
+        files = {"src/Resources/app/administration/src/a.js":
+                 b"Module.register('one', {navigation: [{path: 'one.index', parent: 'sw-order'}]});\n"
+                 b"Shopware.Module.register(\"two-b\", {routes: {list: {path: 'list'}}});"}
+        self.assertEqual(hostgen.admin_modules(files, "src/Resources"), {"one": "one.index", "two-b": None})
+
+    def test_the_administration_itself_is_a_dependency_of_the_host(self):
+        need = json.loads(self.host["composer.json"])["require"]
+        self.assertEqual(need["shopware/administration"], need["shopware/core"])
+        for path in ("runtime/src/Http/Admin.php", "runtime/src/Http/admin.html", "runtime/src/Remote/Replica.php"):
+            self.assertIn(path, self.host)
+        page = self.host["runtime/src/Http/admin.html"].decode("utf-8")
+        for mark in ("{{ start }}", "{{ entry }}", "{{ title }}", "sw-app-loaded", "window.startApplication", "bearerAuth"):
+            self.assertIn(mark, page)
+
+    def test_what_an_administration_reads_at_start_is_granted(self):
+        granted = set((el.tag, el.text) for el in ET.fromstring(self.app["manifest.xml"]).find("permissions"))
+        for grant in hostgen.ADMIN_GRANTS:
+            entity, _, op = grant.rpartition(":")
+            self.assertIn((op, entity), granted)
+
+    def test_javascript_that_is_source_only_is_said(self):
+        codes = [d["code"] for d in self.info["diagnostics"]]
+        self.assertIn("ZX_HOST_ADMIN_NOT_BUILT", codes)
+        self.assertIn("ZX_HOST_STOREFRONT_NOT_BUILT", codes)
+        self.assertEqual(self.info["assets"]["admin"], {"source": True, "built": False, "folder": "swagexampleplugin"})
+        built = dict(self.source)
+        built["src/Resources/public/administration/.vite/entrypoints.json"] = b"{}"
+        built["src/Resources/app/storefront/dist/storefront/js/swag-example-plugin/swag-example-plugin.js"] = b""
+        found = hostgen.assets(built, "src/Resources", "SwagExamplePlugin")
+        self.assertTrue(found["admin"]["built"] and found["storefront"]["built"])
+
+    def test_tables_the_sql_names_are_granted_for_reading(self):
+        files = {
+            "src/Service/Stats.php": b"<?php $q->select('x')->from('swag_own', 'o')->leftJoin('o', 'product', 'p', 'o.x = p.id')\n"
+                                     b"->innerJoin('p', 'product_translation', 't', '1');\n"
+                                     b"$c->fetchAllAssociative('SELECT * FROM `order` o JOIN order_line_item l ON 1');",
+            "src/Migration/Migration1.php": b"<?php $c->executeStatement('INSERT INTO mail_template SELECT * FROM customer');",
+            "src/Other.php": b"<?php // read this from the docs, then join the team",
+        }
+        self.assertEqual(hostgen.sql_reads(files), ["order:read", "order_line_item:read", "product:read", "product_translation:read"])
+
+    def test_entities_the_administration_reads_are_granted(self):
+        files = {"src/Resources/app/administration/src/page/index.js":
+                 b"this.repositoryFactory.create('sales_channel'); this.repositoryFactory.create(\"swag_own\"); Criteria.create('x');"}
+        self.assertEqual(hostgen.admin_reads(files, "src/Resources"), ["sales_channel:read"])
+
+    def test_the_cli_takes_the_browser_address(self):
+        with tempfile.TemporaryDirectory() as out:
+            r = subprocess.run([sys.executable, "-m", "zx", "host", PLUGIN, "-o", out, "--url", "https://host.example",
+                                "--admin-url", "http://localhost:8020"], cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("ZX_HOST_ADMIN_NOT_BUILT", r.stdout)
+            with open(os.path.join(out, "SwagExamplePlugin.host-app", "manifest.xml"), encoding="utf-8") as fh:
+                self.assertIn('source="http://localhost:8020/admin/swag-bundle"', fh.read())
+
+
 class HostRuntime(unittest.TestCase):
     """The PHP of the runtime cannot run here. What can be held to: its files are where the autoloader looks."""
 

@@ -439,6 +439,7 @@ per constructor argument:
 | `RouterInterface` | The plugin's storefront routes as script URLs, Shopware's routes from the symbol table, API routes at the host. |
 | `Environment` (Twig) | Notes template and variables; the shop renders. |
 | `DefinitionInstanceRegistry`, entity definitions | The plugin's definitions and Shopware's 220, compiled. |
+| `Doctrine\DBAL\Connection` | With `ZX_DATABASE_URL`: the host's own MySQL, which mirrors the tables a statement names (below). Without: a trap. |
 | `EventDispatcherInterface`, `MessageBusInterface`, logger, cache, clock, HTTP client, validator, translator, request stack | Local. |
 
 A plugin's tables are custom entities in the shop, with other property names than the plugin's
@@ -475,10 +476,56 @@ definitions and Shopware's (`associations` in the symbol table) and writes the r
 manifest, with the mapping entities and what the runtime itself needs. What it misses, the shop's
 answer names, and `--grant` adds.
 
+**SQL.** A cloud shop gives no SQL to anyone. But a plugin's SQL does not have to run in the shop; it
+has to run on the tables it names, with what is in them now. With `ZX_DATABASE_URL` the host has a
+MySQL of its own, one database per shop, and `Doctrine\DBAL\Connection` is a connection to it
+(`Remote/Replica.php`). Before a statement runs, the names in the place of a table are read from its
+text, and each table that is an entity is brought up to date through the Admin API: every row the
+first time, after that the rows created or changed since, and the whole table again when the shop
+has fewer rows than the copy. Then the statement runs as the plugin wrote it.
+
+- The plugin's migrations run once on the new database, with foreign keys unchecked, and make its
+  tables as they do in a shop. A table of Shopware is made by Shopware's `SchemaBuilder` from its
+  definition, every column nullable: a variant's row leaves empty what it inherits.
+- The session is set up as Shopware sets it up (UTC, `utf8mb4_unicode_ci`, no `ONLY_FULL_GROUP_BY`).
+- A statement that writes to a mirrored table is refused with its text: the rows are the shop's.
+  A table only the plugin knows lives in the host and is read and written there.
+- The tables the SQL names are found in the plugin's PHP when the app is written, and the app is
+  given the right to read them (`product_translation`, for a join over product names).
+
+**Administration.** A module of a plugin is not a program of its own. It is made of Shopware's
+components, mixins and services, and calls the Admin API with the session of the administration it
+runs in. So it gets an administration. The manifest declares the module with the host as its source,
+the shop shows it as an iframe, and in it the host serves Shopware's own built administration (from
+the Composer package `shopware/administration`) with the plugin's bundle loaded into it, started with
+the feature flags and ids of the shop's own. Its API is the host (`Http/Admin.php`):
+
+| Call of the administration in the frame | Answer |
+|---|---|
+| the page itself | Signed by the shop with the app's secret; the host checks it and starts a session of its own for it. The login the administration looks for in a cookie is kept in memory, so a browser that gives a frame no cookies does not matter. |
+| `_info/config` | The shop's, with the bundles replaced by Shopware's and the plugin's, both from the host. |
+| `_info/me`, user settings, store and update checks | A user that stands for the app; empty answers where the shop would ask for a person. |
+| `_admin/snippets` | The shop's texts and the plugin's `snippet/*.json`. |
+| a route of the plugin's controllers of scope `api` | The controller runs in the host. |
+| everything else | Passed to the shop's Admin API as the app. |
+
+The shop's administration waits five seconds for a frame to say `sw-app-loaded` and shows an error
+otherwise; the page says so before the administration in it has started. The menu, the help and the
+notifications of the inner administration are hidden; the outer one has them.
+
+**JavaScript.** Neither kind is translated; both are built with Shopware's own build.
+`tools/build_plugin_js.sh <shopware-root> <plugin-dir>` runs it in a Shopware project with Node, on a
+copy and with a `plugins.json` that lists only the plugin, so the plugin is installed nowhere. It
+writes what the build writes for an installed plugin: the administration bundle, which the host
+serves, and the storefront file, which the app carries and the shop's theme compiler takes in.
+`zx host` says when a plugin has sources and no built files (`ZX_HOST_ADMIN_NOT_BUILT`,
+`ZX_HOST_STOREFRONT_NOT_BUILT`). A plugin from the store has both built.
+
 **Besides requests.** `php runtime/bin/zx tasks` runs the plugin's scheduled tasks that are due,
 `zx run <shop> <command>` one of its console commands against a shop, `zx map <shop>` shows the
-entity mapping, `zx api <shop> METHOD path` makes one Admin API call as the app. Webhooks for written
-and deleted entities are dispatched to the plugin's subscribers as `EntityWrittenEvent`.
+entity mapping, `zx api <shop> METHOD path` makes one Admin API call as the app, `zx call <shop>
+METHOD path [json]` one call of an Admin API route of the plugin. Webhooks for written and deleted
+entities are dispatched to the plugin's subscribers as `EntityWrittenEvent`.
 
 ## Commands
 
@@ -491,7 +538,7 @@ and deleted entities are dispatched to the plugin's subscribers as `EntityWritte
 | `zx compile <file.zx> -o out.zip [--target origin\|cloud\|veyndo]` | Bundle to package. |
 | `zx lint <package\|file.zx>` | Check the app (for a plugin: the app it becomes) against Shopware's schemas and install rules. Exit code 1 on an error. |
 | `zx backend <package\|file.zx> [-o dir] [--backend url] [--dev-secret s] [--force]` | Write the app backend: server, handler stubs, self-test. With `--backend`, also the app pointed at it. |
-| `zx host <plugin> [-o dir] --url url [--dev-secret s] [--grant entity:op]` | Write the PHP host (the plugin's code and the runtime) and the app with the bridge to it. Exit code 2 for an app, or for a Shopware version without a context gateway. |
+| `zx host <plugin> [-o dir] --url url [--admin-url url] [--dev-secret s] [--grant entity:op]` | Write the PHP host (the plugin's code and the runtime) and the app with the bridge to it. `--admin-url` is the address a browser reaches the host at, where that is not `--url`. Exit code 2 for an app, or for a Shopware version without a context gateway. |
 | `zx veyndo <package\|file.zx> [-o dir]` | Write the Veyndo package and its plan. Exit code 1 on a rule violation. |
 | `zx check <file.lean\|package\|file.zx>` | Let a local Lean 4 check the document. Exit code 3 when no Lean is installed. |
 | `zx verify <package>` | Round-trip proof only. Exit code 1 if anything differs. |
@@ -523,7 +570,8 @@ three fixtures:
 | `zx/veyndo.py` | Graph to Veyndo manifest; mirror of Veyndo's manifest rules |
 | `zx/backend.py` | App graph to an app backend: protocol server, handler stubs, self-test |
 | `zx/host.py` | Plugin to PHP host and bridged app: scripts, bridge, manifest, read rights |
-| `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine), `Http/` (gateway call, template variables), `Shops.php` (app protocol) |
+| `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine, `Replica.php` for SQL), `Http/` (gateway call, template variables, `Admin.php` and `admin.html` for the administration), `Shops.php` (app protocol) |
+| `tools/build_plugin_js.sh` | Builds a plugin's administration and storefront JavaScript with Shopware's own build |
 | `zx/shopware/` | Shopware's XML schemas and symbol table, one folder per Shopware version; schema check |
 | `tools/shopware_symbols.py` | Rebuilds `zx/shopware/` from a Shopware checkout |
 | `zx/validate.py`, `zx/report.py`, `zx/cli.py` | Findings, reports, command line |
@@ -673,23 +721,40 @@ redirects to the account page with its message. The scheduled cleanup task and t
 host needed 0.25 to 0.6 s for 4 to 8 calls to the shop; the finishing script 0.1 to 0.2 s. All on one
 machine, the shop in development mode.
 
-The other six plugins were linked, not run:
+The plugin's administration module and its SQL, in the same shop:
 
-| Plugin | Services | Linked | With a trap | Unlinked | Routes found |
-|---|---|---|---|---|---|
-| FroshPlatformShareBasket | 13 | 12 | 1 | 0 | 4 storefront, 1 api |
-| FroshPlatformMailArchive | 36 | 33 | 1 | 2 | 5 api |
-| FroshPlatformTemplateMail | 13 | 10 | 2 | 1 | |
-| FroshTools | 166 | 85 | 73 | 8 | 63 api |
-| SwagLanguagePack | 15 | 6 | 9 | 0 | |
-| SwagMigrationAssistant | 653 | 627 | 25 | 1 | 32 api |
-| SwagPayPal | 306 | 256 | 24 | 26 | 14 storefront, 36 api, 12 store-api |
+| Part of the plugin | In the shop |
+|---|---|
+| Administration module `frosh-share-basket` (Vue, 290 lines, built by `tools/build_plugin_js.sh`) | "Share basket" is in the Marketing menu of the shop's administration. Opened, it shows the plugin's page "Products in saved baskets" with its columns and its filter sidebar, in the inner administration from the host. Seen in a browser. |
+| `POST /api/frosh/sharebasket/statistics` | The module calls it; the controller runs in the host. Its query (`SQL_CALC_FOUND_ROWS`, `IFNULL`, a join from the plugin's two tables over `product` to `product_translation` twice, `GROUP BY` a column that is not selected, ids as binary parameters, `SELECT FOUND_ROWS()`) runs unchanged on the host's MySQL 8.0 and answers the product, how often it was saved and the quantity, with its name. With a sales channel as filter it answers the same row, with another id none. |
+| The copy behind it | First call: 4 tables, 42 rows, 8 calls to the shop. Every call after: 8 calls and no rows, until something changes. After a cart was saved again in the storefront, the next call fetched the one changed row and the answer went from 10 saves and 25 pieces to 12 and 29. |
+| Storefront plugin `FroshShareBasketButtons` (TypeScript) | Built into the app, compiled into the shop's theme, registered on every page. After "Save cart" it is on the fragment the shop rendered, and its copy button selects the link. Run in a browser. |
+
+Three things the shop showed here went into the runtime. The Admin API gives 100 rows a call. The
+plugin's table has two unique keys and the custom entity that stands for it in the shop has none, so
+the shop held rows the plugin's own table would have refused; the copy keeps the keys as plain
+indexes and says so in the log. And MySQL 8 gives a new table another collation than Shopware's
+unless told, which fails the first join between a mirrored table and a migrated one.
+
+The other six plugins were linked, not run. Without a database for the host, and with one:
+
+| Plugin | Services | Linked | With a trap | Unlinked | With `ZX_DATABASE_URL` | Routes found |
+|---|---|---|---|---|---|---|
+| FroshPlatformShareBasket | 13 | 12 | 1 | 0 | 13 / 0 / 0 | 4 storefront, 1 api |
+| FroshPlatformMailArchive | 36 | 33 | 1 | 2 | 34 / 0 / 2 | 5 api |
+| FroshPlatformTemplateMail | 13 | 10 | 2 | 1 | 11 / 1 / 1 | |
+| FroshTools | 166 | 85 | 73 | 8 | 149 / 9 / 8 | 63 api |
+| SwagLanguagePack | 15 | 6 | 9 | 0 | 14 / 1 / 0 | |
+| SwagMigrationAssistant | 653 | 627 | 25 | 1 | 640 / 12 / 1 | 32 api |
+| SwagPayPal | 306 | 256 | 24 | 26 | 262 / 18 / 26 | 14 storefront, 36 api, 12 store-api |
+| | 1 202 | 1 029 | 135 | 38 | 1 123 / 41 / 38 | |
 
 Linked means that the object can be built with every constructor argument answered by the plugin, a
-remote class or a copy. It does not say that a method works. Each container is built in 0.2 to 0.4 s.
-The traps are mostly `Doctrine\DBAL\Connection` (FroshTools, the migration assistant), the file
-system and media services; SwagPayPal's unlinked services need its SDK package, which was not
-installed. What the shop showed on the way became part of the runtime: a token of an app that was
+remote class or a copy. It does not say that a method works: a service linked to the host's database
+still fails where its SQL writes to a table of the shop, or reads one that is no entity. Each
+container is built in 0.2 to 0.4 s. What is still trapped with a database is mostly the media
+services (`FileSaver`, `MediaService`), the sales channel context services and the kernel;
+SwagPayPal's unlinked services need its SDK package, which was not installed. What the shop showed on the way became part of the runtime: a token of an app that was
 installed again still passes as a token and is answered 403, not 401; Shopware's checkout pages
 replace the block the messages are in; a media's thumbnails are in the object without having been
 loaded as an association.
@@ -736,15 +801,30 @@ the view as in the screenshot above.
 - **PHP is shown, not edited.** The service graph of a plugin is a view. Its logic moves to a backend
   or service by hand or by an agent; no theorem says that ported code does what the PHP did.
 - **LeanUI's pinned Lean version (4.14)** was not tested separately; the kernel check used 4.37.
-- **The PHP host serves a plugin's storefront routes, tasks and commands. Not more yet.** Listed, with
-  the reason for each:
-  - *SQL.* `Doctrine\DBAL\Connection` is a trap; a cloud shop offers no SQL. ShareBasket's
-    statistics for the administration use it and fail there, with the query in the message.
-  - *Administration.* A module of the plugin is declared and answered 501. The plugin's Vue code is
-    not loaded into the administration, and routes of scope `api` and `store-api` are found and
-    listed but not served.
-  - *Storefront JavaScript.* Sources (`main.ts`) are carried; an app needs the built file. ZX does
-    not run Shopware's storefront build. ShareBasket's copy button does nothing until it is built.
+- **What the PHP host does not do.** Listed, with the reason for each:
+  - *SQL that writes to the shop.* The host's database is a copy to read from. `UPDATE product ...`
+    is refused with its text; so is any write to a table of an entity. A mapping table cannot be
+    mirrored (the Admin API gives it only through the entities it connects), nor a table of
+    Shopware that is no entity (`messenger_messages`, `information_schema` of the shop): SQL on
+    those finds an empty table or none. A table over 100 000 rows is refused rather than copied.
+    The copy is as old as the last statement that named the table, and costs two calls to the shop
+    per table and statement.
+  - *The administration acts as the app, not as the person.* Whoever may open the module in the
+    shop works in it with the app's rights; the rights of their own role are not applied, and a
+    route of the plugin that asks for a privilege is not checked against them. What the app may not
+    read, the inner administration shows as an error.
+  - *The plugin's own entities in its administration.* The shop knows them as custom entities
+    under another name, so `repositoryFactory.create('frosh_mail_archive')` finds no such entity.
+    A module that lists its own tables through repositories, the common case, does not work yet;
+    ShareBasket's works because it reads through its own route. The names would have to be
+    translated in the entity schema, the criteria and the JSON:API answers, as `SchemaLink` does
+    for PHP.
+  - *Overrides of Shopware's administration.* `Component.override('sw-product-detail', ...)` takes
+    effect in the inner administration, not in the shop's own, where the merchant edits products.
+  - *Routes of scope `store-api`* and of a plugin's own scopes are found and not served.
+  - *The inner administration* is Shopware's whole administration (over 1 MB of JavaScript to start)
+    for one module, and must be of the shop's version; only one module was run in it.
+  - *The JavaScript build* needs a Shopware project with Node next to ZX. ZX does not run it itself.
   - *Events inside a request of the shop.* A subscriber to a page-loaded event is never called:
     nothing synchronous reaches the host then. ShareBasket shows its link again on the cart page
     that way; here it shows the button. Business events arrive as webhooks, but only written and

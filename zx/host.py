@@ -39,6 +39,8 @@ MANIFEST_ORDER = ["meta", "setup", "admin", "storefront", "permissions", "allowe
 FINISH = "zx-finish"
 # What the runtime itself asks the shop for, whatever the plugin does.
 RUNTIME_GRANTS = ("sales_channel_domain:read", "system_config:read", "context_gateway")
+# what Shopware's administration reads when it starts, before any module of the plugin is shown
+ADMIN_GRANTS = ("locale:read", "language:read", "currency:read", "sales_channel:read", "sales_channel_type:read")
 SKIP = re.compile(r"(^|/)(\.git|node_modules|tests?|Tests?|\.github|var)(/|$)")
 
 
@@ -456,9 +458,79 @@ def _section(root, name):
     return el
 
 
-def patch_manifest(data, host, ticket, secret=None, grants=()):
+def admin_modules(files, res):
+    """Module of the plugin's administration -> the route its menu entry opens, as the sources say."""
+    out = {}
+    for path in sorted(files):
+        if not (path.startswith(res + "/app/administration/src/") and path.endswith((".js", ".ts"))):
+            continue
+        text = files[path].decode("utf-8", "replace")
+        for m in re.finditer(r"Module\.register\(\s*['\"]([\w-]+)['\"]", text):
+            rest = text[m.end():]
+            nxt = re.search(r"Module\.register\(", rest)
+            body = rest[:nxt.start()] if nxt else rest
+            nav = re.search(r"navigation\s*:\s*\[.*?\bpath\s*:\s*['\"]([\w.-]+)['\"]", body, re.S)
+            out[m.group(1)] = nav.group(1) if nav else None
+    return out
+
+
+def admin_reads(files, res):
+    """Entities of Shopware the plugin's administration reads: repositoryFactory.create('product')."""
+    known, found = set(sw.symbols().get("associations") or {}) | set(sw.symbols().get("entities") or []), set()
+    for path in files:
+        if path.startswith(res + "/app/administration/src/") and path.endswith((".js", ".ts", ".vue")):
+            for name in re.findall(r"\.create\(\s*['\"]([a-z][a-z0-9_]*)['\"]", files[path].decode("utf-8", "replace")):
+                if name in known:
+                    found.add(name + ":read")
+    return sorted(found)
+
+
+_SQL_TABLE = re.compile(r"\b(?:FROM|JOIN)\s+`?([a-z][a-z0-9_]*)`?"
+                        r"|->\s*from\(\s*['\"]([a-z][a-z0-9_]*)['\"]"
+                        r"|->\s*(?:inner|left|right)?[jJ]oin\(\s*['\"][^'\"]*['\"]\s*,\s*['\"]([a-z][a-z0-9_]*)['\"]")
+
+
+def sql_reads(files):
+    """Tables of Shopware the plugin's SQL names. The host mirrors them through the Admin API, so the app
+    must be allowed to read them. Migrations are left out: they run once, on the host's own database."""
+    known, found = set(sw.symbols().get("entities") or []), set()
+    for path in files:
+        if path.endswith(".php") and "/Migration/" not in path:
+            for m in _SQL_TABLE.finditer(files[path].decode("utf-8", "replace")):
+                name = m.group(1) or m.group(2) or m.group(3)
+                if name in known:
+                    found.add(name + ":read")
+    return sorted(found)
+
+
+def assets(files, res, app):
+    """What of the plugin's JavaScript is there as a built file, and what only as source."""
+    folder = re.sub(r"[^a-z0-9]", "", app.lower())
+    kebab = snake(app).replace("_", "-")
+    has = lambda prefix: any(p.startswith(prefix) for p in files)
+    return {
+        "admin": {"source": has(res + "/app/administration/src/"),
+                  "built": (res + "/public/administration/.vite/entrypoints.json") in files, "folder": folder},
+        "storefront": {"source": any(re.match(re.escape(res) + r"/app/storefront/src/main\.(js|ts)$", p) for p in files),
+                       "built": has("%s/app/storefront/dist/storefront/js/%s/" % (res, kebab)), "name": kebab},
+    }
+
+
+def patch_manifest(data, host, ticket, secret=None, grants=(), admin=None):
     root = ET.fromstring(data)
     ET.register_namespace("xsi", XSI)
+    modules = root.findall("admin/module")
+    for module in modules:
+        # the browser loads this address, not the shop: it may differ from the one the shop calls
+        module.set("source", "%s/admin/%s" % ((admin or host).rstrip("/"), module.get("name")))
+        labels = module.findall("label")
+        if len(labels) == 1 and (labels[0].text or "") == module.get("name"):
+            module.remove(labels[0])
+            for label in root.findall("meta/label"):
+                copy = ET.SubElement(module, "label", dict(label.attrib))
+                copy.text = label.text
+    if modules:
+        grants = list(ADMIN_GRANTS) + list(grants)
     setup = _section(root, "setup")
     for tag, value in (("registrationUrl", host + "/register"), ("secret", secret)):
         if value:
@@ -518,13 +590,16 @@ def _kit():
     return out
 
 
-def _composer(g, app):
+def _composer(g, app, admin=False):
     comp = g.first("plugin.meta").config if g.first("plugin.meta") else {}
     need = dict((k, v) for k, v in (comp.get("require") or {}).items() if isinstance(v, str))
     version = sw.current()
     line = "~%s" % ".".join(version.split(".")[:3]) if re.match(r"^\d+\.\d+\.\d+", version) else "*"
     need.setdefault("shopware/core", line)
     need.setdefault("shopware/storefront", need["shopware/core"])
+    if admin:
+        # the administration the plugin's module runs in, as Shopware built it
+        need.setdefault("shopware/administration", need["shopware/core"])
     need.setdefault("php", ">=8.2")
     return json.dumps({"name": "zx-host/" + snake(app).replace("_", "-"), "type": "project",
                        "description": "PHP host for the app %s: runs the plugin's own code outside the shop." % app,
@@ -561,7 +636,9 @@ def _readme(app, host, routes, info):
         "APP_SECRET=... APP_URL=%s php -S 0.0.0.0:8000 -t public public/index.php" % host,
         "```", "",
         "`APP_SECRET` is the secret of the app; a shop signs its registration with it.",
-        "`ZX_DEV=1` puts the reason of a failure into the answer and logs every call.", "",
+        "`ZX_DEV=1` puts the reason of a failure into the answer and logs every call.",
+        "`ZX_DATABASE_URL=mysql://user:password@host:3306/prefix` gives the plugin's SQL a MySQL of the host's own:",
+        "one database per shop, in which the tables a statement names are mirrored from the shop before it runs.", "",
         "## Look", "",
         "```",
         "php runtime/bin/zx link      # how each service of the plugin was linked: remote, copy, trap",
@@ -581,7 +658,10 @@ def _readme(app, host, routes, info):
     for old, new in sorted(info["entities"].items()):
         lines.append("- `%s` is `%s`" % (old, new))
     lines += ["", "## What does not cross", "",
-              "- SQL. `Doctrine\\DBAL\\Connection` is a trap: the service is built, a query raises and names itself.",
+              "- SQL. Without `ZX_DATABASE_URL`, `Doctrine\\DBAL\\Connection` is a trap: the service is built, a query raises",
+              "  and names itself. With it, SQL reads a copy; a statement that writes to a table of the shop is refused.",
+              "- The administration module runs in Shopware's own administration, served by this host in the shop's",
+              "  iframe (`/admin/<module>`, `/bundles/...`, `/api/...`). It acts as the app, not as the person in front of it.",
               "- Services of the shop the host has no counterpart for are traps too. `zx link` lists them.",
               "- Subscribers to events that happen inside a request of the shop (page loaded, search result) are not",
               "  called: nothing synchronous reaches the host at that moment.",
@@ -603,9 +683,10 @@ def host_files(g, app, host, ticket, routes, info):
         "app": app, "url": host, "shopware": sw.current(), "ticket": ticket,
         "plugin": {"class": extra.get("shopware-plugin-class"), "psr4": psr4, "resources": res},
         "entities": info["entities"],
+        "admin": {"modules": info["adminModules"]},
     }, indent=2).encode("utf-8") + b"\n"
     files["shop-routes.json"] = json.dumps(sw.symbols().get("routePaths") or {}, indent=0, sort_keys=True).encode("utf-8")
-    files["composer.json"] = _composer(g, app)
+    files["composer.json"] = _composer(g, app, bool(info["adminModules"]))
     files["Dockerfile"] = DOCKERFILE
     files[".dockerignore"] = b"var\nvendor\n"
     files[".gitignore"] = b"/var/\n/vendor/\n"
@@ -615,8 +696,9 @@ def host_files(g, app, host, ticket, routes, info):
 
 # -- both halves --------------------------------------------------------------------
 
-def build(g, host, secret=None, grants=()):
-    """-> (app files, host files, plan, info). The app is read back by ZX before it is returned."""
+def build(g, host, secret=None, grants=(), admin=None):
+    """-> (app files, host files, plan, info). The app is read back by ZX before it is returned.
+    `admin` is the address a browser reaches the host at, where it is not `host`."""
     host = host.rstrip("/")
     app_graph, plan, contract = project(g, host)
     name = app_graph.meta["name"]
@@ -633,8 +715,10 @@ def build(g, host, secret=None, grants=()):
         block = ours[ours.index("{% block base_body_script %}"):]
         bridge["Resources/views/storefront/base.html.twig"] = _into_block(own, "base_body_script", block).encode("utf-8")
     files.update(bridge)
-    inferred = reads(g, compile_graph(g)) + mapping_grants(files.get("Resources/entities.xml"))
-    files["manifest.xml"] = patch_manifest(files["manifest.xml"], host, ticket, secret, inferred + list(grants))
+    source = compile_graph(g)
+    res = (g.meta.get("resources") or "src/Resources/").rstrip("/")
+    inferred = reads(g, source) + mapping_grants(files.get("Resources/entities.xml")) + admin_reads(source, res) + sql_reads(source)
+    files["manifest.xml"] = patch_manifest(files["manifest.xml"], host, ticket, secret, inferred + list(grants), admin)
     files["Resources/entities.xml"] = patch_entities(files.get("Resources/entities.xml"), ticket)
 
     by_node = dict((n.id, n) for n in g.nodes.values())
@@ -654,7 +738,19 @@ def build(g, host, secret=None, grants=()):
             p["target"] = "PHP host"
             p["why"] = "Runs unchanged in the PHP host. " + p["why"]
     info = {"app": name, "host": host, "ticket": ticket, "routes": routes, "entities": renamed,
-            "reads": inferred, "contract": contract}
+            "reads": inferred, "contract": contract, "adminModules": admin_modules(source, res),
+            "assets": assets(source, res, name)}
     back = decompile(dict(files), name, "")          # the app as ZX reads it: the rules apply to the bridge too
     info["diagnostics"] = [d for d in back.diagnostics if d.get("level") in ("error", "warning")]
+    built = info["assets"]
+    if info["adminModules"] and not built["admin"]["built"]:
+        info["diagnostics"].append({"level": "warning", "code": "ZX_HOST_ADMIN_NOT_BUILT", "message":
+            "The plugin's administration is there as source only. The host serves the built bundle "
+            "(%s/public/administration). tools/build_plugin_js.sh builds it with Shopware's own build; run zx host "
+            "again after it." % res})
+    if built["storefront"]["source"] and not built["storefront"]["built"]:
+        info["diagnostics"].append({"level": "warning", "code": "ZX_HOST_STOREFRONT_NOT_BUILT", "message":
+            "The plugin's storefront JavaScript is there as source only. A shop that cannot build needs the "
+            "built file in the app (Resources/app/storefront/dist). tools/build_plugin_js.sh builds it with "
+            "Shopware's own build; run zx host again after it."})
     return files, host_files(g, name, host, ticket, routes, info), plan, info

@@ -12,6 +12,7 @@ namespace Zx\Host;
  *   run <shop> <command> [args]   run one of the plugin's console commands against a shop
  *   map <shop> [entity]  how the plugin's entities are laid out in that shop
  *   api <shop> <METHOD> <path> [json]   one call of the shop's Admin API, as the app
+ *   call <shop> <METHOD> <path> [json]  one call of an Admin API route of the plugin, run here
  */
 final class Cli
 {
@@ -28,6 +29,7 @@ final class Cli
                 'run' => Tasks::command($argv[2] ?? '', \array_slice($argv, 3)),
                 'map' => self::map($argv[2] ?? '', $argv[3] ?? null),
                 'api' => self::api($argv[2] ?? '', $argv[3] ?? 'GET', $argv[4] ?? '/_info/version', $argv[5] ?? null),
+                'call' => self::call($argv[2] ?? '', $argv[3] ?? 'GET', $argv[4] ?? '/', $argv[5] ?? ''),
                 default => self::usage(),
             };
         } catch (\Throwable $e) {
@@ -40,7 +42,7 @@ final class Cli
     private static function usage(): int
     {
         echo "usage: zx link [--json] | routes | shops | tasks [shop-id] | run <shop-id> <command> [arguments]\n"
-            . "       zx map <shop-id> [entity] | api <shop-id> <METHOD> <path> [json]\n";
+            . "       zx map <shop-id> [entity] | api <shop-id> <METHOD> <path> [json] | call <shop-id> <METHOD> <path> [json]\n";
 
         return 2;
     }
@@ -56,6 +58,20 @@ final class Cli
         }
 
         return 0;
+    }
+
+    private static function call(string $shop, string $method, string $path, string $json): int
+    {
+        $client = Shops::get($shop) ?? throw new \RuntimeException("No shop $shop is registered.");
+        Host::enter($client);
+        [$status, $reply] = Http\Admin::call(strtoupper($method), $path, $json);
+        $data = \is_string($reply) ? (json_decode($reply, true) ?? $reply) : $reply;
+        echo $status, "\n", \is_string($data) ? $data : json_encode($data, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE), "\n";
+        foreach ($client->calls as [$m, $p, $code, $ms]) {
+            fwrite(\STDERR, sprintf("  shop: %s %s -> %d in %d ms\n", $m, $p, $code, $ms));
+        }
+
+        return $status < 400 ? 0 : 1;
     }
 
     private static function api(string $shop, string $method, string $path, ?string $json): int

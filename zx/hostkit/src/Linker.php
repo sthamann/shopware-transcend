@@ -214,6 +214,11 @@ final class Linker
                 }
             }
         }
+        if (Remote\Replica::configured() && !$c->has(\Doctrine\DBAL\Connection::class)) {
+            // SQL of the plugin runs on the host's own database, which mirrors the tables it names
+            $c->register(\Doctrine\DBAL\Connection::class, Remote\Replica::class)->setFactory([Remote\Replica::class, 'open'])->setPublic(true);
+            $this->answers[\Doctrine\DBAL\Connection::class] = 'remote';
+        }
         if (!$c->has('validator') && class_exists(\Symfony\Component\Validator\Validation::class)) {
             $c->register('validator', \Symfony\Component\Validator\Validator\ValidatorInterface::class)->setFactory([\Symfony\Component\Validator\Validation::class, 'createValidator'])->setPublic(true);
             $c->setAlias(\Symfony\Component\Validator\Validator\ValidatorInterface::class, 'validator')->setPublic(true);

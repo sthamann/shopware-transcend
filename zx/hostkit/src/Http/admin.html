@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{ title }}</title>
+<style>
+/* The shop's administration around this frame already has the menu, the help and the notifications. */
+.sw-admin-menu, .sw-page__top-bar-actions, .sw-search-bar__off-canvas-toggle { display: none !important; }
+.sw-desktop { display: block !important; }
+.sw-desktop__content { width: 100% !important; height: 100vh; }
+html.zx-wait body { visibility: hidden; }
+html.zx-wait::before {
+    content: ''; position: fixed; left: 50%; top: 40%; width: 28px; height: 28px; margin-left: -14px;
+    border: 3px solid #d1d9e0; border-top-color: #0870ff; border-radius: 50%; animation: zx-turn .8s linear infinite;
+}
+@keyframes zx-turn { to { transform: rotate(360deg); } }
+</style>
+<script>
+(function () {
+    var start = {{ start }};
+    window.__zx__ = start;
+
+    // The shop's administration waits five seconds for a module to report in, then shows an error.
+    if (window.parent !== window) {
+        try { window.parent.postMessage('sw-app-loaded', start.shop || '*'); } catch (e) { /* not in a frame of the shop */ }
+    }
+
+    // The administration keeps its login in a cookie. A frame inside another site may have none, so
+    // the cookie is kept here, in memory, for this page.
+    var jar = {};
+    jar.bearerAuth = encodeURIComponent(JSON.stringify({
+        access: start.token, refresh: start.token, expiry: Date.now() + start.ttl * 1000
+    }));
+    try {
+        Object.defineProperty(document, 'cookie', {
+            configurable: true,
+            get: function () {
+                return Object.keys(jar).map(function (name) { return name + '=' + jar[name]; }).join('; ');
+            },
+            set: function (text) {
+                var pair = /^\s*([^=;]+)=([^;]*)/.exec(String(text));
+                if (!pair) { return; }
+                var gone = /max-age=(0|-)/i.test(text) || /expires=Thu, 01 Jan 1970/i.test(text);
+                if (gone) { delete jar[pair[1]]; } else { jar[pair[1]] = pair[2]; }
+            }
+        });
+    } catch (e) { /* the browser's own cookies are used */ }
+
+    window._features_ = start.features;
+    window.__sw__ = { assetPath: location.origin };
+    if (start.route && (!location.hash || location.hash === '#/')) {
+        location.hash = '#/' + String(start.route).replace(/\./g, '/');
+    }
+    document.documentElement.classList.add('zx-wait');
+    // Shopware's page has a loading screen of its own and tells it when the application is there.
+    window.removePageLoadingIndicator = function () {};
+
+    window.startApplication = function () {
+        var api = start.api, app = start.app;
+        Shopware.Application.start({
+            apiContext: {
+                host: location.hostname,
+                port: Number(location.port) || (location.protocol === 'https:' ? 443 : 80),
+                scheme: location.protocol.replace(':', ''),
+                schemeAndHttpHost: location.origin,
+                uri: location.origin + '/admin',
+                basePath: '',
+                pathInfo: '/admin',
+                liveVersionId: api.liveVersionId,
+                systemLanguageId: api.systemLanguageId,
+                apiVersion: api.apiVersion,
+                assetPath: location.origin,
+                refreshTokenTtl: api.refreshTokenTtl,
+                serviceRegistryUrl: ''
+            },
+            appContext: Object.assign({ features: window._features_, analyticsGatewayUrl: '' }, app)
+        });
+    };
+
+    // Go to the module the shop opened this frame for, once the administration knows it.
+    var tries = 0;
+    var timer = setInterval(function () {
+        tries += 1;
+        var done = tries > 600;
+        try {
+            var registry = Shopware.Module.getModuleRegistry();
+            var router = Shopware.Application.view && Shopware.Application.view.router;
+            var module = registry && registry.get(start.module);
+            if (module && router && router.currentRoute && router.currentRoute.value) {
+                var first = (module.navigation || [])[0];
+                var name = first && first.path ? first.path : (module.routes ? module.routes.keys().next().value : null);
+                var current = String(router.currentRoute.value.name || '');
+                var prefix = String(start.module).replace(/-/g, '.') + '.';
+                if (name && current.indexOf(prefix) !== 0) {
+                    router.replace({ name: name });
+                }
+                done = true;
+            }
+        } catch (e) { /* not started yet */ }
+        if (done) {
+            clearInterval(timer);
+            document.documentElement.classList.remove('zx-wait');
+        }
+    }, 50);
+})();
+</script>
+</head>
+<body>
+<div id="app"></div>
+{{ entry }}
+</body>
+</html>

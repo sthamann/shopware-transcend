@@ -137,6 +137,52 @@ final class ShopClient
     }
 
     /**
+     * An Admin API call passed on as it came: for the administration in the shop's iframe, whose
+     * calls the host makes as the app.
+     *
+     * @param array<string, string> $headers
+     *
+     * @return array{0: int, 1: string, 2: string} status, content type, body
+     */
+    public function pass(string $method, string $path, string $body, array $headers): array
+    {
+        $once = function () use ($method, $path, $body, $headers): array {
+            $started = microtime(true);
+            $all = ['Authorization: Bearer ' . $this->token()];
+            foreach ($headers as $name => $value) {
+                $all[] = "$name: $value";
+            }
+            $curl = curl_init($this->url() . '/api' . $path);
+            curl_setopt_array($curl, [
+                \CURLOPT_CUSTOMREQUEST => $method, \CURLOPT_RETURNTRANSFER => true, \CURLOPT_HTTPHEADER => $all,
+                \CURLOPT_TIMEOUT => 60, \CURLOPT_CONNECTTIMEOUT => 5,
+            ]);
+            if ($body !== '') {
+                curl_setopt($curl, \CURLOPT_POSTFIELDS, $body);
+            }
+            $raw = curl_exec($curl);
+            $status = (int) curl_getinfo($curl, \CURLINFO_RESPONSE_CODE);
+            $type = (string) curl_getinfo($curl, \CURLINFO_CONTENT_TYPE);
+            $error = $raw === false ? curl_error($curl) : null;
+            curl_close($curl);
+            if ($error !== null) {
+                throw new ShopError(0, "$method /api$path", ['errors' => [['detail' => 'The shop could not be reached: ' . $error]]]);
+            }
+            $this->calls[] = [$method, $path, $status, round((microtime(true) - $started) * 1000)];
+
+            return [$status, $type, (string) $raw];
+        };
+        $reply = $once();
+        if ($reply[0] === 401 && !$this->renewed) {
+            $this->renewed = true;
+            $this->forget();
+            $reply = $once();
+        }
+
+        return $reply;
+    }
+
+    /**
      * Store API, as the customer of the current request.
      *
      * @param array<mixed>|null $body

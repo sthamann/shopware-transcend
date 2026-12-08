@@ -183,9 +183,15 @@ final class Call
         return \in_array($claimed, $domains, true) ? $claimed : $shop->publicUrl();
     }
 
-    /** @return list<mixed> */
-    private static function arguments(\ReflectionMethod $method, Request $request, SalesChannelContext $context): array
+    /**
+     * What a controller action takes, by type. A storefront route has a sales channel context; a
+     * route of the Admin API has a context only.
+     *
+     * @return list<mixed>
+     */
+    public static function arguments(\ReflectionMethod $method, Request $request, ?SalesChannelContext $context, ?Context $plain = null): array
     {
+        $plain ??= $context?->getContext();
         $out = [];
         foreach ($method->getParameters() as $parameter) {
             $type = $parameter->getType();
@@ -194,11 +200,11 @@ final class Call
             $out[] = match (true) {
                 $class === Request::class => $request,
                 $class === SalesChannelContext::class => $context,
-                $class === Context::class => $context->getContext(),
+                $class === Context::class => $plain,
                 $class === RequestDataBag::class => new RequestDataBag($request->request->all()),
                 $class === QueryDataBag::class => new QueryDataBag($request->query->all()),
-                $class === CustomerEntity::class => $context->getCustomer(),
-                $class === Cart::class => Host::linker()->get(CartService::class)->getCart($context->getToken(), $context),
+                $class === CustomerEntity::class => $context?->getCustomer(),
+                $class === Cart::class && $context !== null => Host::linker()->get(CartService::class)->getCart($context->getToken(), $context),
                 $class !== null && Host::linker()->has($class) => Host::linker()->get($class),
                 $request->attributes->has($name) => self::cast($request->attributes->get($name), $type),
                 $parameter->isDefaultValueAvailable() => $parameter->getDefaultValue(),
