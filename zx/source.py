@@ -15,18 +15,110 @@ _SKIP_FILES = (".DS_Store", "Thumbs.db")
 _MARKERS = ("manifest.xml", "composer.json")
 
 
+_BUILD_DIRS = ("node_modules", "var", "dist", "target", "coverage", ".cache", ".idea", ".vscode")
+_OUTSIDE_LIMIT = 500          # files: a folder beside the code that is bigger is the repository's, not the plugin's
+_TOP_FILE_LIMIT = 256 * 1024  # bytes: a lock file or a bundle beside composer.json is not the plugin
+
+
+def _ignored(path):
+    """Top-level names the plugin's own .gitignore leaves out of the repository."""
+    names = set()
+    try:
+        with open(os.path.join(path, ".gitignore"), encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith(("#", "!")) and "*" not in line:
+                    part = line.strip("/")
+                    if "/" not in part:
+                        names.add(part)
+    except OSError:
+        pass
+    return names
+
+
+def _bigger_than(folder, limit):
+    count = 0
+    for _base, dirs, names in os.walk(folder):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
+        count += len(names)
+        if count > limit:
+            return True
+    return False
+
+
+def package_roots(path, notes=None):
+    """The top-level names of a plugin's working copy that are the plugin: composer.json, the paths
+    its autoload names (src/ with Resources/ in it, files, classmaps), bundled vendor/, small files,
+    and folders beside them that belong to it (legacy code, its tests). A repository mounted as a
+    plugin also holds what is not: dependencies and build output (node_modules, var, target), what
+    its .gitignore leaves out, and folders of more than 500 files beside the code (docs, videos,
+    other projects). Those are not read, and are named in notes. None when the folder is not a
+    Shopware plugin (all of it is read)."""
+    try:
+        with open(os.path.join(path, "composer.json"), "rb") as fh:
+            composer = json.loads(fh.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(composer, dict) or composer.get("type") != "shopware-platform-plugin":
+        return None
+    code = {"vendor"}
+    autoload = composer.get("autoload") or {}
+    for kind in ("psr-4", "psr-0"):
+        for dirs in (autoload.get(kind) or {}).values():
+            for d in dirs if isinstance(dirs, list) else [dirs]:
+                if isinstance(d, str):
+                    code.add(d.strip("./").split("/")[0] or ".")
+    for key in ("files", "classmap"):
+        for f in autoload.get(key) or []:
+            if isinstance(f, str):
+                code.add(f.strip("./").split("/")[0])
+    if "." in code:
+        return None
+    ignored = _ignored(path)
+    roots = set()
+    for name in sorted(os.listdir(path)):
+        full = os.path.join(path, name)
+        if name in _SKIP_DIRS or name in _SKIP_FILES:
+            continue
+        if name in code:
+            roots.add(name)
+            continue
+        if os.path.isfile(full):
+            if name == "composer.json" or (name not in ignored and os.path.getsize(full) <= _TOP_FILE_LIMIT):
+                roots.add(name)
+            elif notes is not None:
+                notes.append("%s: not read, a file of %d KB beside the plugin" % (name, os.path.getsize(full) // 1024))
+            continue
+        why = ("dependencies or build output" if name in _BUILD_DIRS else
+               "a tool's folder" if name.startswith(".") else
+               "left out by the plugin's .gitignore" if name in ignored else
+               "more than %d files beside the code" % _OUTSIDE_LIMIT if _bigger_than(full, _OUTSIDE_LIMIT) else None)
+        if why is None:
+            roots.add(name)
+        elif notes is not None:
+            notes.append("%s/: not read, %s" % (name, why))
+    return roots
+
+
 def load(path):
     """-> (name, {relative posix path: bytes}, archive root). Reads only; never executes."""
     path = path.rstrip("/")
     if os.path.isdir(path):
         files = {}
+        notes = []
+        roots = package_roots(path, notes)
+        if notes and os.environ.get("ZX_QUIET") is None:
+            import sys
+            print("zx: %s is a repository with a plugin in it; read as the plugin:\n  %s" % (os.path.basename(os.path.abspath(path)), "\n  ".join(notes)), file=sys.stderr)
         for base, dirs, names in os.walk(path):
-            dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS)
+            dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS and (roots is None or base != path or d in roots))
             for name in sorted(names):
                 full = os.path.join(base, name)
                 if name in _SKIP_FILES or os.path.islink(full):
                     continue
                 rel = os.path.relpath(full, path).replace(os.sep, "/")
+                if roots is not None and base == path and name not in roots:
+                    continue
                 with open(full, "rb") as fh:
                     files[rel] = fh.read()
         return os.path.basename(os.path.abspath(path)), files, ""

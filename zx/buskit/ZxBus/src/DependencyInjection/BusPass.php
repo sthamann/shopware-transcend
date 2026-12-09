@@ -5,9 +5,11 @@ namespace Zx\Bus\DependencyInjection;
 use Symfony\Component\Config\Resource\DirectoryResource;
 use Symfony\Component\Config\Resource\FileResource;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
+use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
+use Zx\Bus\Hooks\CartCollectHook;
 use Zx\Bus\Hooks\CartHook;
 use Zx\Bus\Hooks\DecoratorHook;
 use Zx\Bus\Hooks\EventHook;
@@ -48,6 +50,11 @@ final class BusPass implements CompilerPassInterface
                     $definition->addTag('shopware.cart.processor', ['priority' => (int) ($hook['priority'] ?? 0)]);
                     $container->setDefinition('zx_bus.hook.' . $i, $definition);
                     break;
+                case 'cart.collect':
+                    $definition = new Definition(CartCollectHook::class, [$registration, new Reference('Zx\Bus\Bus')]);
+                    $definition->addTag('shopware.cart.collector', ['priority' => (int) ($hook['priority'] ?? 0)]);
+                    $container->setDefinition('zx_bus.hook.' . $i, $definition);
+                    break;
                 case 'event.sync':
                     $definition = new Definition(EventHook::class, [$registration, new Reference('Zx\Bus\Bus')]);
                     $definition->addTag('kernel.event_listener', ['event' => (string) $hook['event'], 'method' => 'handle', 'priority' => (int) ($hook['priority'] ?? 0)]);
@@ -69,6 +76,27 @@ final class BusPass implements CompilerPassInterface
                     break;
             }
         }
+
+        // the services of the shop apps may have run for them: named by the app, not refused by the policy
+        $allowed = [];
+        $references = [];
+        foreach (Registry::services($project) as $app => $ids) {
+            foreach ($ids as $id) {
+                if (!$container->has($id)) {
+                    continue;
+                }
+                $definition = $container->findDefinition($id);
+                $class = (string) $container->getParameterBag()->resolveValue((string) ($definition->getClass() ?? $id));
+                if (\Zx\Bus\ServicePolicy::refused($id, $class) !== null) {
+                    $container->log($this, sprintf('ZX bus: %s asks for %s, which is not run for apps', $app, $id));
+                    continue;
+                }
+                $allowed[$app][] = $id;
+                $references[$id] = new Reference($id);
+            }
+        }
+        $container->setParameter('zx_bus.shop_services', $allowed);
+        $container->getDefinition('Zx\Bus\ShopServices')->replaceArgument(0, ServiceLocatorTagPass::register($container, $references));
 
         $classes = [];
         foreach ($container->getDefinitions() as $definition) {

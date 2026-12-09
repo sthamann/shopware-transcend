@@ -38,6 +38,15 @@
             <argument type="service" id="Zx\Bus\Bus"/>
             <tag name="shopware.cart.validator"/>
         </service>
+        <service id="Zx\Bus\ShopServices">
+            <argument/>
+            <argument>%zx_bus.shop_services%</argument>
+            <argument type="service" id="Shopware\Core\Framework\DataAbstractionLayer\DefinitionInstanceRegistry"/>
+        </service>
+        <service id="Zx\Bus\Api\ServiceController" public="true">
+            <argument type="service" id="Zx\Bus\ShopServices"/>
+            <argument type="service" id="Doctrine\DBAL\Connection"/>
+        </service>
         <service id="Zx\Bus\AppLifecycle">
             <argument type="service" id="Shopware\Core\Framework\Adapter\Cache\CacheClearer"/>
             <argument>%kernel.project_dir%</argument>

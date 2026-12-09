@@ -37,6 +37,21 @@ final class Opaque
     /** @var array<string, bool> */
     private static array $destructs = [];
 
+    /** Is an object of this class a service or handle, by its class alone? */
+    public static function classIs(string $class): bool
+    {
+        if (isset(self::$services[ltrim($class, '\\')]) || (self::$destructs[$class] ??= method_exists($class, '__destruct'))) {
+            return true;
+        }
+        foreach (self::TYPES as $type) {
+            if (is_a($class, $type, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static function is(object $value): bool
     {
         if (isset(self::$services[$value::class])) {

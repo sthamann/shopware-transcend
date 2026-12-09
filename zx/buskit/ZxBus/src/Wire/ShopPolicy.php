@@ -31,7 +31,7 @@ final class ShopPolicy implements Policy
     public function build(string $class, array $types, array $path): string
     {
         if (class_exists($class)) {
-            if (!is_subclass_of($class, Struct::class)) {
+            if (!is_subclass_of($class, Struct::class) && !self::value($class)) {
                 throw WireError::at($path, $class . ' is not a data class; the shop builds structs only');
             }
             if (is_subclass_of($class, Foreign::class)) {
@@ -46,6 +46,23 @@ final class ShopPolicy implements Policy
             }
         }
         throw WireError::at($path, $class . ' is unknown in the shop and no struct');
+    }
+
+    /**
+     * A value class of Shopware that is no Struct (StockDataCollection, a price definition, a rule
+     * scope's data): Shopware's own code, built without its constructor, holding data only. Not a class
+     * the container builds, nothing with a destructor or a handle in it.
+     */
+    private static function value(string $class): bool
+    {
+        static $known = [];
+        if (!isset($known[$class])) {
+            $r = new \ReflectionClass($class);
+            $known[$class] = str_starts_with($class, 'Shopware\\') && !$r->isAbstract() && !$r->isInterface()
+                && !Opaque::classIs($class) && !$r->hasMethod('__invoke') && !is_a($class, \Throwable::class, true);
+        }
+
+        return $known[$class];
     }
 
     public function definition(string $entity, ?string $class = null): ?EntityDefinition

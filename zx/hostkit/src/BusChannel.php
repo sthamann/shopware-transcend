@@ -55,6 +55,30 @@ final class BusChannel
     ) {
     }
 
+    /**
+     * A service of the shop, called by the plugin during the hook (ShopServices): the shop runs it now.
+     *
+     * @param array<string, mixed> $args the arguments as a tree
+     *
+     * @return array{ops?: list<mixed>, ret?: mixed}
+     */
+    public function service(string $service, string $method, array $args): array
+    {
+        $call = ['kind' => 'service', 'service' => $service, 'method' => $method, 'args' => $args];
+        $key = sha1((string) json_encode($call, \JSON_PRESERVE_ZERO_FRACTION | \JSON_UNESCAPED_SLASHES));
+        if (!\array_key_exists($key, $this->supplied)) {
+            $this->needs[$key] = $call;
+            throw new Pending("$service::$method");
+        }
+        $this->used[$key] = true;
+        $answer = (array) $this->supplied[$key];
+        if (isset($answer['error'])) {
+            throw new ShopError(403, "service $service::$method", $answer['error']);
+        }
+
+        return $answer;
+    }
+
     /** A ghost was touched: the shop sends that object's node (Zx\Bus\Wire\Lazy). @param list<int|string> $path */
     public function needNode(int $id, array $path): void
     {

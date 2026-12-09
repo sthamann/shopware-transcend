@@ -599,8 +599,8 @@ final class Admin
     private static function context(array $headers): Context
     {
         $language = preg_match('/^[0-9a-f]{32}$/', $headers['sw-language-id'] ?? '') ? $headers['sw-language-id'] : Defaults::LANGUAGE_SYSTEM;
-        $source = new AdminApiSource(null);
-        $source->setIsAdmin(true);
+        // the app, with the privileges of its role in the shop (and the plugin's own privileges)
+        $source = \Zx\Host\AppSource::current();
 
         return new Context($source, [], Defaults::CURRENCY, array_values(array_unique([$language, Defaults::LANGUAGE_SYSTEM])));
     }

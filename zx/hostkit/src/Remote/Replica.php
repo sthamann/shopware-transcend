@@ -52,6 +52,58 @@ class Replica extends Connection
         return (string) getenv('ZX_DATABASE_URL') !== '';
     }
 
+    /** The connection of this process, once opened (the plugin's Connection service). */
+    private static ?self $current = null;
+
+    private ?Connection $sideConnection = null;
+
+    /** Inside a synchronous hook: the plugin's statements of one round form one transaction. */
+    private bool $scoped = false;
+
+    /**
+     * A hook begins: what the plugin writes to its tables from now on is kept only if the round ends
+     * with an answer. A round that stops to ask the shop (Pending) runs again from the start, and must
+     * not have written twice.
+     */
+    public static function beginRound(): void
+    {
+        if (self::$current !== null) {
+            self::$current->scoped = true;
+        }
+    }
+
+    /** The round ended: kept when it answered, undone when it asked or failed. */
+    public static function endRound(bool $keep): void
+    {
+        $c = self::$current;
+        if ($c === null) {
+            return;
+        }
+        $c->scoped = false;
+        if ($c->isTransactionActive()) {
+            $keep ? $c->commit() : $c->rollBack();
+        }
+    }
+
+    /**
+     * A second session on the same database, for the mirror's own work (creating a table, copying
+     * rows): MySQL commits an open transaction at a CREATE TABLE, and the plugin's round must not be
+     * committed by the mirror.
+     */
+    private function side(): Connection
+    {
+        if ($this->sideConnection === null) {
+            $params = $this->getParams();
+            unset($params['wrapperClass']);
+            $this->sideConnection = DriverManager::getConnection($params);
+            if ($this->database !== null) {
+                $this->sideConnection->executeStatement('USE `' . $this->database . '`');
+            }
+        }
+
+        return $this->sideConnection;
+    }
+
     public static function open(): self
     {
         $params = (new DsnParser(['mysql' => 'pdo_mysql', 'mariadb' => 'pdo_mysql']))->parse((string) getenv('ZX_DATABASE_URL'));
@@ -67,7 +119,7 @@ class Replica extends Connection
         $connection = DriverManager::getConnection($params);
         \assert($connection instanceof self);
 
-        return $connection;
+        return self::$current = $connection;
     }
 
     public function executeQuery(string $sql, array $params = [], array $types = [], ?QueryCacheProfile $qcp = null): Result
@@ -113,6 +165,7 @@ class Replica extends Connection
         $verb = strtoupper((string) strtok(ltrim($sql, " \t\r\n("), " \t\r\n"));
         $write = \in_array($verb, self::WRITES, true);
         $registry = Registry::instance();
+        $pending = null;
         foreach (self::tables($sql) as $position => $table) {
             if (!$registry->has($table)) {
                 continue;                  // a table of the plugin alone: it lives here
@@ -123,7 +176,22 @@ class Replica extends Connection
                     $table, substr(trim((string) preg_replace('/\s+/', ' ', $sql)), 0, 80)
                 ));
             }
-            $this->sync($table);
+            try {
+                $this->sync($table);
+            } catch (\Zx\Host\Pending $p) {
+                $pending ??= $p;          // ask for every table of the statement in the same round
+            }
+        }
+        if ($pending !== null) {
+            throw $pending;
+        }
+        if ($this->scoped && !$this->isTransactionActive()) {
+            $this->quiet = true;
+            try {
+                $this->beginTransaction();
+            } finally {
+                $this->quiet = false;
+            }
         }
     }
 
@@ -139,12 +207,16 @@ class Replica extends Connection
         try {
             parent::executeStatement('CREATE DATABASE IF NOT EXISTS `' . $wanted . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
             parent::executeStatement('USE `' . $wanted . '`');
+            $this->side()->executeStatement('USE `' . $wanted . '`');
             $this->database = $wanted;
             $this->fresh = [];
-            $first = !$this->has('zx_replica_state');
-            parent::executeStatement('CREATE TABLE IF NOT EXISTS zx_replica_state (entity VARCHAR(128) NOT NULL PRIMARY KEY, synced_at DATETIME(3) NULL, total INT NOT NULL DEFAULT 0)');
-            if ($first) {
+            $this->side()->executeStatement('CREATE TABLE IF NOT EXISTS zx_replica_state (entity VARCHAR(128) NOT NULL PRIMARY KEY, synced_at DATETIME(3) NULL, total INT NOT NULL DEFAULT 0)');
+            $scoped = $this->scoped;
+            $this->scoped = false;          // the plugin's migrations are not part of a hook's round
+            try {
                 $this->migrate();
+            } finally {
+                $this->scoped = $scoped;
             }
         } finally {
             $this->quiet = false;
@@ -153,7 +225,7 @@ class Replica extends Connection
 
     private function has(string $table): bool
     {
-        return (bool) parent::executeQuery('SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?', [$table])->fetchOne();
+        return (bool) $this->side()->executeQuery('SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?', [$table])->fetchOne();
     }
 
     /**
@@ -163,27 +235,51 @@ class Replica extends Connection
      */
     private function migrate(): void
     {
+        // where Shopware looks: the plugin class's migration namespace and path (a plugin may name its own)
         $class = (string) (Host::$config['plugin']['class'] ?? '');
         $namespace = substr($class, 0, (int) strrpos($class, '\\')) . '\\Migration';
-        $steps = [];
+        $folders = [];
+        if ($class !== '' && class_exists($class)) {
+            $plugin = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+            if (method_exists($plugin, 'getMigrationNamespace') && method_exists($plugin, 'getMigrationPath')) {
+                try {
+                    $namespace = (string) $plugin->getMigrationNamespace();
+                    $folders[] = (string) $plugin->getMigrationPath();
+                } catch (\Throwable) {
+                }
+            }
+        }
         foreach (Host::$config['plugin']['psr4'] ?? [] as $prefix => $dir) {
-            $base = Host::$root . '/plugin/' . trim((string) $dir, '/');
-            $folder = $base . '/' . str_replace('\\', '/', substr($namespace, \strlen(rtrim((string) $prefix, '\\')) + 1));
+            if (str_starts_with($namespace . '\\', rtrim((string) $prefix, '\\') . '\\')) {
+                $folders[] = Host::$root . '/plugin/' . trim((string) $dir, '/') . '/' . str_replace('\\', '/', substr($namespace, \strlen(rtrim((string) $prefix, '\\')) + 1));
+            }
+        }
+        $steps = [];
+        foreach (array_unique(array_map('realpath', array_filter($folders, 'is_dir'))) as $folder) {
             foreach (glob($folder . '/*.php') ?: [] as $file) {
                 $step = $namespace . '\\' . basename($file, '.php');
-                if (class_exists($step) && method_exists($step, 'update') && method_exists($step, 'getCreationTimestamp')) {
-                    $steps[] = new $step();
+                if (!isset($steps[$step]) && class_exists($step) && method_exists($step, 'update') && method_exists($step, 'getCreationTimestamp')) {
+                    $steps[$step] = new $step();
                 }
             }
         }
         usort($steps, static fn (object $a, object $b): int => $a->getCreationTimestamp() <=> $b->getCreationTimestamp());
+        // each step once per database, also those an update of the plugin brings
+        parent::executeStatement('CREATE TABLE IF NOT EXISTS zx_migration (class VARCHAR(255) NOT NULL PRIMARY KEY, ran_at DATETIME(3) NOT NULL, ok TINYINT(1) NOT NULL)');
+        $ran = array_flip(array_map('strval', parent::executeQuery('SELECT class FROM zx_migration')->fetchFirstColumn()));
         parent::executeStatement('SET FOREIGN_KEY_CHECKS = 0');
         foreach ($steps as $step) {
+            if (isset($ran[$step::class])) {
+                continue;
+            }
+            $ok = 1;
             try {
                 $step->update($this);
             } catch (\Throwable $e) {
+                $ok = 0;
                 Host::log(sprintf('replica: %s did not run here: %s', $step::class, substr($e->getMessage(), 0, 300)));
             }
+            parent::executeStatement('INSERT INTO zx_migration (class, ran_at, ok) VALUES (?, NOW(3), ?)', [$step::class, $ok]);
         }
         parent::executeStatement('SET FOREIGN_KEY_CHECKS = 1');
     }
@@ -202,8 +298,8 @@ class Replica extends Connection
         $this->quiet = true;
         try {
             // The copy takes rows one table at a time. What a row points at is the shop's to keep true.
-            parent::executeStatement('SET FOREIGN_KEY_CHECKS = 0');
-            $state = parent::executeQuery('SELECT synced_at, total FROM zx_replica_state WHERE entity = ?', [$entity])->fetchAssociative() ?: null;
+            $this->side()->executeStatement('SET FOREIGN_KEY_CHECKS = 0');
+            $state = $this->side()->executeQuery('SELECT synced_at, total FROM zx_replica_state WHERE entity = ?', [$entity])->fetchAssociative() ?: null;
             if ($state !== null && $ttl > 0 && strtotime($state['synced_at'] . ' UTC') > time() - $ttl) {
                 $this->fresh[$entity] = true;
 
@@ -227,25 +323,38 @@ class Replica extends Connection
             $dated = isset($stored['createdAt']);
             $started = gmdate('Y-m-d H:i:s');
             $calls = 0;
-            $count = (int) parent::executeQuery('SELECT COUNT(*) FROM `' . $entity . '`')->fetchOne();
+            $count = (int) $this->side()->executeQuery('SELECT COUNT(*) FROM `' . $entity . '`')->fetchOne();
             $since = $state !== null && $dated && $count > 0 ? gmdate('Y-m-d\TH:i:s', strtotime($state['synced_at'] . ' UTC') - 5) . '+00:00' : null;
-            $fetched = $this->pull($definition, $path, $stored, $columns, $since, $calls);
-            $total = (int) (Host::shop()->admin('POST', '/search-ids' . $path, ['limit' => 1, 'total-count-mode' => 1])['total'] ?? 0);
+            // both questions at once: inside a hook each is a round trip to the shop, and they do not wait for each other
+            $pending = null;
+            try {
+                $fetched = $this->pull($definition, $path, $stored, $columns, $since, $calls);
+            } catch (\Zx\Host\Pending $p) {
+                [$pending, $fetched] = [$p, 0];
+            }
+            try {
+                $total = (int) (Host::shop()->admin('POST', '/search-ids' . $path, ['limit' => 1, 'total-count-mode' => 1])['total'] ?? 0);
+            } catch (\Zx\Host\Pending $p) {
+                $pending ??= $p;
+            }
+            if ($pending !== null) {
+                throw $pending;
+            }
             ++$calls;
-            $count = (int) parent::executeQuery('SELECT COUNT(*) FROM `' . $entity . '`')->fetchOne();
+            $count = (int) $this->side()->executeQuery('SELECT COUNT(*) FROM `' . $entity . '`')->fetchOne();
             if ($count !== $total) {
                 // rows were deleted in the shop (or the first copy was cut short): take the table anew
-                parent::executeStatement('DELETE FROM `' . $entity . '`');
+                $this->side()->executeStatement('DELETE FROM `' . $entity . '`');
                 $fetched += $this->pull($definition, $path, $stored, $columns, null, $calls);
             }
-            parent::executeStatement('REPLACE INTO zx_replica_state (entity, synced_at, total) VALUES (?, ?, ?)', [$entity, $started, $total]);
+            $this->side()->executeStatement('REPLACE INTO zx_replica_state (entity, synced_at, total) VALUES (?, ?, ?)', [$entity, $started, $total]);
             $this->synced[] = [$entity, $fetched, $calls];
             $this->fresh[$entity] = true;
             if (Host::dev()) {
                 Host::log(sprintf('replica: %s up to date, %d row(s) fetched in %d call(s), %d in the shop', $entity, $fetched, $calls, $total));
             }
         } finally {
-            parent::executeStatement('SET FOREIGN_KEY_CHECKS = 1');
+            $this->side()->executeStatement('SET FOREIGN_KEY_CHECKS = 1');
             $this->quiet = false;
         }
     }
@@ -262,12 +371,18 @@ class Replica extends Connection
         $key = $table->getPrimaryKey()?->getColumns() ?? [];
         foreach ($table->getColumns() as $column) {
             $column->setAutoincrement(false);          // the numbers are the shop's; here they are copied
+            if (\is_array($column->getDefault())) {
+                $column->setDefault(null);             // a JSON field's default, as the schema builder gives it
+            }
+            if ($column->getType() instanceof \Doctrine\DBAL\Types\StringType && $column->getLength() === null) {
+                $column->setLength(255);               // the schema builder leaves some lengths open; MySQL needs one
+            }
             if (!\in_array($column->getName(), $key, true)) {
                 $column->setNotnull(false);            // a variant's row leaves empty what it inherits
             }
         }
-        foreach ($this->getDatabasePlatform()->getCreateTableSQL($table) as $sql) {
-            parent::executeStatement($sql);
+        foreach ($this->side()->getDatabasePlatform()->getCreateTableSQL($table) as $sql) {
+            $this->side()->executeStatement($sql);
         }
     }
 
@@ -279,11 +394,11 @@ class Replica extends Connection
     private function loosen(string $table): void
     {
         $keys = [];
-        foreach (parent::executeQuery('SELECT index_name AS name, column_name AS col FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND non_unique = 0 AND index_name <> \'PRIMARY\' ORDER BY seq_in_index', [$table])->fetchAllAssociative() as $row) {
+        foreach ($this->side()->executeQuery('SELECT index_name AS name, column_name AS col FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND non_unique = 0 AND index_name <> \'PRIMARY\' ORDER BY seq_in_index', [$table])->fetchAllAssociative() as $row) {
             $keys[(string) $row['name']][] = (string) $row['col'];
         }
         foreach ($keys as $name => $columns) {
-            parent::executeStatement(sprintf('ALTER TABLE `%s` DROP INDEX `%s`, ADD INDEX `%s` (`%s`)', $table, $name, $name, implode('`, `', $columns)));
+            $this->side()->executeStatement(sprintf('ALTER TABLE `%s` DROP INDEX `%s`, ADD INDEX `%s` (`%s`)', $table, $name, $name, implode('`, `', $columns)));
             Host::log(sprintf('replica: the unique key %s of %s is not enforced: the shop keeps these rows in a custom entity, which has no unique keys', $name, $table));
         }
     }
@@ -292,7 +407,7 @@ class Replica extends Connection
     private function columns(string $table): array
     {
         $out = [];
-        foreach (parent::executeQuery('SELECT column_name AS name, data_type AS type FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?', [$table])->fetchAllAssociative() as $column) {
+        foreach ($this->side()->executeQuery('SELECT column_name AS name, data_type AS type FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?', [$table])->fetchAllAssociative() as $column) {
             $out[(string) $column['name']] = strtolower((string) $column['type']);
         }
 
@@ -338,7 +453,7 @@ class Replica extends Connection
                     continue;
                 }
                 // not REPLACE: that deletes first, and a delete takes the rows that point here with it
-                parent::executeStatement(
+                $this->side()->executeStatement(
                     'INSERT INTO `' . $entity . '` (`' . implode('`, `', array_keys($values)) . '`) VALUES (' . implode(', ', array_fill(0, \count($values), '?')) . ')'
                     . ' ON DUPLICATE KEY UPDATE ' . implode(', ', array_map(static fn (string $c): string => "`$c` = VALUES(`$c`)", array_keys($values))),
                     array_values($values)

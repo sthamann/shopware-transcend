@@ -152,6 +152,19 @@ try {
     check('the shop builds no class that is not a struct', true, $e->getMessage());
 }
 
+// a value class of Shopware that is no struct (a stock decorator returns one) is built; a service of Shopware is not
+$stock = (new Rebuild(new ShopPolicy($none)))->value(['o' => 'Shopware\\Core\\Content\\Product\\Stock\\StockDataCollection', 'id' => 1, 'p' => []], ['x']);
+check('a value class of Shopware that is no struct is built', $stock instanceof \Shopware\Core\Content\Product\Stock\StockDataCollection, $stock::class);
+\Zx\Bus\Wire\Opaque::services(['Shopware\\Core\\Checkout\\Cart\\Processor']); // as the shop fills it from its container
+foreach (['Shopware\\Core\\Checkout\\Cart\\Processor', 'Shopware\\Core\\Framework\\Api\\Exception\\MissingPrivilegeException'] as $refused) {
+    try {
+        (new Rebuild(new ShopPolicy($none)))->value(['o' => $refused, 'id' => 1, 'p' => []], ['x']);
+        check('the shop builds no service or exception of Shopware: ' . substr($refused, strrpos($refused, '\\') + 1), false);
+    } catch (WireError $e) {
+        check('the shop builds no service or exception of Shopware: ' . substr($refused, strrpos($refused, '\\') + 1), true, $e->getMessage());
+    }
+}
+
 // lazy views: a large object crosses as a ghost and is sent when it is read
 $shared = new ArrayStruct(['name' => 'shared']);
 $big = new ArrayStruct(['text' => str_repeat('x', 5000), 'shared' => $shared]);

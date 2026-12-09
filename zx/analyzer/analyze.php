@@ -67,7 +67,14 @@ foreach ($paths as $rel) {
 }
 ksort($classes);
 $out['classes'] = $classes ?: new stdClass();
-echo json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION), "\n";
+// A literal the plugin writes may be bytes that are not UTF-8 or a float JSON has no word for: they are
+// substituted, never a reason to say nothing about the whole plugin.
+$json = json_encode($out, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION
+    | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+if (json_last_error() !== JSON_ERROR_NONE) {
+    fwrite(STDERR, 'analyze.php: ' . json_last_error_msg() . " (partial output)\n");
+}
+echo $json, "\n";
 
 /** @return list<Stmt\ClassLike> */
 function find_classes(array $nodes): array
@@ -283,6 +290,7 @@ final class MethodReader
 
         return [
             'first' => self::first($method),
+            'guards' => self::guards($method),
             'line' => $method->getStartLine(),
             'end' => $method->getEndLine(),
             'visibility' => $method->isPublic() ? 'public' : ($method->isProtected() ? 'protected' : 'private'),
@@ -325,6 +333,118 @@ final class MethodReader
         }
 
         return ['holder' => $holder, 'method' => $expr->name->toString(), 'args' => $args, 'returns' => $stmt instanceof Stmt\Return_];
+    }
+
+    /**
+     * What must hold for the method to do anything: the leading `if (...) return;` statements, read as
+     * requirements. `if (!$event->isMainRequest() || $request->attributes->get('_route') !== 'api.clone') return;`
+     * gives [{kind: main}, {kind: route, value: api.clone}]. A condition that is not understood is left
+     * out: the requirements found are each necessary, never sufficient.
+     *
+     * @return list<array{kind: string, value?: string}>
+     */
+    private static function guards(Stmt\ClassMethod $method): array
+    {
+        $out = [];
+        foreach ($method->stmts ?? [] as $stmt) {
+            if ($stmt instanceof Stmt\Expression && $stmt->expr instanceof Expr\Assign) {
+                continue;               // $request = $event->getRequest(); before the guard
+            }
+            if (!$stmt instanceof Stmt\If_ || $stmt->elseifs !== [] || $stmt->else !== null || !self::leaves($stmt->stmts)) {
+                break;
+            }
+            foreach (self::disjuncts($stmt->cond) as $term) {
+                $need = self::requirement($term, true);
+                if ($need !== null) {
+                    $out[] = $need;
+                }
+            }
+        }
+
+        return array_values(array_unique($out, SORT_REGULAR));
+    }
+
+    /** @param list<Node\Stmt> $stmts */
+    private static function leaves(array $stmts): bool
+    {
+        return count($stmts) === 1 && ($stmts[0] instanceof Stmt\Return_
+            || ($stmts[0] instanceof Stmt\Expression && $stmts[0]->expr instanceof Expr\Throw_));
+    }
+
+    /** @return list<Expr> */
+    private static function disjuncts(Expr $e): array
+    {
+        if ($e instanceof Expr\BinaryOp\BooleanOr || $e instanceof Expr\BinaryOp\LogicalOr) {
+            return [...self::disjuncts($e->left), ...self::disjuncts($e->right)];
+        }
+
+        return [$e];
+    }
+
+    /**
+     * The requirement a term of the leaving condition stands for. $negated is true where the method
+     * leaves when the term holds (the term as written), false under a `!`.
+     */
+    private static function requirement(Expr $term, bool $negated): ?array
+    {
+        if ($term instanceof Expr\BooleanNot) {
+            return self::requirement($term->expr, !$negated);
+        }
+        $equal = null;
+        if ($term instanceof Expr\BinaryOp\NotIdentical || $term instanceof Expr\BinaryOp\NotEqual) {
+            $equal = $negated;          // leaves when they differ: requires them equal
+        } elseif ($term instanceof Expr\BinaryOp\Identical || $term instanceof Expr\BinaryOp\Equal) {
+            $equal = !$negated;
+        }
+        if ($equal !== null) {
+            if (!$equal) {
+                return null;
+            }
+            [$value, $other] = $term->right instanceof Node\Scalar\String_ ? [$term->right->value, $term->left]
+                : ($term->left instanceof Node\Scalar\String_ ? [$term->left->value, $term->right] : [null, null]);
+            if ($value === null) {
+                return null;
+            }
+            if (self::reads($other, 'getPathInfo')) {
+                return ['kind' => 'path', 'value' => $value];
+            }
+            if ($other instanceof Expr\MethodCall && $other->name instanceof Node\Identifier && $other->name->toString() === 'get'
+                && isset($other->args[0]) && $other->args[0] instanceof Node\Arg && $other->args[0]->value instanceof Node\Scalar\String_
+                && $other->args[0]->value->value === '_route') {
+                return ['kind' => 'route', 'value' => $value];
+            }
+
+            return null;
+        }
+        if ($negated) {
+            return null;                // leaves when something holds: says nothing about what must hold
+        }
+        if ($term instanceof Expr\MethodCall && $term->name instanceof Node\Identifier && $term->name->toString() === 'isMainRequest') {
+            return ['kind' => 'main'];
+        }
+        if ($term instanceof Expr\FuncCall && $term->name instanceof Node\Name && in_array($term->name->toString(), ['str_starts_with', 'strpos'], true)
+            && isset($term->args[0], $term->args[1]) && $term->args[1] instanceof Node\Arg && $term->args[1]->value instanceof Node\Scalar\String_
+            && $term->args[0] instanceof Node\Arg && self::reads($term->args[0]->value, 'getPathInfo') && $term->name->toString() === 'str_starts_with') {
+            return ['kind' => 'pathPrefix', 'value' => $term->args[1]->value->value];
+        }
+
+        return null;
+    }
+
+    private static function reads(?Node $e, string $method): bool
+    {
+        while ($e instanceof Expr\MethodCall || $e instanceof Expr\NullsafeMethodCall || $e instanceof Expr\FuncCall) {
+            if (!$e instanceof Expr\FuncCall && $e->name instanceof Node\Identifier && $e->name->toString() === $method) {
+                return true;
+            }
+            if ($e instanceof Expr\FuncCall) {
+                $e = isset($e->args[0]) && $e->args[0] instanceof Node\Arg ? $e->args[0]->value : null;
+            } else {
+                $e = $e->var;
+            }
+        }
+
+        return false;
     }
 
     private function walk(mixed $nodes): void

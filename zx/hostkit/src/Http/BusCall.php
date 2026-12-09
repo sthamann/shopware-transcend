@@ -132,6 +132,7 @@ final class BusCall
         $ran = hrtime(true);
         $returned = null;
         $failure = null;
+        \Zx\Host\Remote\Replica::beginRound();
         try {
             $returned = self::run($hook, $channel, $given);
         } catch (Pending) {
@@ -139,6 +140,8 @@ final class BusCall
             $failure = $e;
         } finally {
             Host::useBus(null);
+            // what the plugin wrote to its tables stands only for the round that answers
+            \Zx\Host\Remote\Replica::endRound($channel->needs === [] && $failure === null);
         }
         $pluginMs = (hrtime(true) - $ran) / 1e6;
         if ($channel->needs !== []) {
@@ -182,6 +185,13 @@ final class BusCall
                     $object->collect($data, $roots['original'], $given['context'], $given['behavior']);
                 }
                 $object->process($data, $roots['original'], $roots['toCalculate'], $given['context'], $given['behavior']);
+
+                return null;
+            case 'cart.collect':
+                if (!$object instanceof CartDataCollectorInterface) {
+                    throw new Refused(422, $service . ' is not a cart collector.');
+                }
+                $object->collect($roots['data'], $roots['original'], $given['context'], $given['behavior']);
 
                 return null;
             case 'event.sync':

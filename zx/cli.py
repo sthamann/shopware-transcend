@@ -149,9 +149,9 @@ def cmd_host(a):
         found = logic.build(g, _open_files(a.source)[1])
     except logic.AnalyzerMissing as e:
         found, missing = None, e
-    if found is not None and found["hooks"]:
+    if found is not None and (found["hooks"] or found.get("services")):
         # the app carries its bus hooks: the shop's ZxBus plugin finds them when the app is installed
-        app_files["Resources/zx-bus.json"] = json.dumps({"app": info["app"], "url": a.url.rstrip("/"), "hooks": found["hooks"]},
+        app_files["Resources/zx-bus.json"] = json.dumps({"app": info["app"], "url": a.url.rstrip("/"), "hooks": found["hooks"], "services": found.get("services", [])},
                                                         indent=1, ensure_ascii=False).encode("utf-8")
     write(base + ".host", host_files)
     write(base + ".host-app", app_files)
@@ -179,7 +179,7 @@ def cmd_host(a):
         print("  bus           not written: %s" % missing)
     else:
         _save(base + ".logic.json", json.dumps(found, indent=1, ensure_ascii=False).encode("utf-8"))
-        _save(base + ".bus.json", json.dumps({"app": info["app"], "url": a.url.rstrip("/"), "hooks": found["hooks"]},
+        _save(base + ".bus.json", json.dumps({"app": info["app"], "url": a.url.rstrip("/"), "hooks": found["hooks"], "services": found.get("services", [])},
                                               indent=1, ensure_ascii=False).encode("utf-8"))
         for hk in found["hooks"]:
             print("  bus hook      %s at priority %s, fail-%s: %s" % (hk["hook"], hk["priority"], hk["failure"], hk["service"]))

@@ -37,7 +37,7 @@ use Zx\Bus\Wire\WireError;
  */
 class Bus implements ResetInterface
 {
-    private const ROUNDS = 10;
+    private const ROUNDS = 16;
 
     /** a hook's budgetMs is for one round; the whole call, all rounds, has this many times that */
     private const BUDGET_ROUNDS = 3;
@@ -305,6 +305,15 @@ class Bus implements ResetInterface
                         continue;
                     }
                     $log['needs']++;
+                    if (($need['kind'] ?? '') === 'service') {
+                        // a service of the shop the plugin calls: run now, as the app (Admin API route, its rights)
+                        $log['asked'][] = substr((string) $key, 0, 8) . ' service ' . ($need['service'] ?? '') . '::' . ($need['method'] ?? '');
+                        $reply = $this->channel->answer($app, ['api' => 'admin', 'method' => 'POST', 'path' => '/_action/zx-bus/service',
+                            'body' => ['service' => $need['service'] ?? '', 'method' => $need['method'] ?? '', 'args' => $need['args'] ?? ['l' => []]]], false);
+                        $supplied[$key] = $answered[$key] ??= ((int) $reply['status'] === 200 ? (array) $reply['body']
+                            : ['error' => $reply['body']['errors'][0]['detail'] ?? ('HTTP ' . $reply['status'])]);
+                        continue;
+                    }
                     if (($need['kind'] ?? 'api') === 'inner') {
                         $log['asked'][] = substr((string) $key, 0, 8) . ' inner ' . ($need['method'] ?? '');
                         $supplied[$key] = $answered[$key] ??= $this->inner((array) $need, $all, $roots, $tree, $inner, $guard);

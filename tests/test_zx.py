@@ -2508,3 +2508,84 @@ class LogicGraph(unittest.TestCase):
                     "reads": [{"what": "config", "key": "ZxCartRule.config.hidden"}], "writes": [], "ms": 1}]
         merged = logic.merge_trace(copy.deepcopy(self.cart), records)
         self.assertIn("UNSEEN_STATICALLY", [f["code"] for f in merged["findings"]])
+
+
+class Universality(unittest.TestCase):
+    """What lets ZX take a large plugin as it is: where each entry point runs, which services of the
+    shop it asks for, and what of a repository is the plugin."""
+
+    @staticmethod
+    def kernel(guards):
+        return {"classes": {"P\\L": {"methods": {"on": {"guards": guards}}}}}
+
+    def test_a_kernel_listener_on_the_plugins_own_route_runs_in_the_host(self):
+        where, _, _ = logic._kernel_placement({"class": "P\\L", "method": "on"},
+                                              self.kernel([{"kind": "main"}, {"kind": "route", "value": "api.clone"}]),
+                                              {"api.clone"}, ["/api/_action/clone"])
+        self.assertEqual(where, "host")
+
+    def test_a_kernel_listener_on_the_plugins_paths_runs_in_the_host(self):
+        where, _, _ = logic._kernel_placement({"class": "P\\L", "method": "on"},
+                                              self.kernel([{"kind": "pathPrefix", "value": "/api/_action/co"}]),
+                                              set(), ["/api/_action/co/units"])
+        self.assertEqual(where, "host")
+
+    def test_a_kernel_listener_on_a_shop_route_is_a_bus_hook(self):
+        where, why, guards = logic._kernel_placement({"class": "P\\L", "method": "on"},
+                                                     self.kernel([{"kind": "route", "value": "frontend.checkout.confirm.page"}]),
+                                                     {"api.clone"}, ["/api/_action/clone"])
+        self.assertEqual(where, "bus")
+        self.assertIn("frontend.checkout.confirm.page", why)
+
+    def test_a_generic_prefix_does_not_make_a_listener_the_plugins(self):
+        where, _, _ = logic._kernel_placement({"class": "P\\L", "method": "on"},
+                                              self.kernel([{"kind": "pathPrefix", "value": "/api/"}]),
+                                              set(), ["/api/_action/co"])
+        self.assertEqual(where, "bus")
+
+    def test_a_kernel_listener_without_a_guard_stays_in_the_host(self):
+        where, _, _ = logic._kernel_placement({"class": "P\\L", "method": "on"}, self.kernel([]), set(), [])
+        self.assertEqual(where, "host")
+
+    def test_event_constants_are_named(self):
+        self.assertEqual(logic._event_name("const:Symfony\\Component\\HttpKernel\\KernelEvents::REQUEST"), "kernel.request")
+        self.assertEqual(logic._event_name("const:Unknown::X"), "const:Unknown::X")
+        self.assertEqual(logic._event_name("checkout.order.placed"), "checkout.order.placed")
+
+    def test_the_shop_services_a_plugin_is_built_with(self):
+        analysis = {"classes": {"Acme\\Mine": {}}}
+        services = {"a": {"args": ["@Shopware\\Core\\Checkout\\Cart\\CartCalculator", "@product.repository",
+                                   "@Shopware\\Core\\System\\SystemConfig\\SystemConfigService", "@Acme\\Mine",
+                                   "@Doctrine\\DBAL\\Connection", None, "%param%"]},
+                    "b": {"args": ["@Shopware\\Core\\Content\\Mail\\Service\\AbstractMailService",
+                                   "@Shopware\\Core\\Checkout\\Cart\\CartCalculator"]}}
+        self.assertEqual(logic._shop_services(services, analysis),
+                         ["Shopware\\Core\\Checkout\\Cart\\CartCalculator", "Shopware\\Core\\Content\\Mail\\Service\\AbstractMailService"])
+
+    def test_a_plugin_in_a_repository_is_read_as_the_plugin(self):
+        from zx.source import package_roots
+        with tempfile.TemporaryDirectory() as tmp:
+            def put(rel, data=b"x"):
+                full = os.path.join(tmp, rel)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "wb") as fh:
+                    fh.write(data)
+            put("composer.json", json.dumps({"type": "shopware-platform-plugin", "autoload": {"psr-4": {"A\\": "src/"}}}).encode())
+            put("src/A.php", b"<?php")
+            put("legacy/import.php", b"<?php")
+            put("README.md")
+            put("node_modules/x/index.js")
+            put("private/notes.txt")
+            put(".gitignore", b"/private/\n")
+            put("package-lock.json", b"x" * 300000)
+            for i in range(501):
+                put("docs/page%d.md" % i)
+            notes = []
+            roots = package_roots(tmp, notes)
+            self.assertEqual(sorted(roots), [".gitignore", "README.md", "composer.json", "legacy", "src"])
+            self.assertEqual(sorted(n.split(":")[0] for n in notes),
+                             ["docs/", "node_modules/", "package-lock.json", "private/"])
+
+    def test_a_folder_that_is_no_plugin_is_read_whole(self):
+        from zx.source import package_roots
+        self.assertIsNone(package_roots(os.path.join(os.path.dirname(__file__), "fixtures", "SwagExampleApp")))

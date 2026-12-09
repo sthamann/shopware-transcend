@@ -292,7 +292,7 @@ class Reader(object):
 
     def facts(self, cls, method, seen=None, at=None):
         seen = set() if seen is None else seen
-        key = cls + "::" + method
+        key = "%s::%s" % (cls, method)
         out = {"reads": [], "writes": [], "emits": [], "net": [], "uses": [], "reaches": [], "unresolved": [], "numbers": set()}
         if key in seen:
             return out
@@ -330,7 +330,7 @@ class Reader(object):
         s = short(t)
         if on.get("kind") == "this":
             return  # followed as an internal call
-        if t and t in self.classes and t != cls:
+        if t and t in self.classes and t != cls and meth:
             # another class of the plugin: what it does there counts here
             out["reaches"].append(t + "::" + str(meth))
             self._merge(out, self.facts(t, meth, seen))
@@ -566,7 +566,7 @@ def _dedupe(items):
 
 
 # The hooks the bus serves, and the hook each synchronous entry point needs.
-SERVED_HOOKS = ("cart.process", "event.sync", "service.decorate")
+SERVED_HOOKS = ("cart.process", "cart.collect", "event.sync", "service.decorate")
 
 
 def _hook_of(ep):
@@ -618,6 +618,68 @@ def _decorated_type(cls, analysis):
     return info.get("extends") or ((info.get("implements") or [None])[0])
 
 
+# Event names that services subscribe to by constant.
+EVENT_CONSTS = {
+    "Symfony\\Component\\HttpKernel\\KernelEvents::REQUEST": "kernel.request",
+    "Symfony\\Component\\HttpKernel\\KernelEvents::CONTROLLER": "kernel.controller",
+    "Symfony\\Component\\HttpKernel\\KernelEvents::CONTROLLER_ARGUMENTS": "kernel.controller_arguments",
+    "Symfony\\Component\\HttpKernel\\KernelEvents::VIEW": "kernel.view",
+    "Symfony\\Component\\HttpKernel\\KernelEvents::RESPONSE": "kernel.response",
+    "Symfony\\Component\\HttpKernel\\KernelEvents::FINISH_REQUEST": "kernel.finish_request",
+    "Symfony\\Component\\HttpKernel\\KernelEvents::TERMINATE": "kernel.terminate",
+    "Symfony\\Component\\HttpKernel\\KernelEvents::EXCEPTION": "kernel.exception",
+    "Symfony\\Component\\Console\\ConsoleEvents::COMMAND": "console.command",
+    "Symfony\\Component\\Console\\ConsoleEvents::TERMINATE": "console.terminate",
+    "Symfony\\Component\\Console\\ConsoleEvents::ERROR": "console.error",
+    "Symfony\\Component\\Console\\ConsoleEvents::SIGNAL": "console.signal",
+    "Shopware\\Core\\Framework\\Event\\BusinessEventCollectorEvent::NAME": "collect.business-events",
+}
+
+# Events of the process a plugin's own code runs in: around its commands, jobs and routes. In the
+# host, that process is the host's.
+HOST_EVENTS = ("console.", "Symfony\\Component\\Console\\Event\\", "Symfony\\Component\\Messenger\\Event\\")
+
+# Requirements of a listener on every request that do not single out anything.
+_GENERIC_PREFIXES = ("", "/", "/api", "/api/", "/api/_action", "/api/_action/", "/store-api", "/store-api/", "/widgets", "/widgets/")
+
+
+def _event_name(event):
+    event = str(event or "")
+    if event.startswith("const:"):
+        return EVENT_CONSTS.get(event[len("const:"):], event)
+    return event
+
+
+def _own_service(name, analysis):
+    """A service id or class of the plugin itself (its own decorators are decorated in the host)."""
+    classes = analysis.get("classes") or {}
+    if not name:
+        return False
+    if name in classes:
+        return True
+    spaces = set(c.split("\\")[0] for c in classes)
+    return name.split("\\")[0] in spaces and not name.startswith(("Shopware\\", "Symfony\\"))
+
+
+def _kernel_placement(ep, analysis, routes, paths):
+    """Where a listener on the shop's HTTP kernel runs. Its leading `if (...) return;` says which
+    requests it acts on (analyzer: guards). Only the plugin's own routes: in the host, where they are
+    served. A route or path of the shop: a bus hook that the shop calls only for those requests. No
+    requirement it can read: in the host, around the plugin's own routes."""
+    info = ((analysis.get("classes") or {}).get(ep["class"]) or {}).get("methods", {}).get(ep["method"]) or {}
+    guards = list(info.get("guards") or [])
+    picks = [g for g in guards if g["kind"] in ("route", "path", "pathPrefix")]
+    for g in picks:
+        v = g.get("value") or ""
+        if g["kind"] == "route" and v in routes:
+            return "host", "acts only on the plugin's route %s, which the host serves" % v, guards
+        if g["kind"] in ("path", "pathPrefix") and v not in _GENERIC_PREFIXES and any(p.startswith(v) for p in paths):
+            return "host", "acts only on the plugin's paths %s*, which the host serves" % v, guards
+    if picks:
+        return "bus", "acts on the shop's requests where %s" % ", ".join("%s %s" % (g["kind"], g.get("value", "")) for g in picks), guards
+    return "host", "acts on requests it cannot be told apart by: runs around the plugin's own routes in the host", guards
+
+
 def _inner_first(cls, method, decorated, analysis):
     """The decorator's method begins by calling the same method of its inner service with the
     arguments it got, unchanged: the shop may run its own service before it asks the host, which saves
@@ -636,14 +698,39 @@ def _inner_first(cls, method, decorated, analysis):
     return bool(held) and (held == decorated or str(held).startswith("Shopware\\"))
 
 
+# Services of Shopware the host answers itself: through the Admin API with the app's rights, or locally.
+_HOST_ANSWERS = ("Shopware\\Core\\System\\SystemConfig\\SystemConfigService", "Doctrine\\DBAL\\Connection",
+                 "Shopware\\Core\\Framework\\DataAbstractionLayer\\DefinitionInstanceRegistry")
+
+
+def _shop_services(services, analysis):
+    """The services of the shop the plugin's services are built with: the shop may run them for the
+    app (ShopServices), and the app's registration names them, so the merchant sees them."""
+    out = set()
+    for svc in services.values():
+        for arg in svc.get("args") or []:
+            if not arg or not isinstance(arg, str):
+                continue
+            arg = arg.lstrip("@")
+            if not arg.startswith("Shopware\\") or arg.endswith(".repository") or arg in _HOST_ANSWERS or _own_service(arg, analysis):
+                continue
+            out.add(arg)
+    return sorted(out)
+
+
 def build(graph, files, analysis=None):
     """L1 graph and package files -> the logic graph (a dict, written as <name>.logic.json)."""
     analysis = analysis if analysis is not None else analyze(files)
     consts = _constants(analysis)
     services = _services(graph)
     reader = Reader(analysis, services, consts)
-    handlers, hooks, unserved, findings = [], [], [], []
-    for ep in entry_points(graph, analysis, services):
+    handlers, hooks, unserved, findings, host_local = [], [], [], [], []
+    eps = entry_points(graph, analysis, services)
+    own_routes = set(e.get("route") for e in eps if e["kind"] == "route" and e.get("route"))
+    own_paths = [str(e.get("path")) for e in eps if e["kind"] == "route" and e.get("path")]
+    for ep in eps:
+        if ep["kind"] == "event":
+            ep["event"] = _event_name(ep.get("event"))
         f = reader.facts(ep["class"], ep["method"])
         if ep.get("collector"):
             self_collect = reader.facts(ep["class"], "collect")
@@ -668,6 +755,32 @@ def build(graph, files, analysis=None):
                 findings.append({"code": "SQL_WRITE", "handler": h["id"], "at": w["at"], "tables": w["tables"]})
         if h["timing"] != "sync":
             continue
+        when = None
+        if ep["kind"] == "decorator" and _own_service(ep.get("decorates"), analysis):
+            h["placement"] = "host"
+            host_local.append({"handler": h["id"], "reason": "decorates %s, a service of the plugin: both run in the host" % ep.get("decorates")})
+            continue
+        if ep["kind"] == "event":
+            event = str(ep.get("event") or "")
+            if event.replace("class:", "", 1).startswith(HOST_EVENTS):
+                h["placement"] = "host"
+                host_local.append({"handler": h["id"], "reason": "%s happens around the plugin's commands and jobs, which run in the host" % event})
+                continue
+            if event.startswith("kernel."):
+                where, why, guards = _kernel_placement(ep, analysis, own_routes, own_paths)
+                h["guards"] = guards
+                if where == "host":
+                    h["placement"] = "host"
+                    host_local.append({"handler": h["id"], "reason": why})
+                    if "cannot be told apart" in why:
+                        findings.append({"code": "KERNEL_LISTENER_HOST_ONLY", "handler": h["id"], "event": event,
+                                         "detail": "the shop's own requests do not pass through it"})
+                    continue
+                when = guards
+            if event in ("", "?") or event.startswith("const:"):
+                unserved.append({"hook": "event.sync:" + event, "handler": h["id"], "reason": "the event's name cannot be read from the code"})
+                continue
+        h["placement"] = "bus"
         hook = _hook_of(ep)
         kind = hook.split(":")[0]
         if kind in SERVED_HOOKS:
@@ -686,6 +799,8 @@ def build(graph, files, analysis=None):
             elif kind == "event.sync":
                 event = str(ep.get("event") or "")
                 reg["event"] = event[len("class:"):] if event.startswith("class:") else event
+                if when:
+                    reg["when"] = when
                 reg["method"] = ep["method"]
                 reg["handler"] = h["id"]
             elif kind == "service.decorate":
@@ -716,7 +831,8 @@ def build(graph, files, analysis=None):
         "zx": LOGIC_VERSION, "name": name, "shopware": sw.current(),
         "parser": analysis.get("parser"), "parseErrors": analysis.get("errors") or [],
         "classes": len(analysis.get("classes") or {}),
-        "handlers": handlers, "hooks": hooks, "unserved": unserved, "findings": findings,
+        "handlers": handlers, "hooks": hooks, "unserved": unserved, "findings": findings, "host": host_local,
+        "services": _shop_services(services, analysis),
     }
 
 

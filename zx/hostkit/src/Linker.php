@@ -275,6 +275,11 @@ final class Linker
             foreach ($loadable ? (new \ReflectionClass($class))->getAttributes(\Symfony\Component\DependencyInjection\Attribute\AsDecorator::class) : [] as $attribute) {
                 $decorated ??= $attribute->newInstance()->decorates;
             }
+            if ($decorated !== null && ($this->mine($decorated) || (isset($this->own[$decorated]) && $decorated !== $id))) {
+                // a decorator of one of the plugin's own services: both are here, Symfony decorates as in the shop
+                $this->notes[] = sprintf('%s decorates %s, a service of the plugin: both run in the host.', $id, $decorated);
+                $decorated = null;
+            }
             if ($decorated !== null) {
                 // In the shop, the ZX bus puts a proxy where this decorator was and sends the calls of the
                 // methods it overrides here. What it wraps is then the shop's own service: a Relay, which
@@ -455,6 +460,24 @@ final class Linker
         return $found;
     }
 
+    /**
+     * A service the shop can run for the app: Shopware's own, not the database, not a repository (those
+     * go through the Admin API with the app's rights), not the kernel. The shop decides again (ServicePolicy).
+     */
+    private static function shopService(string $type): bool
+    {
+        if (!str_starts_with($type, 'Shopware\\') || is_a($type, \Doctrine\DBAL\Connection::class, true)) {
+            return false;
+        }
+        foreach (['Shopware\\Core\\Framework\\DataAbstractionLayer\\EntityRepository', 'Shopware\\Core\\Kernel'] as $no) {
+            if (is_a($type, $no, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /** A class of the plugin itself. */
     private function mine(string $class): bool
     {
@@ -552,6 +575,28 @@ final class Linker
         if ($c->has($type)) {
             return true;
         }
+        $local = match (true) {
+            // handing a request on: the plugin's own routes here, the rest to the shop's Admin API
+            \in_array($type, ['http_kernel', \Symfony\Component\HttpKernel\HttpKernelInterface::class, \Symfony\Component\HttpKernel\KernelInterface::class], true)
+                => (new Definition(Remote\Kernel::class)),
+            $type === 'services_resetter' || $type === \Symfony\Contracts\Service\ResetInterface::class
+                => (new Definition(Remote\Resetter::class)),
+            // the plugin's own HTTP calls to other services: a client of its own, in the host
+            (str_contains($type, 'guzzle') || $type === \GuzzleHttp\Client::class || $type === \GuzzleHttp\ClientInterface::class) && class_exists(\GuzzleHttp\Client::class)
+                => (new Definition(\GuzzleHttp\Client::class))->setArguments([['timeout' => 30]]),
+            // the plugin's files: a folder of the host per file system (its own files live with its code)
+            (str_starts_with($type, 'shopware.filesystem.') || $type === \League\Flysystem\FilesystemOperator::class) && class_exists(\League\Flysystem\Filesystem::class)
+                => (new Definition(\League\Flysystem\Filesystem::class))->setArguments([
+                    (new Definition(\League\Flysystem\Local\LocalFilesystemAdapter::class))->setArguments([Host::var('files/' . (str_starts_with($type, 'shopware.filesystem.') ? substr($type, 20) : 'private'))]),
+                ]),
+            default => null,
+        };
+        if ($local !== null) {
+            $c->setDefinition($type, $local->setPublic(true));
+            $this->answers[$type] = 'remote';
+
+            return true;
+        }
         if (str_starts_with($type, 'monolog.logger')) {
             $c->setAlias($type, 'logger')->setPublic(true);          // a channel of the shop's log: here there is one log
             $this->answers[$type] = 'remote';
@@ -580,6 +625,13 @@ final class Linker
         if (class_exists($type) && !Shopware::definitions()->has($type) && $this->pure($type, $depth)) {
             $c->register($type, $type)->setAutowired(true)->setPublic(true);
             $this->answers[$type] = 'copy';
+
+            return true;
+        }
+        if (Trap::possible($type) && self::shopService($type)) {
+            // a service of the shop without a counterpart here: the shop runs it, as the app (ShopServices)
+            $c->register($type)->setClass($type)->setFactory([Relay::class, 'of'])->setArguments([$type, $type, 'service'])->setPublic(true);
+            $this->answers[$type] = 'shop';
 
             return true;
         }

@@ -21,8 +21,43 @@ final class EventHook
 
     public function handle(object $event): void
     {
+        if (!self::wanted((array) ($this->registration['hook']['when'] ?? []), $event)) {
+            return; // the plugin's own first lines would leave here: no call
+        }
         // On failure the event goes on as if the plugin were not there; a fail-closed hook also pauses
         // orders until the app answers again (Bus::degraded, DegradedValidator).
         $this->bus->run($this->registration, ['event' => $event], [], Guard::of($this->registration, self::ALLOW));
+    }
+
+    /**
+     * The requirements the logic graph read from the listener's leading `if (...) return;` (main
+     * request, route name, path, path prefix), checked here, so that a listener on every request of
+     * the shop costs a call only where it does something.
+     *
+     * @param list<array{kind: string, value?: string}> $when
+     */
+    public static function wanted(array $when, object $event): bool
+    {
+        if ($when === [] || !method_exists($event, 'getRequest')) {
+            return true;
+        }
+        $request = $event->getRequest();
+        if (!$request instanceof \Symfony\Component\HttpFoundation\Request) {
+            return true;
+        }
+        foreach ($when as $need) {
+            $ok = match ($need['kind'] ?? '') {
+                'main' => !method_exists($event, 'isMainRequest') || $event->isMainRequest(),
+                'route' => $request->attributes->get('_route') === ($need['value'] ?? null),
+                'path' => $request->getPathInfo() === ($need['value'] ?? null),
+                'pathPrefix' => str_starts_with($request->getPathInfo(), (string) ($need['value'] ?? '')),
+                default => true,
+            };
+            if (!$ok) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

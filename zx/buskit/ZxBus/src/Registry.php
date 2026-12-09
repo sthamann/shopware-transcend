@@ -44,6 +44,29 @@ final class Registry
         return array_merge(...array_values(array_merge($byApp, $fromApps)), ...[[]]);
     }
 
+    /**
+     * The services of the shop each app may have run for it (ShopServices), as its registration names them.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function services(string $projectDir): array
+    {
+        $out = [];
+        $file = self::file($projectDir);
+        $all = is_file($file) ? json_decode((string) file_get_contents($file), true) : [];
+        foreach (\is_array($all) ? $all : [] as $bundle) {
+            if (isset($bundle['app'])) {
+                $out[(string) $bundle['app']] = array_values(array_map('strval', (array) ($bundle['services'] ?? [])));
+            }
+        }
+        foreach (self::appFiles($projectDir) as $appFile) {
+            $bundle = json_decode((string) file_get_contents($appFile), true);
+            $out[basename(\dirname($appFile, 2))] = array_values(array_map('strval', (array) ($bundle['services'] ?? [])));
+        }
+
+        return $out;
+    }
+
     /** @return list<array{app: string, url: string, hook: array<string, mixed>}> */
     public static function read(string $file): array
     {
