@@ -1,6 +1,8 @@
-# ZX: any Shopware plugin, as a cloud app, unchanged
+# Shopware TRANSCEND: the AI app virtualizer
 
-**A plugin is code that runs inside the shop. ZX takes the shop out of that sentence.**
+*Any plugin, as a cloud app, unchanged.* Its command line and code are called `zx`.
+
+**A plugin is code that runs inside the shop. TRANSCEND takes the shop out of that sentence.**
 
 Shopware has two kinds of extensions. A plugin runs its PHP in the shop's own process: it can do
 anything, which is why merchants have thousands of them, and why a cloud shop cannot take any of
@@ -8,7 +10,7 @@ them. An app runs on a server of its own and talks to the shop through webhooks 
 which is why it can do far less. Every merchant who moves to the cloud meets that wall, and every
 vendor who wants to be in the cloud writes the plugin a second time.
 
-ZX removes the choice. It reads a plugin, understands what every part of it does, and runs it as it
+TRANSCEND removes the choice. It reads a plugin, understands what every part of it does, and runs it as it
 is, byte for byte, as an app: the plugin's PHP in a host next to the shop, linked against the shop's
 APIs instead of Shopware's kernel, and a bus that carries the shop's own objects to the host at the
 exact places where the plugin works inside a request (a cart being calculated, an order being
@@ -79,7 +81,7 @@ of code the shop runs on behalf of all apps, and builds nothing but data from wh
 
 ## The pieces and who does what
 
-ZX is two things that are easy to mix up: a **runtime** that runs a plugin as an app, and a **model**
+TRANSCEND is two things that are easy to mix up: a **runtime** that runs a plugin as an app, and a **model**
 of the plugin in which its migration is described, checked and edited. The runtime is what a shop and
 its customers meet. The model is what a vendor, an agent or a reviewer works with. Lean and LeanUI
 belong to the model: a shop and a host run without them.
@@ -122,7 +124,7 @@ have the details.
 
 ## What works today
 
-ZX takes an existing Shopware plugin, unchanged, and runs it with a shop that executes no foreign
+TRANSCEND takes an existing Shopware plugin, unchanged, and runs it with a shop that executes no foreign
 code: the plugin's PHP runs in a host service next to the shop, the shop gets an app, and where the
 plugin works inside a request (a cart being calculated, a page being loaded, a service of the shop
 being replaced), a bus carries the shop's objects to the host and the plugin's changes back, checked.
@@ -608,7 +610,7 @@ and [Not done](#not-done).
 ## The idea
 
 A plugin can run any PHP, so no tool can turn every extension into editable configuration.
-ZX guarantees three things instead:
+TRANSCEND guarantees three things instead:
 
 1. **Total.** Every package decompiles. A file the decompiler cannot read lowers that file's
    fidelity; it never stops the run.
@@ -853,13 +855,13 @@ are kept: what does not fit is left out and reported.
 (identifiers, permissions, entities and fields, actions, surfaces, views, settings, events). It was
 written from the compiler's source. It is not the compiler: see "Not done".
 
-## What ZX knows about Shopware
+## What TRANSCEND knows about Shopware
 
-ZX does not carry its own idea of the app system. `zx/shopware/versions/<version>/` holds two things
+TRANSCEND does not carry its own idea of the app system. `zx/shopware/versions/<version>/` holds two things
 taken from a Shopware checkout of that version:
 
 - **Shopware's XML schemas** (`xsd/`, MIT, licence included): `manifest`, `custom-fields`, `entities`,
-  `admin-ui`, `flow`, `cms`, `mcp`, `config`. Where `xmllint` is installed, every package ZX reads or
+  `admin-ui`, `flow`, `cms`, `mcp`, `config`. Where `xmllint` is installed, every package TRANSCEND reads or
   writes is validated against them.
 - **A symbol table** (`symbols.json`), read from Shopware's PHP and Twig as text. For 6.7.17.0: 225
   entities, the 11 entities Shopware sends webhooks for, 37 business events with the privileges each
@@ -1030,7 +1032,7 @@ cd zx-out/<Name>.backend && python3 selftest.py
 APP_SECRET=... APP_URL=https://my-backend.example python3 server.py
 ```
 
-For every URL an app declares, ZX writes one function into `handlers.py` and a server that speaks
+For every URL an app declares, TRANSCEND writes one function into `handlers.py` and a server that speaks
 Shopware's app protocol around them (`server.py`, Python standard library only):
 
 - registration with proof, confirmation, and secret rotation when a shop registers again;
@@ -1051,7 +1053,7 @@ the PHP sources lie next to it under `legacy/`. `selftest.py` plays Shopware's s
 server. A second `zx backend` run keeps a `handlers.py` that was edited, unless `--force` is given.
 
 An app names its vendor's backend. To try it against the generated one, give the address that
-backend is reachable at; ZX then also writes the app with every backend URL moved there
+backend is reachable at; TRANSCEND then also writes the app with every backend URL moved there
 (`<Name>.rehosted-app.zip`, paths unchanged, `<allowed-hosts>` extended):
 
 ```bash
@@ -1171,7 +1173,7 @@ JSON. Shopware's entities travel as references, and the script loads them in the
 associations the plugin had asked for, because Shopware's templates hand them to Twig filters that
 take objects only. `_loginRequired` redirects to the login page and back.
 
-**Permissions.** An app must be granted every entity it reads. ZX finds the association paths in the
+**Permissions.** An app must be granted every entity it reads. TRANSCEND finds the association paths in the
 plugin's code (`addAssociation('lineItems.product.cover.media')`, in PHP and in the criteria of its
 administration), walks them through the plugin's definitions and Shopware's (`associations` in the
 symbol table) and writes the read rights into the manifest, with the mapping entities and what the
@@ -1309,7 +1311,7 @@ entities are dispatched to the plugin's subscribers as `EntityWrittenEvent`.
 The PHP host answers what Shopware sends an app: webhooks, action buttons, the context gateway.
 A plugin also works *inside* a request: a cart processor changes the cart while Shopware calculates
 it, a listener adds to a page while it is loaded, a decorator replaces a service of the shop. For
-that, ZX knows what each entry point of the plugin does, and Shopware gets a bus that calls the host
+that, TRANSCEND knows what each entry point of the plugin does, and Shopware gets a bus that calls the host
 at the plugin's place and takes back checked changes.
 
 **Logic graph (L2).** `zx logic <plugin>` parses the plugin's PHP with nikic/php-parser
@@ -1543,9 +1545,9 @@ the service container readers, the cloud projection, the Lean document in both s
 pipeline, and 500 random strings through the Lean string codec.
 
 **Coverage of the app system.** One test walks Shopware's schema files, in each of the three versions,
-and fails for any element or attribute that no ZX `Spec` names (about 140 elements and 44 attributes
+and fails for any element or attribute that no TRANSCEND `Spec` names (about 140 elements and 44 attributes
 per version; a second test removes two names and expects exactly those two to be reported). `SwagCompleteApp` uses every
-capability kind ZX defines, round-trips with nothing kept outside its schema, is valid against all
+capability kind TRANSCEND defines, round-trips with nothing kept outside its schema, is valid against all
 eight schemas, and passes through the Studio view, the Veyndo conversion, the Lean document and the
 backend generator. 27 deliberate mistakes, one per rule, are made in that app one at a time;
 each has to produce exactly one finding, and the app still has to round-trip.
@@ -1553,7 +1555,7 @@ each has to produce exactly one finding, and the app still has to round-trip.
 **Shopware's own test apps.** The 113 fixture apps in Shopware's test suite round-trip byte for
 byte, with no fragment node. All 226 schema-valid XML files among Shopware's fixtures (160 manifests,
 18 entity files, 13 `admin-ui`, 13 `config`, 9 `flow`, 7 `custom-fields`, 5 `cms`, 1 `mcp`) lift with
-nothing left untyped. The findings ZX raises on those apps are the cases Shopware's tests set up to be
+nothing left untyped. The findings TRANSCEND raises on those apps are the cases Shopware's tests set up to be
 refused. These fixtures are read from a Shopware checkout and are not part of this repository.
 
 **Published apps.** 29 apps from 29 public repositories were cloned and run through the pipeline,
@@ -1577,7 +1579,7 @@ What `zx lint` reports on them was checked case by case against the Shopware che
   route 6.7 removed. In seven templates, links to routes of B2B and other extensions stand under a
   condition and are warnings. One script reads `payment_method` without the privilege (BitBag DHL).
 
-This corpus also found two mistakes in ZX's own table, now corrected: entity names Shopware builds
+This corpus also found two mistakes in TRANSCEND's own table, now corrected: entity names Shopware builds
 from another constant (`product_feature_set_translation`) and entities defined outside the core
 bundle (`notification` in 6.6) were missing, which produced false `UNKNOWN_ENTITY` warnings. As a
 cross-check, every class in the 6.7.17.0 checkout that extends an entity definition base class now
@@ -1617,14 +1619,14 @@ subscriber to Mollie, PAYONE, PayPal, Adyen and the migration assistant.
 | Share of the bytes understood (mean) | 97.4 % | 91.3 % |
 | Lean document: unique ids, an unedited document changes nothing | 206 | 46 |
 | Cloud app valid against Shopware's schemas | 206 (first run 205) | 43 |
-| Cloud app without an error of ZX's own rules | 205 (first run 163) | 40 |
+| Cloud app without an error of TRANSCEND's own rules | 205 (first run 163) | 40 |
 | Veyndo package, backend with passing self-test, PHP host | 206 | 46 (no host) |
 
 No stage crashed or ran out of time on any extension. The findings that are left are the sources' own:
 a theme that reads PHP constants of PayPal and of Customized Products, which it expects to be
 installed; a `theme.json` that lists a file the package does not have; a manifest with an element
 Shopware's schema does not know; a `config.xml` whose root is `<stores>`; a `services.xml` that is not
-well-formed. Two are ZX's and open: the Veyndo conversion of a plugin whose mapping entity is referenced
+well-formed. Two are TRANSCEND's and open: the Veyndo conversion of a plugin whose mapping entity is referenced
 from both sides reports two reference errors, and a cached route decorator that repeats its inner
 route's attribute is reported as a route defined twice.
 
@@ -1638,7 +1640,7 @@ with Shopware 6.7.16.2 and PHP 8.2 (`zx link`):
 | Hosts with every service linked | 139 | 153 |
 | Slowest link | 1 s | 0.9 s |
 
-The 19 that do not link are plugins this Shopware cannot load either, for a reason outside ZX: 14 are
+The 19 that do not link are plugins this Shopware cannot load either, for a reason outside TRANSCEND: 14 are
 written for another version (a class that does not implement a method `EntityExtension` has since made
 abstract, a command whose `execute()` has no return type, a typed class constant that needs PHP 8.3,
 a function Symfony 7 removed), two need Composer packages that were not installed in the test
@@ -1670,7 +1672,7 @@ controller and comes back as a page. It does not prove that each plugin does all
 only FroshPlatformShareBasket and FroshPlatformMailArchive (below) were driven through their
 whole behaviour, and both were run again on the runtime as it is now.
 
-What the run found, and what is in ZX since (each with a test):
+What the run found, and what is in TRANSCEND since (each with a test):
 
 | Found in | What | Now |
 |---|---|---|
@@ -1728,7 +1730,7 @@ That last result took four corrections, each found by the shop and none by a sch
 - The filled cart answered HTTP 500: a template linked to a route of the plugin's controller.
 
 Each is now a rule of `zx lint` and a step of the projection (see "Cloud projection"). The shop
-also corrected ZX in the other direction: it grants an app the privileges on its own custom
+also corrected TRANSCEND in the other direction: it grants an app the privileges on its own custom
 entities, so a rule that demanded them was wrong, and two findings on a published app with it.
 
 The container setup is not part of this repository. Any Shopware 6.7 with `bin/console` will do:
@@ -1915,7 +1917,7 @@ the view as in the screenshot above.
     (its built bundle); this was checked in `/api/_info/config`, not clicked through in a browser.
   - *The inner administration* is Shopware's whole administration (over 1 MB of JavaScript to start)
     for one module, and must be of the shop's version; only one module was run in it.
-  - *The JavaScript build* needs a Shopware project with Node next to ZX. ZX does not run it itself.
+  - *The JavaScript build* needs a Shopware project with Node next to TRANSCEND. TRANSCEND does not run it itself.
   - *Events inside a request and decorators of the shop's services* are carried by the bus
     ([Logic graph and synchronous bus](#logic-graph-and-synchronous-bus)), not by the host alone.
     Where the shop has no bus (a cloud shop takes no plugin, and the bus is one), neither is called,

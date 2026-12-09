@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ZX: any Shopware plugin, as a cloud app, unchanged</title>
-<meta name="claude:search" content="A dark, single-page project website for ZX, a tool that runs Shopware plugins unchanged as cloud apps. It explains the architecture with an animated diagram, lists the bus hooks, and shows test results on open-source community plugins. Reads like a developer product landing page with a terminal demo, stats and a quick-start section.">
-<meta name="description" content="ZX reads a Shopware plugin, places every entry point, and runs its PHP unchanged next to the shop as an app. A bus carries the shop's own objects at the exact places the plugin works, and checks every change before the shop applies it.">
-<meta property="og:title" content="ZX: any Shopware plugin, as a cloud app, unchanged">
-<meta property="og:description" content="A plugin is code that runs inside the shop. ZX takes the shop out of that sentence.">
+<title>Shopware TRANSCEND: the AI app virtualizer</title>
+<meta name="claude:search" content="A dark, single-page project website for TRANSCEND, an AI app virtualizer that runs Shopware plugins unchanged as cloud apps. It explains the architecture with an animated diagram, lists the bus hooks, and shows test results on open-source community plugins. Reads like a developer product landing page with a terminal demo, stats and a quick-start section.">
+<meta name="description" content="TRANSCEND reads a Shopware plugin, places every entry point, and runs its PHP unchanged next to the shop as an app. A bus carries the shop's own objects at the exact places the plugin works, and checks every change before the shop applies it.">
+<meta property="og:title" content="Shopware TRANSCEND: the AI app virtualizer">
+<meta property="og:description" content="A plugin is code that runs inside the shop. TRANSCEND takes the shop out of that sentence.">
 <meta name="theme-color" content="#07080c">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307080c'/%3E%3Cpath d='M16 18h32L20 46h28' stroke='%2350e3c2' stroke-width='7' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
@@ -347,7 +347,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
   <div class="wrap">
     <a class="logo" href="#top">
       <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#10131c" stroke="#2c3347"/><path d="M16 18h32L20 46h28" stroke="url(#lg)" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#50e3c2"/><stop offset="1" stop-color="#5b8cff"/></linearGradient></defs></svg>
-      ZX
+      TRANSCEND
     </a>
     <ul>
       <li><a href="#roles">Who does what</a></li>
@@ -358,16 +358,16 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <li><a href="#lean">Lean &amp; Studio</a></li>
       <li><a href="#start">Get started</a></li>
     </ul>
-    <a class="btn" href="https://github.com/sthamann/shopwareLeanApps">GitHub</a>
+    <a class="btn" href="https://github.com/sthamann/shopware-transcend">GitHub</a>
   </div>
 </nav>
 
 <header id="top" class="hero">
   <div class="grid-bg"></div>
   <div class="wrap" style="position:relative">
-    <span class="pill"><b>SHOPWARE 6.7</b> Plugins to cloud apps, without a rewrite</span>
+    <span class="pill"><b>SHOPWARE TRANSCEND</b> The AI app virtualizer: plugins to cloud apps, without a rewrite</span>
     <h1>Any Shopware plugin.<br><span class="grad">As a cloud app. Unchanged.</span></h1>
-    <p class="lede">A plugin is code that runs inside the shop. <strong>ZX takes the shop out of that sentence.</strong>
+    <p class="lede">A plugin is code that runs inside the shop. <strong>TRANSCEND takes the shop out of that sentence.</strong>
       It reads a plugin, places every entry point, and runs its PHP byte for byte in a host next to the shop. A bus carries the shop's own objects to the host at the exact places the plugin works, and checks every change before the shop applies it.</p>
     <div class="cta">
       <a class="btn primary" href="#start">Run it on a plugin →</a>
@@ -407,7 +407,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
         <p>It runs on its own server and talks through webhooks and APIs. It cannot sit in the middle of a cart calculation, decorate a service or answer inside a request.</p>
       </div>
       <div class="card hl reveal">
-        <span class="tag t-teal">ZX</span>
+        <span class="tag t-teal">TRANSCEND</span>
         <h3>Removes the choice</h3>
         <p>The plugin's own code, the plugin's own behavior, and a shop that runs no foreign code.</p>
         <ul>
@@ -423,7 +423,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
   <div class="wrap">
     <div class="eyebrow reveal">Who does what</div>
     <h2 class="reveal">A runtime the shop meets. A model you work with.</h2>
-    <p class="sub reveal">ZX is two things that are easy to mix up. The runtime runs the plugin as an app: that is what a shop and its customers meet. The model describes the plugin, checks its migration and lets it be edited: that is where Lean and LeanUI live. A shop and a host run without them.</p>
+    <p class="sub reveal">TRANSCEND is two things that are easy to mix up. The runtime runs the plugin as an app: that is what a shop and its customers meet. The model describes the plugin, checks its migration and lets it be edited: that is where Lean and LeanUI live. A shop and a host run without them.</p>
     <div class="roles">
       <div class="col read reveal">
         <div class="eyebrow">1 · Read</div>
@@ -478,7 +478,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
     <p class="sub reveal">The plugin's PHP is not translated, generated or patched. It runs as written, linked against the shop's APIs instead of Shopware's kernel. Only data crosses.</p>
 
     <div class="diagram reveal">
-      <svg viewBox="0 0 1100 430" role="img" aria-label="The shop with the ZX bus, the host with the plugin's PHP, and what crosses between them">
+      <svg viewBox="0 0 1100 430" role="img" aria-label="The shop with the TRANSCEND bus, the host with the plugin's PHP, and what crosses between them">
         <defs>
           <linearGradient id="gShop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16203a"/><stop offset="1" stop-color="#0f1424"/></linearGradient>
           <linearGradient id="gHost" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#11281f"/><stop offset="1" stop-color="#0d1712"/></linearGradient>
@@ -503,7 +503,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
 
         <!-- host -->
         <rect x="650" y="30" width="430" height="370" rx="22" fill="url(#gHost)" stroke="#1f6b55"/>
-        <text x="678" y="72" fill="#e9ecf4" font-size="22" font-weight="800" font-family="ui-sans-serif,system-ui">ZX host</text>
+        <text x="678" y="72" fill="#e9ecf4" font-size="22" font-weight="800" font-family="ui-sans-serif,system-ui">TRANSCEND host</text>
         <text x="678" y="96" fill="#9aa3b8" font-size="14" font-family="ui-sans-serif,system-ui">a container next to the shop, one per app</text>
         <rect x="678" y="118" width="374" height="120" rx="14" fill="#50e3c214" stroke="#50e3c2"/>
         <text x="698" y="150" fill="#e9ecf4" font-size="17" font-weight="800" font-family="ui-sans-serif,system-ui">The plugin's PHP</text>
@@ -882,9 +882,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <tr><td>Information bar, order surcharges, minimum order value, HTML minify, better delivery time, the two fixtures for cart rules and pages</td><td class="n">10 / 10</td><td>nothing: every subscriber, cart processor, decorator, controller, migration and administration bundle is carried by the host</td></tr>
       <tr><td>Share basket</td><td class="n">9 / 10</td><td>three entity extensions of core entities (customer, product, sales channel); its administration, in the package as source only</td></tr>
       <tr><td>Altcha captcha</td><td class="n">9 / 10</td><td>its administration (an override of <code>sw-settings-captcha-select-v2</code>), in the package as source only</td></tr>
-      <tr><td>Product compare</td><td class="n">8 / 10</td><td>an entity extension of cross-selling; its administration (overrides of three product-detail components), source only; one folder ZX did not read</td></tr>
-      <tr><td>Access protection</td><td class="n">8 / 10</td><td>one folder of files ZX did not read</td></tr>
-      <tr><td>The closed-source plugin</td><td class="n">8 / 10</td><td>1,356 capabilities run in the host, its administration overrides included; open: one subscriber whose event name is only known at runtime, eight folders ZX did not read (examples, videos, hardware, part of src)</td></tr>
+      <tr><td>Product compare</td><td class="n">8 / 10</td><td>an entity extension of cross-selling; its administration (overrides of three product-detail components), source only; one folder TRANSCEND did not read</td></tr>
+      <tr><td>Access protection</td><td class="n">8 / 10</td><td>one folder of files TRANSCEND did not read</td></tr>
+      <tr><td>The closed-source plugin</td><td class="n">8 / 10</td><td>1,356 capabilities run in the host, its administration overrides included; open: one subscriber whose event name is only known at runtime, eight folders TRANSCEND did not read (examples, videos, hardware, part of src)</td></tr>
     </table></div>
 
     <div class="split2">
@@ -905,7 +905,7 @@ is false</pre>
     </div>
 
     <h3 class="reveal" style="margin-top:56px">LeanUI Studio: the plugin as a page you can edit.</h3>
-    <p class="sub reveal" style="margin-top:6px"><a href="https://wieslawsoltes.github.io/LeanUI/">LeanUI Studio</a> is an open-source IDE that runs in the browser, Lean 4 included (WebAssembly, nothing to install). The <code>.leanui.json</code> that ZX writes opens there with <i>Export ▸ Load Module Graph</i>. It shows the app the way a merchant meets it: its settings, entities, storefront parts and modules, as forms and tables, with the Lean nodes and the plugin's services next to them.</p>
+    <p class="sub reveal" style="margin-top:6px"><a href="https://wieslawsoltes.github.io/LeanUI/">LeanUI Studio</a> is an open-source IDE that runs in the browser, Lean 4 included (WebAssembly, nothing to install). The <code>.leanui.json</code> that TRANSCEND writes opens there with <i>Export ▸ Load Module Graph</i>. It shows the app the way a merchant meets it: its settings, entities, storefront parts and modules, as forms and tables, with the Lean nodes and the plugin's services next to them.</p>
     <figure class="reveal studio">
       <a href="studio-edit.jpg"><img src="studio-edit.jpg" alt="LeanUI Studio, Design view: the minimum order value plugin with its settings card, a field selected, the design inspector and the live preview" loading="lazy"></a>
       <figcaption>The minimum order value plugin in the Design view. Left: the layer tree (Administration card with three fields, storefront block, snippets). Middle: the canvas, one field selected. Right: the inspector, where its label was changed, and the live preview, which follows at once.</figcaption>
@@ -1015,7 +1015,7 @@ bin/console app:install --activate Plugin</pre>
       <li><b>An entity extension of a core entity</b> (a field added to <code>product</code> or <code>customer</code> in PHP) is not carried yet: share basket has three, product compare one.</li>
       <li><b>A template that calls a method</b> on a plugin's object fails: the object arrives as its JSON.</li>
     </ul>
-    <p style="color:var(--dim)">The full list, with the reason for each, is in the <a href="https://github.com/sthamann/shopwareLeanApps#not-done">README</a>.</p>
+    <p style="color:var(--dim)">The full list, with the reason for each, is in the <a href="https://github.com/sthamann/shopware-transcend#not-done">README</a>.</p>
   </div>
 </section>
 
@@ -1023,7 +1023,7 @@ bin/console app:install --activate Plugin</pre>
   <div class="wrap">
     <h2 class="reveal">A plugin understood once<br><span class="grad">is a plugin that can move.</span></h2>
     <p class="reveal">The question for a plugin stops being "is there an app version?" and becomes "which of its parts may the shop let in?", answered per entry point, with a reason, before anything is installed.</p>
-    <div class="cta reveal"><a class="btn primary" href="https://github.com/sthamann/shopwareLeanApps">Read the code →</a><a class="btn" href="#top">Back to top</a></div>
+    <div class="cta reveal"><a class="btn primary" href="https://github.com/sthamann/shopware-transcend">Read the code →</a><a class="btn" href="#top">Back to top</a></div>
   </div>
 </section>
 
@@ -1031,7 +1031,7 @@ bin/console app:install --activate Plugin</pre>
 
 <footer>
   <div class="wrap">
-    <span>ZX · Shopware plugins and apps as one Lean 4 document, and as cloud apps that run unchanged.</span>
+    <span>TRANSCEND · Shopware plugins and apps as one Lean 4 document, and as cloud apps that run unchanged.</span>
     <span>Plugins shown are their authors' open-source work under their own licenses (<a href="https://github.com/FriendsOfShopware">FriendsOfShopware</a>, Mollie, PayPal, Adyen, OpenBlogware, Actualize, …). Shopware is a trademark of shopware AG.</span>
   </div>
 </footer>
