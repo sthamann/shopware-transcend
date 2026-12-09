@@ -33,6 +33,17 @@ abstract class BusRule extends Rule
         return self::hook()?->config();
     }
 
+    /**
+     * Another method of the plugin's rule (one of its own interfaces declares it): asked of the host
+     * with the condition's values. Without an answer: null.
+     *
+     * @param list<mixed> $arguments
+     */
+    protected function zxCall(string $method, array $arguments): mixed
+    {
+        return self::hook()?->call($this, $method, $arguments);
+    }
+
     /** The values the merchant gave the condition, by field. @return array<string, mixed> */
     public function zxValues(): array
     {

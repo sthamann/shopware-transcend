@@ -260,4 +260,63 @@ foreach ($invariantCases as $name => [$accepted, $change]) {
     check('cart: ' . $name . ($accepted ? ' is taken' : ' is refused'), ($problem === null) === $accepted, (string) $problem);
 }
 
+// 4. what of a migration's ALTER TABLE the shop takes for an app: only what adds, on its own tables
+$schema = new \Zx\Bus\Schema(
+    (new \ReflectionClass(\Doctrine\DBAL\Connection::class))->newInstanceWithoutConstructor(),
+    new class extends \Shopware\Core\Framework\DataAbstractionLayer\DefinitionInstanceRegistry {
+        public function __construct()
+        {
+        }
+
+        public function has(string $name): bool
+        {
+            return \in_array($name, ['product', 'order', 'customer'], true);
+        }
+    }
+);
+$schemaCases = [
+    'a column and a dotted index'          => [true,  'ALTER TABLE `product` ADD COLUMN `zx_note` VARCHAR(255) NULL DEFAULT NULL, ADD INDEX `idx.zx_note` (`zx_note`)', ['column', 'index']],
+    'a JSON column with a comment, after'  => [true,  "ALTER TABLE product ADD zx_data JSON NULL COMMENT 'a; b -- c' AFTER `id`", ['column']],
+    'a timestamp ON UPDATE'                => [true,  'ALTER TABLE `order` ADD COLUMN `zx_at` DATETIME(3) NULL ON UPDATE CURRENT_TIMESTAMP(3)', ['column']],
+    'a foreign key to a table of the shop' => [true,  'ALTER TABLE `order` ADD CONSTRAINT `fk.zx.customer` FOREIGN KEY (`zx_customer_id`) REFERENCES `customer` (`id`) ON DELETE SET NULL', ['foreign']],
+    'a column that drops another'          => [false, 'ALTER TABLE product ADD COLUMN zx INT, DROP COLUMN stock', []],
+    'a second statement'                   => [false, 'ALTER TABLE product ADD COLUMN zx INT; DROP TABLE customer', []],
+    'a changed column'                     => [false, 'ALTER TABLE product MODIFY COLUMN stock BIGINT', []],
+    'a table that is not the shop\'s'      => [false, 'ALTER TABLE mysql_user ADD COLUMN zx INT', []],
+    'a foreign key to a foreign table'     => [false, 'ALTER TABLE product ADD CONSTRAINT fk FOREIGN KEY (zx) REFERENCES zx_note (id)', []],
+    'a hidden comment'                     => [false, 'ALTER TABLE product ADD COLUMN zx INT /* , DROP COLUMN stock */', []],
+];
+foreach ($schemaCases as $name => [$taken, $sql, $kinds]) {
+    try {
+        [, $specs] = $schema->read($sql);
+        $ok = $taken && array_column($specs, 0) === $kinds;
+        $note = implode(', ', array_map(static fn ($s) => $s[0] . ' ' . $s[1], $specs));
+    } catch (\DomainException $e) {
+        $ok = !$taken;
+        $note = $e->getMessage();
+    }
+    check('schema: ' . $name . ($taken ? ' is taken' : ' is refused'), $ok, substr($note, 0, 70));
+}
+
+// 5. stand-ins: the plugin's own interfaces, Shopware's properties by the plugin's defaults, a lazy hook
+$dir = sys_get_temp_dir() . '/zx-bus-test-' . getmypid();
+$files = \Zx\Bus\Hooks\StandInWriter::interfaces([['name' => 'ZxTest\\Scope\\Described', 'extends' => [], 'methods' => ['describe' => ['params' => ['unit' => 'string'], 'returns' => 'string', 'static' => false]]]], $dir);
+require $files['ZxTest\\Scope\\Described'];
+require \Zx\Bus\Hooks\StandInWriter::service('ZxTest\\Scope\\NoteScope', \Shopware\Core\Framework\Routing\AbstractRouteScope::class, ['isAllowed', 'describe'], ['getId' => 'zx_note'], $dir,
+    [['name' => 'ZxTest\\Scope\\Described', 'methods' => ['describe' => ['params' => ['unit' => 'string'], 'returns' => 'string']]]],
+    ['allowedPaths' => ['zx-scope']], [\Shopware\Core\Framework\Routing\ApiContextRouteScopeDependant::class]);
+$built = 0;
+$scope = new \ZxTest\Scope\NoteScope(static function () use (&$built) {
+    ++$built;
+    throw new \LogicException('the hook is made only when the host is asked');
+});
+check('stand-in: is the plugin\'s own interface', $scope instanceof \ZxTest\Scope\Described);
+check('stand-in: has the other interfaces of Shopware', $scope instanceof \Shopware\Core\Framework\Routing\ApiContextRouteScopeDependant);
+check('stand-in: a literal is answered by the shop', $scope->getId() === 'zx_note' && $built === 0);
+check('stand-in: a property by the plugin\'s default', $scope->getRoutePrefixes() === ['zx-scope'] && $scope->isAllowedPath('/zx-scope/x') && !$scope->isAllowedPath('/api/x'));
+check('stand-in: the hook is made when the host is asked', $built === 0, 'not while the container compiles');
+array_map('unlink', glob($dir . '/standin/*.php') ?: []);
+@rmdir($dir . '/standin');
+@rmdir($dir);
+
 exit($failed === 0 ? 0 : 1);

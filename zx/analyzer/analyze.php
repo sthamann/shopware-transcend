@@ -138,6 +138,7 @@ function read_class(Stmt\ClassLike $class, string $file): array
     }
     $constants = [];
     $properties = [];
+    $defaults = [];
     foreach ($class->stmts as $stmt) {
         if ($stmt instanceof Stmt\ClassConst) {
             foreach ($stmt->consts as $c) {
@@ -146,6 +147,9 @@ function read_class(Stmt\ClassLike $class, string $file): array
         } elseif ($stmt instanceof Stmt\Property) {
             foreach ($stmt->props as $p) {
                 $properties[$p->name->toString()] = type_name($stmt->type);
+                if ($p->default !== null && !$stmt->isStatic()) {
+                    $defaults[$p->name->toString()] = literal($p->default);
+                }
             }
         } elseif ($stmt instanceof Stmt\ClassMethod && $stmt->name->toString() === '__construct') {
             foreach ($stmt->params as $param) {
@@ -179,6 +183,7 @@ function read_class(Stmt\ClassLike $class, string $file): array
     }
     $info['constants'] = $constants ?: new stdClass();
     $info['properties'] = $properties ?: new stdClass();
+    $info['defaults'] = $defaults ?: new stdClass();
     // constructor parameters in order: services.xml passes arguments by position
     $methods = [];
     foreach ($class->stmts as $stmt) {

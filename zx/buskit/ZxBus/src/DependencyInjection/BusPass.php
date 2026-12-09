@@ -4,6 +4,7 @@ namespace Zx\Bus\DependencyInjection;
 
 use Symfony\Component\Config\Resource\DirectoryResource;
 use Symfony\Component\Config\Resource\FileResource;
+use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -18,6 +19,7 @@ use Zx\Bus\Hooks\RuleHook;
 use Zx\Bus\Hooks\StandInWriter;
 use Zx\Bus\Hooks\TaggedHook;
 use Zx\Bus\Hooks\TwigHook;
+use Zx\Bus\Hooks\TwigHooks;
 use Zx\Bus\Registry;
 
 /**
@@ -40,6 +42,29 @@ final class BusPass implements CompilerPassInterface
      * The class is the plugin's own, loaded here: the plugin is installed in this shop as well. A
      * stand-in from an earlier container (loaded while the cache was cleared) does not count.
      */
+    /**
+     * The plugin's own interfaces, for the stand-ins to implement. The autoloader takes them only
+     * where the shop has no interface of that name.
+     *
+     * @param list<array<string, mixed>> $interfaces
+     *
+     * @return array<string, string>
+     */
+    private static function interfaces(array $interfaces, string $cache): array
+    {
+        try {
+            return StandInWriter::interfaces(self::declared($interfaces), $cache);
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /** @param list<mixed> $interfaces @return list<array<string, mixed>> the entries that name an interface */
+    private static function declared(array $interfaces): array
+    {
+        return array_values(array_filter($interfaces, static fn ($i): bool => \is_array($i) && \is_string($i['name'] ?? null) && $i['name'] !== ''));
+    }
+
     private static function plugins(string $class): bool
     {
         if (!class_exists($class, false)) {
@@ -67,6 +92,7 @@ final class BusPass implements CompilerPassInterface
         $standIns = [];
         $routes = [];
         $rules = [];
+        $twig = [];
         foreach (Registry::all($project) as $i => $registration) {
             $hook = $registration['hook'];
             switch ($hook['hook'] ?? null) {
@@ -85,14 +111,15 @@ final class BusPass implements CompilerPassInterface
                         break;
                     }
                     try {
-                        $file = StandInWriter::service($class, $type, array_values((array) ($hook['methods'] ?? [])), (array) ($hook['constants'] ?? []), $cache);
+                        $standIns += self::interfaces((array) ($hook['interfaces'] ?? []), $cache);
+                        $file = StandInWriter::service($class, $type, array_values((array) ($hook['methods'] ?? [])), (array) ($hook['constants'] ?? []), $cache, self::declared((array) ($hook['interfaces'] ?? [])), (array) ($hook['defaults'] ?? []), (array) ($hook['shopInterfaces'] ?? []));
                     } catch (\Throwable $e) {
                         $container->log($this, sprintf('ZX bus: no stand-in for %s: %s', $class, $e->getMessage()));
                         break;
                     }
                     $standIns[$class] = $file;
                     $container->setDefinition('zx_bus.hook.' . $i, new Definition(TaggedHook::class, [$registration, new Reference('Zx\Bus\Bus')]));
-                    $definition = new Definition($class, [new Reference('zx_bus.hook.' . $i)]);
+                    $definition = new Definition($class, [new ServiceClosureArgument(new Reference('zx_bus.hook.' . $i))]);
                     $definition->setFile($file);
                     $definition->setPublic(true);
                     foreach ((array) ($hook['tags'] ?? []) as $tag) {
@@ -107,7 +134,8 @@ final class BusPass implements CompilerPassInterface
                         $container->log($this, sprintf('ZX bus: the rule %s is not put in place', $name));
                         break;
                     }
-                    $file = StandInWriter::rule($class, $name, (array) ($hook['properties'] ?? []), $cache);
+                    $standIns += self::interfaces((array) ($hook['interfaces'] ?? []), $cache);
+                    $file = StandInWriter::rule($class, $name, (array) ($hook['properties'] ?? []), $cache, self::declared((array) ($hook['interfaces'] ?? [])));
                     $standIns[$class] = $file;
                     $rules[$name] = true;
                     $container->setDefinition('zx_bus.rule.' . $name, (new Definition(RuleHook::class, [$registration, new Reference('Zx\Bus\Bus'), new Reference('zx_bus.cache')]))->setPublic(true));
@@ -117,9 +145,9 @@ final class BusPass implements CompilerPassInterface
                     $container->setDefinition('zx_bus.hook.' . $i, $definition);
                     break;
                 case 'twig.call':
-                    $definition = new Definition(TwigHook::class, [$registration, new Reference('Zx\Bus\Bus')]);
-                    $definition->addTag('twig.extension');
-                    $container->setDefinition('zx_bus.hook.' . $i, $definition);
+                    // one Twig extension for all apps: Twig knows an extension by its class
+                    $container->setDefinition('zx_bus.hook.' . $i, new Definition(TwigHook::class, [$registration, new Reference('Zx\Bus\Bus')]));
+                    $twig[] = new Reference('zx_bus.hook.' . $i);
                     break;
                 case 'route.call':
                     $name = (string) ($hook['route'] ?? '');
@@ -160,6 +188,9 @@ final class BusPass implements CompilerPassInterface
         }
 
         // the routes of the apps' plugins, served by the shop and run in the hosts
+        if ($twig !== []) {
+            $container->setDefinition(TwigHooks::class, (new Definition(TwigHooks::class, [$twig]))->addTag('twig.extension'));
+        }
         $container->setParameter('zx_bus.routes', $routes);
         // where the stand-ins are: the shop builds rules from stored payloads, before any container service
         @mkdir($cache, 0775, true);

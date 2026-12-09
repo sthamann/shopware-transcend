@@ -444,6 +444,12 @@ class Replica extends Connection
     }
 
     /** The database of the current shop. */
+    /** The shop's database here, and the plugin's migrations run for it: on the app's activation or update. */
+    public function ready(): void
+    {
+        $this->enter();
+    }
+
     private function enter(): void
     {
         $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', (string) ($this->getParams()['zxPrefix'] ?? 'zx')) ?: 'zx';

@@ -281,10 +281,23 @@ final class BusCall
                 return $out;
             case 'getConfig':
                 return $rule->getConfig()?->getData();
-            default:
+            case 'match':
                 $rule->assign((array) ($given['values'] ?? []));
 
                 return $rule->match($given['scope']);
+            default:
+                // a method of one of the plugin's own interfaces (canEvaluate, ...), with the condition's values
+                $method = (string) $hook['method'];
+                if (!method_exists($rule, $method) || !(new \ReflectionMethod($rule, $method))->isPublic()) {
+                    throw new Refused(422, $class . ' has no public ' . $method . '.');
+                }
+                $rule->assign((array) ($given['values'] ?? []));
+                $arguments = [];
+                for ($i = 0; \array_key_exists('a' . $i, $given); ++$i) {
+                    $arguments[] = $given['a' . $i];
+                }
+
+                return $rule->$method(...$arguments);
         }
     }
 

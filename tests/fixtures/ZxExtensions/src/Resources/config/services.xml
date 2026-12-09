@@ -16,6 +16,16 @@
             <argument type="service" id="order.repository"/>
             <tag name="flow.action" priority="600" key="action.zx.note"/>
         </service>
+        <service id="Zx\Extensions\Payment\NotePaymentHandler">
+            <argument type="service" id="order_transaction.repository"/>
+            <tag name="shopware.payment.method"/>
+        </service>
+        <service id="Zx\Extensions\Cms\NoteCmsResolver">
+            <tag name="shopware.cms.data_resolver"/>
+        </service>
+        <service id="Zx\Extensions\Routing\NoteRouteScope">
+            <tag name="shopware.route_scope"/>
+        </service>
         <service id="Zx\Extensions\Controller\NoteController" public="true">
             <tag name="controller.service_arguments"/>
         </service>

@@ -2628,7 +2628,18 @@ class LogicGraph(unittest.TestCase):
         self.assertEqual([(f["name"], f["method"]) for f in twig["functions"]], [("zx_badge", "badge")])
         self.assertEqual([(f["name"], f["method"]) for f in twig["tests"]], [("zx_heavy", "heavy")])
         tagged = {h["class"].rsplit("\\", 1)[-1]: h for h in by["service.tagged"]}
-        self.assertEqual(sorted(tagged), ["FlatTaxProvider", "NoteAction"], "a rule and a Twig extension have hooks of their own")
+        self.assertEqual(sorted(tagged), ["FlatTaxProvider", "NoteAction", "NoteCmsResolver", "NotePaymentHandler", "NoteRouteScope"],
+                         "a rule and a Twig extension have hooks of their own")
+        scope = tagged["NoteRouteScope"]
+        self.assertEqual((scope["type"], scope["constants"], scope["defaults"]),
+                         ("Shopware\\Core\\Framework\\Routing\\AbstractRouteScope", {"getId": "zx_note"}, {"allowedPaths": ["zx-scope"]}),
+                         "a route scope's id stays in the shop, its paths are the stand-in's default; isAllowed asks the host")
+        self.assertIn("isAllowed", scope["methods"])
+        self.assertEqual(tagged["NoteCmsResolver"]["constants"], {"getType": "zx-note"})
+        self.assertEqual(sorted(tagged["NotePaymentHandler"]["methods"]), ["pay", "supports"])
+        self.assertEqual(rule["interfaces"], [{"name": "Zx\\Extensions\\Rule\\WeightCondition", "extends": [],
+                                               "methods": {"describe": {"params": {"unit": "string"}, "returns": "string", "static": False}}}],
+                         "the stand-in is instanceof the plugin's own interface; its methods ask the host")
         self.assertEqual(tagged["FlatTaxProvider"]["type"], "Shopware\\Core\\Checkout\\Cart\\TaxProvider\\AbstractTaxProvider")
         action = tagged["NoteAction"]
         self.assertEqual(action["tags"], [{"name": "flow.action", "attrs": {"priority": 600, "key": "action.zx.note"}}])
@@ -2641,6 +2652,8 @@ class LogicGraph(unittest.TestCase):
         self.assertEqual(api["defaults"], {"_acl": ["order:read"]}, "the shop checks the route's ACL as declared")
         self.assertEqual(api["requirements"], {"orderId": "[0-9a-f]{32}"})
         self.assertEqual(hostgen.route_acl(g), ["order:read"], "the app calls the route as itself: its role holds what the route requires")
+        self.assertEqual((routes["zx_note.hello"]["scope"], routes["zx_note.hello"]["path"]), (["zx_note"], "/zx-scope/hello"),
+                         "a route of the plugin's own scope")
         widget = routes["frontend.zx_note.widget"]
         self.assertEqual((widget["scope"], widget["defaults"]), (["storefront"], {"XmlHttpRequest": True, "_httpCache": False}))
 
@@ -2651,6 +2664,15 @@ class LogicGraph(unittest.TestCase):
             self.assertIn("document_type:" + op, grants)
             self.assertIn("document_type_translation:" + op, grants)
         self.assertFalse([g for g in grants if g.startswith("zx_note")], "the plugin's own table stays in the host")
+        self.assertIn("payment_method:create", grants)
+        self.assertIn("product:read", grants, "a table the migration alters is read into the host's copy")
+        self.assertNotIn("product:update", grants, "the column itself is added by the bus, not through the Admin API")
+
+    def test_the_app_learns_of_its_activation_and_update(self):
+        manifest = hostgen.patch_manifest(b'<manifest><meta><name>X</name><version>1.0.0</version></meta></manifest>', "http://h", "x", stamp=1)
+        hooks = {(w.get("event"), w.get("url")) for w in ET.fromstring(manifest).findall("webhooks/webhook")}
+        self.assertEqual(hooks, {("app.activated", "http://h/webhook/zx-app-activated"), ("app.updated", "http://h/webhook/zx-app-updated")},
+                         "the host runs the plugin's migrations then")
 
     def test_each_build_is_a_higher_app_version(self):
         manifest = b'<manifest><meta><name>X</name><version>1.2.3</version></meta></manifest>'

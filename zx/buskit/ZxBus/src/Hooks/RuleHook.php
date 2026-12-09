@@ -40,6 +40,20 @@ final class RuleHook
         return $outcome->ok && $outcome->returned === true;
     }
 
+    /** @param list<mixed> $arguments */
+    public function call(BusRule $rule, string $method, array $arguments): mixed
+    {
+        $registration = $this->registration;
+        $registration['hook']['method'] = $method;
+        $given = ['values' => $rule->zxValues()];
+        foreach (array_values($arguments) as $i => $argument) {
+            $given['a' . $i] = $argument;
+        }
+        $outcome = $this->bus->run($registration, [], $given, Guard::of($this->registration, []));
+
+        return $outcome->ok ? $outcome->returned : null;
+    }
+
     /** @return array<string, list<object>> */
     public function constraints(): array
     {

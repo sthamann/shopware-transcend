@@ -9,7 +9,7 @@ use Shopware\Core\Framework\Rule\RuleConfig;
 use Shopware\Core\Framework\Rule\RuleScope;
 use Symfony\Component\Validator\Constraints\Type;
 
-final class WeightRule extends Rule
+final class WeightRule extends Rule implements WeightCondition
 {
     public const RULE_NAME = 'zxCartWeight';
 
@@ -28,6 +28,11 @@ final class WeightRule extends Rule
         }
 
         return RuleComparison::numeric($weight, $this->weight, $this->operator);
+    }
+
+    public function describe(string $unit): string
+    {
+        return 'cart weight ' . $this->operator . ' ' . $this->weight . ' ' . $unit;
     }
 
     public function getConstraints(): array

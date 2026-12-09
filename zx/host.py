@@ -526,13 +526,15 @@ def sql_reads(files):
 
 
 _MIGRATION_WRITE = re.compile(r"(?:\b(?:INSERT|REPLACE)\s+(?:IGNORE\s+)?INTO|\bUPDATE)\s+`?([a-z_][a-z0-9_]*)`?|->(?:insert|update)\(\s*['\"]`?([a-z_][a-z0-9_]*)", re.I)
+_MIGRATION_ALTER = re.compile(r"\bALTER\s+TABLE\s+`?([a-z_][a-z0-9_]*)`?", re.I)
 
 
 def migration_writes(files):
     """Tables of Shopware the plugin's migrations write rows to (a document type, a mail template, a
     flow, a custom field set, ...). The host carries those rows into the shop through the Admin API, as
     the app (MigrationReplay): the app must be allowed to read, create and update them. A row of a
-    translation table is written as a translation of its entity."""
+    translation table is written as a translation of its entity. A table the migration only alters
+    is read."""
     known, found = set(sw.symbols().get("entities") or []), set()
     for path in files:
         if path.endswith(".php") and "/Migration/" in path:
@@ -541,6 +543,11 @@ def migration_writes(files):
                 for entity in (name, name[:-len("_translation")] if name.endswith("_translation") else None):
                     if entity and entity in known:
                         found.update(entity + ":" + op for op in ("read", "create", "update"))
+            # a column or index added to a table of Shopware: the shop adds it (ZX bus); the host reads
+            # the table into its copy, which gets the column too
+            for m in _MIGRATION_ALTER.finditer(files[path].decode("utf-8", "replace")):
+                if m.group(1).lower() in known:
+                    found.add(m.group(1).lower() + ":read")
     return sorted(found)
 
 
@@ -597,6 +604,9 @@ def build_stamp(now=None):
     return int(((now if now is not None else time.time()) - 1767225600) // 60)
 
 
+LIFECYCLE_WEBHOOKS = ("app.activated", "app.updated")
+
+
 def patch_manifest(data, host, ticket, secret=None, grants=(), admin=None, webhooks=(), stamp=None):
     root = ET.fromstring(data)
     ET.register_namespace("xsi", XSI)
@@ -631,12 +641,15 @@ def patch_manifest(data, host, ticket, secret=None, grants=(), admin=None, webho
         if pair not in have and ("crud", pair[1]) not in have:
             ET.SubElement(permissions, pair[0]).text = pair[1]
             have.add(pair)
-    if webhooks:
-        section = _section(root, "webhooks")
-        have = set(el.get("event") for el in section)
-        for name, event in webhooks:
-            if event not in have:
-                ET.SubElement(section, "webhook", {"name": name, "url": "%s/webhook/%s" % (host, name), "event": event})
+    # the plugin's events as webhooks, and the app's lifecycle: the host runs the plugin's migrations
+    # when the app is activated or updated (as Shopware does a plugin's), and learns the shop's schema again
+    section = _section(root, "webhooks")
+    have = set(el.get("event") for el in section)
+    wanted = list(webhooks) + [("zx-" + event.replace(".", "-"), event) for event in LIFECYCLE_WEBHOOKS]
+    for name, event in wanted:
+        if event not in have:
+            ET.SubElement(section, "webhook", {"name": name, "url": "%s/webhook/%s" % (host, name), "event": event})
+            have.add(event)
     gateways = _section(root, "gateways")
     context = gateways.find("context")
     if context is None:

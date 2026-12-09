@@ -1,6 +1,6 @@
 {
     "name": "zx/extensions",
-    "description": "A plugin with one of each extension point the shop calls by tag: a rule, a Twig extension, a tax provider, a flow action, routes and a migration that writes rows of Shopware",
+    "description": "A plugin with one of each extension point the shop calls by tag: a rule with an interface of its own, a Twig extension, a tax provider, a flow action, a payment handler, a CMS resolver, a route scope with its route, routes, and migrations that write rows of Shopware and add a column to one of its tables",
     "type": "shopware-platform-plugin",
     "version": "1.0.0",
     "license": "MIT",

@@ -106,11 +106,11 @@ python3 -m zx host  path/to/Plugin -o out --url https://host.example
 | Structs of the plugin's own classes added to pages or entities | arrive in the shop as stand-ins that keep the getters and the JSON the class writes; templates read them as they would | `ZxShowcase` product page |
 | Repository reads and searches, system configuration, the cart service, state machines | linked to the Admin and Store API, as the app and with its rights; inside a bus hook answered in-process by the shop | [PHP host](#php-host) |
 | Routes of every scope: Admin API, Store API, storefront | bus hook `route.call`: the shop registers each route at the plugin's path, name, methods, requirements and defaults (`_acl`, `_httpCache`, `XmlHttpRequest`, `csrf_protected`, ...), checks the caller as for any route of that scope, and sends the request with its body and context; the controller runs in the host with the kernel's request, controller and response events; its response comes back with status, headers and cookies; a storefront page it renders is rendered by the shop, with the theme | PickGhost: 568 routes in the shop's router; dashboards and reports through `/api`, its delivery promise and 3PL portal through the storefront |
-| Rule conditions (`Rule` subclasses) | bus hook `rule.match`: a stand-in of the plugin's own class name in the shop's rule registry; `match` is asked in the host with the condition's values and the scope; constraints and the rule builder's fields come from the plugin's class once and are cached | PickGhost's 4 conditions: in `/api/_info/rule-config`, evaluated per cart, invalid values refused on save |
+| Rule conditions (`Rule` subclasses) | bus hook `rule.match`: a stand-in of the plugin's own class name in the shop's rule registry; `match` is asked in the host with the condition's values and the scope; constraints and the rule builder's fields come from the plugin's class once and are cached; the stand-in implements the plugin's own interfaces, and their methods are asked in the host too | PickGhost's 4 conditions: in `/api/_info/rule-config`, evaluated per cart, invalid values refused on save; with a product its warehouse manages, "managed" and "stock ≥ 1" answer true and their opposites false. The fixture's rule is `instanceof` its plugin's interface in the shop, and `describe('kg')` comes back from the host |
 | Twig filters, functions and tests | bus hook `twig.call`: an extension in the shop's Twig, for storefront, mails and documents; each call is asked in the host, the same call once per request | PickGhost's invoice template renders with its 4 filters |
-| Any other service the shop finds by tag: tax providers, flow actions, document renderers, cart validators, payment handlers, CMS resolvers, ... | bus hook `service.tagged`: a stand-in of the plugin's own class (some registries key by class) with the plugin's tags and attributes; methods that return a literal (`getName`, `supports`, `requirements`) are answered in the shop, the others in the host | PickGhost: its tax provider on an order, its flow action writing an order's custom fields, its cart validator on every cart |
+| Any other service the shop finds by tag: tax providers, flow actions, document renderers, cart validators, payment handlers, CMS resolvers, route scopes, ... | bus hook `service.tagged`: a stand-in of the plugin's own class (some registries key by class) with the plugin's tags and attributes; methods that return a literal (`getName`, `getType`, `getId`, `requirements`) are answered in the shop, the others in the host. The stand-in implements the plugin's own interfaces and the other interfaces of Shopware its class has; a property of Shopware's type that the plugin sets by its default (a route scope's `allowedPaths`) has that default; its hook is made only when the host is asked, so the shop's container may build it while it compiles | PickGhost: its tax provider on an order, its flow action writing an order's custom fields, its cart validator on every cart. `tests/fixtures/ZxExtensions` as an app: its payment handler pays an order through `/store-api/handle-payment` and writes the transaction's custom field; its CMS resolver fills a slot of a page from `/store-api/cms/{id}`; its own route scope `zx_note` answers 412 without its header and 200 with it, `isAllowed` asked in the host |
 | Administration modules and overrides | the plugin's built bundle is loaded by the shop's own administration, as a plugin's is: its module, menu entry, component overrides and rule builder conditions are there natively; the iframe module of the app stays | `/api/_info/config` lists PickGhost's bundle |
-| Entity definitions and migrations | custom entities in the shop; names mapped in both directions; the plugin's migrations run in the host's database, each once; rows they write into tables of Shopware (document types, mail templates, flows, custom field sets, number ranges, tax providers) are made in the shop through the Admin API, as the app | PickGhost: 71 of 71 migrations, 12 of them with rows in the shop |
+| Entity definitions and migrations | custom entities in the shop; names mapped in both directions; the plugin's migrations run in the host's database, each once, when the app is activated or updated (webhooks `app.activated`, `app.updated`) or at its first use; rows they write into tables of Shopware (document types, mail templates, flows, custom field sets, number ranges, tax providers, payment methods) are made in the shop through the Admin API, as the app; a column, index or foreign key they add to a table of Shopware (`ALTER TABLE product ADD COLUMN ...`) is added by the bus for the app, only what adds, recorded per app and taken away when the app is removed without its data | PickGhost: 71 of 71 migrations, 12 of them with rows in the shop. The fixture: its payment method and document type made, `product.zx_note` and `idx.zx_note` added, both gone after `app:uninstall` |
 | Raw SQL | runs as written on a MySQL of the host that mirrors the tables it names; what a bus hook writes there is one transaction per round | [PHP host](#php-host) |
 | Privileges the plugin checks (`$source->isAllowed('commerce_operations:read')`) | the host's context is the app as the shop knows it: Shopware's privileges as the app's role has them, the plugin's own as granted | [PHP host](#php-host) |
 | Subscribers to entity written / deleted and business events | webhooks | [PHP host](#php-host) |
@@ -986,7 +986,7 @@ three fixtures:
 | `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine, `Replica.php` for SQL, `MigrationReplay.php` for a migration's rows in tables of Shopware, `Mailer.php`, `Files.php`, `Kernel.php`, `Resetter.php`), `Http/` (gateway call, template variables, `BusCall.php`, `RouteRun.php` for a route of the shop, `Admin.php` and `admin.html` for the administration), `ShopServices.php` and `Relay.php` (services of the shop), `AppSource.php` (the app's privileges), `Mails.php` (replay of the shop's mails), `Shops.php` (app protocol) |
 | `zx/logic.py`, `zx/analyzer/` | Logic graph: PHP syntax facts (php-parser), entry points, reads and writes, bus hooks, trace comparison |
 | `zx/hostkit/src/Http/BusCall.php`, `BusChannel.php`, `Relay.php`, `Ghosts.php`, `Worker.php` | Bus side of the host: runs a hook of any kind, answers reads from what the shop sent, the decorated service through the shop, lazy objects for parts not sent yet, persistent worker |
-| `zx/buskit/ZxBus/` | Shopware plugin: `Bus`, `Wire/` (shared with the host; `Lazy` for the parts sent later), `Guard`, hooks per kind (`Hooks/`: cart, event, decorator, `TaggedHook`, `RuleHook` with `BusRule`, `TwigHook`, `StandInWriter` for stand-ins under the plugin's class names), `Routing/` (the plugin's routes in the shop's router), `Admin/AdminBundles` (the plugin's built administration), `CartInvariants`, `DegradedValidator`, `AppLifecycle` (hooks carried by apps), `ShopServices` and `ServicePolicy` with `Api/ServiceController` (services of the shop for apps, `whoami`), `zx:bus:register`, `zx:bus:stats`, `zx:bus:selftest` |
+| `zx/buskit/ZxBus/` | Shopware plugin: `Bus`, `Wire/` (shared with the host; `Lazy` for the parts sent later), `Guard`, hooks per kind (`Hooks/`: cart, event, decorator, `TaggedHook`, `RuleHook` with `BusRule`, `TwigHook` gathered in `TwigHooks`, `StandInWriter` for stand-ins under the plugin's class names and its interfaces), `Routing/` (the plugin's routes in the shop's router), `Admin/AdminBundles` (the plugin's built administration), `CartInvariants`, `DegradedValidator`, `AppLifecycle` (hooks carried by apps), `Schema` (columns and indexes an app's migration adds), `ShopServices` and `ServicePolicy` with `Api/ServiceController` (services of the shop for apps, `whoami`, `schema`), `zx:bus:register`, `zx:bus:stats`, `zx:bus:selftest` |
 | `tools/cart_scenarios.py`, `tools/page_compare.py` | Compare carts, Store API answers and storefront pages of a shop with an earlier capture |
 | `zx/tracekit/ZxTrace/` | Shopware plugin for test shops: records what a plugin's handlers read and write |
 | `tools/cart_scenarios.py` | Runs cart scenarios against the Store API and compares two runs |
@@ -1294,7 +1294,6 @@ the view as in the screenshot above.
     object, and ShareBasket's entity class declares one without a default.
   - *Overrides of Shopware's administration* are loaded into the shop's own administration
     (its built bundle); this was checked in `/api/_info/config`, not clicked through in a browser.
-  - *Routes of a plugin's own scopes* (a `RouteScope` class of the plugin) are found and not served.
   - *The inner administration* is Shopware's whole administration (over 1 MB of JavaScript to start)
     for one module, and must be of the shop's version; only one module was run in it.
   - *The JavaScript build* needs a Shopware project with Node next to ZX. ZX does not run it itself.
@@ -1312,8 +1311,8 @@ the view as in the screenshot above.
     notes the mail; that pairing was written, not run: this shop had no bus.
   - *Files* of a private filesystem are on the host's disk, one directory per shop. They are not in
     the shop's storage and are not backed up with it.
-  - *Payment handlers and CMS element resolvers* are services the shop finds by tag, so they get a
-    `service.tagged` stand-in like flow actions and tax providers; neither was run in a shop.
+  - *Payment handlers* were run with `pay` (a synchronous payment); `finalize` after a redirect,
+    `refund` and `recurring` take the same path and were not run.
   - *Template variables.* A plugin's object arrives as its JSON, so a template that calls a method
     on it fails. A Shopware entity is loaded again in the shop; what the plugin changed on the
     object is lost. An `EntitySearchResult` arrives as its JSON, not as a list.
@@ -1326,23 +1325,30 @@ the view as in the screenshot above.
     builds; nothing of them was called. The runtime's PHP has no tests of its own here (no PHP on this machine); the tests
     cover the generator, and the runtime was exercised in the container.
 - **PickGhost was compared with itself installed on orders and stock**, not on everything: three
-  orders, the stock of their products, the cart's extensions and its storefront routes. Its products
-  were not managed by its warehouse in that shop (no stock positions), so its stock rules answered
-  false both ways. Its POS flows, its administration screens and the look of its documents and
-  mails were not compared.
-- **A stand-in is not the plugin's class.** It has the plugin's name and Shopware's type, not the
-  plugin's own interfaces (`StockAvailableRule implements EventCondition`): Shopware code that
-  checks for such an interface in the shop does not see it. A method that the shop calls statically
-  and that returns no literal fails in the shop.
+  orders, the stock of their products, the cart's extensions and its storefront routes. Its stock
+  rules were seen true only on the app: a product imported into its warehouse, a bin, five units
+  booked, its stock handed to PickGhost; the installed plugin was not given the same state. Its POS
+  flows, its administration screens and the look of its documents and mails were not compared.
+- **A stand-in is not the plugin's class.** It has the plugin's name, Shopware's type and the
+  plugin's interfaces (written into the shop as interfaces of the same name, with the signatures the
+  code gives), not the plugin's parent classes or traits: Shopware code that checks for a class of the
+  plugin with `instanceof` sees only the stand-in's own class. A method that the shop calls
+  statically and that returns no literal fails in the shop. An interface method that returns a
+  scalar and gets no answer returns its empty value.
 - **A kernel listener without a guard runs in the host only.** What it would do on the shop's own
   requests (a header on every response) does not happen there; the finding
   `KERNEL_LISTENER_HOST_ONLY` names each one. A guard that is not among the first statements of
   the method is not read.
-- **A migration's rows in tables of Shopware are carried; its schema changes are not.** `INSERT`,
-  `INSERT IGNORE`, `REPLACE` and `UPDATE ... WHERE` with equal conditions become Admin API writes as
-  the app (a translation row joins its entity); `ALTER TABLE` on a table of Shopware, `INSERT ...
-  SELECT` and writes to mapping tables are refused with their text, and that migration is tried again
-  on the next start. A migration that fails is tried again too, so a right the app gets later counts.
+- **A migration's rows and added columns in tables of Shopware are carried; nothing else of its
+  schema.** `INSERT`, `INSERT IGNORE`, `REPLACE` and `UPDATE ... WHERE` with equal conditions become
+  Admin API writes as the app (a translation row joins its entity). `ALTER TABLE` that adds a
+  column, an index or a foreign key to a table of the shop goes to `POST /api/_action/zx-bus/schema`
+  (only for an active app of the bus; one statement, no comments, nothing that drops, changes or
+  renames). `INSERT ... SELECT`, writes to mapping tables, `DROP`, `MODIFY` and `RENAME` are refused
+  with their text, and that migration is tried again on the next start. A migration that fails is
+  tried again too, so a right the app gets later counts. A column added this way is in the shop's
+  database, not in its DAL: the plugin's entity extension for it runs in the host, so the shop's
+  API and templates do not show the field.
 - **A plugin that catches every `Throwable`** also catches the host's `Pending` (the signal that a
   round has to ask the shop first). The round is still asked again with the answer, so the result
   is right, but the plugin's own handler runs once: PickGhost logs "invoice mail address not

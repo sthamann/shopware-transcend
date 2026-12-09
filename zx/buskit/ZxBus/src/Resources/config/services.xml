@@ -46,6 +46,8 @@
         <service id="Zx\Bus\Api\ServiceController" public="true">
             <argument type="service" id="Zx\Bus\ShopServices"/>
             <argument type="service" id="Doctrine\DBAL\Connection"/>
+            <argument type="service" id="Zx\Bus\Schema"/>
+            <argument>%kernel.project_dir%</argument>
         </service>
         <!-- the routes of the apps' plugins, in the shop's router -->
         <service id="Zx\Bus\Routing\RouteHook">
@@ -77,9 +79,12 @@
         <service id="Zx\Bus\AppLifecycle">
             <argument type="service" id="Shopware\Core\Framework\Adapter\Cache\CacheClearer"/>
             <argument>%kernel.project_dir%</argument>
-            <argument type="service" id="Doctrine\DBAL\Connection"/>
-            <argument type="service" id="assets.packages" on-invalid="null"/>
+            <argument type="service" id="Zx\Bus\Schema"/>
             <tag name="kernel.event_subscriber"/>
+        </service>
+        <service id="Zx\Bus\Schema">
+            <argument type="service" id="Doctrine\DBAL\Connection"/>
+            <argument type="service" id="Shopware\Core\Framework\DataAbstractionLayer\DefinitionInstanceRegistry"/>
         </service>
         <service id="Zx\Bus\Command\RegisterCommand">
             <argument>%kernel.project_dir%</argument>

@@ -43,6 +43,16 @@ final class Events
         }
         if (\in_array($name, ['app.installed', 'app.updated', 'app.activated'], true)) {
             Remote\SchemaLink::forget($shop->id);
+            if ($name !== 'app.installed' && Remote\Replica::configured()) {
+                // as Shopware runs a plugin's migrations when it is installed or updated: the plugin's
+                // tables here, its rows, columns and indexes in the shop (the app is active by now)
+                $connection = Host::linker()->get(\Doctrine\DBAL\Connection::class);
+                if ($connection instanceof Remote\Replica) {
+                    $connection->ready();
+                }
+            }
+
+            return;
         }
         if ($name === 'mail.sent' && Mails::wanted()) {
             // The webhook carries no contents; the shop's log does (see Mails). The shop writes its log when

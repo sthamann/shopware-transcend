@@ -16,6 +16,12 @@ final class NoteController
         return new JsonResponse(['orderId' => $orderId]);
     }
 
+    #[Route(path: '/zx-scope/hello', name: 'zx_note.hello', defaults: ['_routeScope' => ['zx_note']], methods: ['GET'])]
+    public function hello(Request $request): JsonResponse
+    {
+        return new JsonResponse(['hello' => $request->query->get('name', 'world'), 'scope' => 'zx_note']);
+    }
+
     #[Route(path: '/zx-note/widget', name: 'frontend.zx_note.widget', defaults: ['_routeScope' => ['storefront'], 'XmlHttpRequest' => true, '_httpCache' => false], methods: ['GET'])]
     public function widget(): JsonResponse
     {

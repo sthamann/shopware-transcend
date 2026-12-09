@@ -11,6 +11,15 @@ class ShopError extends \RuntimeException
         foreach (\is_array($reply) ? ($reply['errors'] ?? []) : [] as $error) {
             $details[] = trim(($error['detail'] ?? $error['title'] ?? '') . (isset($error['source']['pointer']) ? ' (' . $error['source']['pointer'] . ')' : ''));
         }
+        if ($details === [] && \is_array($reply)) {
+            // a route of a plugin answers in its own shape: {"error": "..."}, {"message": "..."}
+            foreach (['error', 'message', 'detail'] as $key) {
+                if (\is_string($reply[$key] ?? null) && $reply[$key] !== '') {
+                    $details[] = $reply[$key];
+                    break;
+                }
+            }
+        }
         $text = $details ? implode('; ', array_unique($details)) : (\is_string($reply) ? substr($reply, 0, 300) : 'no details');
         $hint = '';
         if (preg_match_all('/"([a-z0-9_]+:[a-z]+)"|Missing privilege[s]?:? ?\[?"?([a-z0-9_:", ]+)/i', $text, $m) && stripos($text, 'privilege') !== false) {

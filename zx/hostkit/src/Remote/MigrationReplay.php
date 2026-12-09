@@ -24,15 +24,17 @@ use Zx\Host\Unlinked;
  *   INSERT [IGNORE] INTO table (columns) VALUES (...), (...)   rows, upserted; IGNORE skips ids the shop has
  *   REPLACE INTO table ...                                      rows, upserted
  *   UPDATE table SET column = value, ... WHERE id = ...         the rows the WHERE names by id or by equal columns
+ *   ALTER TABLE table ADD COLUMN ... | ADD INDEX ... | ADD CONSTRAINT ... FOREIGN KEY ...
+ *                                                               made in the shop's table for the app (ZX bus)
  *
  * A value is a parameter, UNHEX(...), a literal, NULL or a time function. Rows of a translation table go
- * to their entity's translations. What does not have this shape (ALTER TABLE, INSERT ... SELECT, a
+ * to their entity's translations. What does not have this shape (a DROP, INSERT ... SELECT, a
  * mapping table, a WHERE with other conditions) is refused with its text: the migration is noted as not
  * carried, and the rest of the plugin goes on.
  */
 final class MigrationReplay
 {
-    /** @var list<array{entity: string, rows: list<array<string, mixed>>, ignore: bool}> what is to be written, in order */
+    /** @var list<array{entity: string, rows: list<array<string, mixed>>, ignore: bool}|array{schema: string}> what is to be written, in order */
     private array $ops = [];
 
     /**
@@ -58,7 +60,17 @@ final class MigrationReplay
         // rows of one entity are written together, where it was first written to: a migration inserts
         // a mail template type, then a mail template, then the translations of both
         $merged = [];
+        $written = 0;
         foreach ($this->ops as $op) {
+            if (isset($op['schema'])) {
+                // columns first: a row of the same migration may fill them
+                $answer = Host::shop()->admin('POST', '/_action/zx-bus/schema', ['sql' => $op['schema']]);
+                foreach ((array) ($answer['changes'] ?? []) as $change) {
+                    Host::log(sprintf('replica: %s %s %s in the shop', $change['made'] ?? false ? 'added' : 'kept', $change['kind'] ?? '?', $change['name'] ?? '?'));
+                    ++$written;
+                }
+                continue;
+            }
             if (!isset($merged[$op['entity']])) {
                 $merged[$op['entity']] = $op;
                 continue;
@@ -67,7 +79,6 @@ final class MigrationReplay
                 $merged[$op['entity']]['rows'][] = $row;
             }
         }
-        $written = 0;
         foreach ($merged as $op) {
             $written += $this->sync($op['entity'], self::byId($op['rows']), $op['ignore']);
         }
@@ -169,7 +180,14 @@ final class MigrationReplay
 
             return $this->update($table, $set, $where);
         }
-        throw new Unlinked('a migration changes ' . self::short($sql) . ': only rows can be carried into the shop');
+        if ($verb === 'ALTER') {
+            // a column, index or foreign key added to a table of the shop: made there by the bus for the
+            // app (only what adds; the shop says what it does not take)
+            $this->ops[] = ['schema' => $sql];
+
+            return 0;
+        }
+        throw new Unlinked('a migration changes ' . self::short($sql) . ': only rows and added columns or indexes can be carried into the shop');
     }
 
     /** @param list<array<string, mixed>> $rows */

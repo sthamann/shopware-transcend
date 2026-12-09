@@ -664,6 +664,74 @@ def _twig_callables(cls, analysis, findings, handler):
     return out
 
 
+def _own_interfaces(cls, analysis):
+    """The plugin's own interfaces the class implements, through its own parents and the interfaces'
+    own parents: the shop gets each as an interface of the same name, so that the stand-in is
+    `instanceof` what the plugin's class is. Each with its methods' signatures, as the code gives them."""
+    classes = analysis.get("classes") or {}
+    out, seen, todo = [], set(), [cls]
+    while todo:
+        c = todo.pop(0)
+        if c in seen:
+            continue
+        seen.add(c)
+        info = classes.get(c) or {}
+        parents = list(info.get("implements") or [])
+        if info.get("extends"):
+            parents += info["extends"] if isinstance(info["extends"], list) else [info["extends"]]
+        for t in parents:
+            if t in classes:
+                todo.append(t)
+        if c != cls and info.get("kind") == "interface":
+            ext = [t for t in parents if t in classes and (classes[t].get("kind") == "interface")]
+            methods = {}
+            for m, mi in (info.get("methods") or {}).items():
+                if mi.get("visibility", "public") == "public":
+                    methods[m] = {"params": dict(mi.get("params") or {}), "returns": mi.get("returns"), "static": bool(mi.get("static"))}
+            out.append({"name": c, "extends": ext, "methods": methods})
+    return out
+
+
+def _shop_interfaces(cls, analysis):
+    """The interfaces of Shopware the class implements, itself or through its own parents (a route
+    scope that is ApiContextRouteScopeDependant, ...): the shop asks for them by instanceof."""
+    classes = analysis.get("classes") or {}
+    out, seen, todo = [], set(), [cls]
+    while todo:
+        c = todo.pop(0)
+        if c in seen or c not in classes:
+            continue
+        seen.add(c)
+        info = classes[c]
+        for t in info.get("implements") or []:
+            if str(t).startswith("Shopware\\") and not str(t).endswith(("EventSubscriberInterface", "ResetInterface")):
+                if t not in out:
+                    out.append(t)
+            else:
+                todo.append(t)
+        if info.get("extends"):
+            todo.append(info["extends"])
+    return out
+
+
+def _property_defaults(cls, analysis, consts):
+    """The literal defaults of the class's properties, its parents' first: a property of Shopware's type
+    that the plugin sets by its default (a route scope's allowedPaths, ...) has it in the stand-in too."""
+    classes = analysis.get("classes") or {}
+    chain, c = [], cls
+    while c in classes and c not in chain:
+        chain.append(c)
+        c = classes[c].get("extends")
+    out = {}
+    for c in reversed(chain):
+        for name, desc in (classes[c].get("defaults") or {}).items():
+            try:
+                out[name] = _literal_value(desc, consts)
+            except KeyError:
+                continue
+    return out
+
+
 def _rule_meta(cls, analysis, consts):
     info = (analysis.get("classes") or {}).get(cls) or {}
     name = (info.get("constants") or {}).get("RULE_NAME")
@@ -952,6 +1020,9 @@ def build(graph, files, analysis=None):
                                for t in ep["tags"]]
                 reg["methods"] = [ep["method"]]
                 reg["constants"] = _constant_methods(ep["class"], analysis, consts)
+                reg["interfaces"] = _own_interfaces(ep["class"], analysis)
+                reg["defaults"] = _property_defaults(ep["class"], analysis, consts)
+                reg["shopInterfaces"] = [t for t in _shop_interfaces(ep["class"], analysis) if t != reg["type"]]
                 reg["handler"] = "tagged:%s" % ep["class"]
             elif kind == "rule.match":
                 name, props = _rule_meta(ep["class"], analysis, consts)
@@ -960,6 +1031,7 @@ def build(graph, files, analysis=None):
                     continue
                 reg["name"] = name
                 reg["properties"] = props
+                reg["interfaces"] = _own_interfaces(ep["class"], analysis)
                 reg["failure"] = "open"
             elif kind == "twig.call":
                 reg.update(_twig_callables(ep["class"], analysis, findings, h["id"]))
