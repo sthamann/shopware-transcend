@@ -3291,5 +3291,102 @@ class BundleTranslationDefinition extends EntityTranslationDefinition
         self.assertIn("folded into it as translatable", " ".join(p["why"] for p in plan))
 
 
+
+class WhatTheAppsStillMissed(unittest.TestCase):
+    """What running twelve apps through orders, scheduled tasks and every admin route still found."""
+
+    def test_a_method_route_takes_the_acl_of_its_class_route(self):
+        from zx import phpscan
+        cls = phpscan.scan("""<?php
+use Symfony\\Component\\Routing\\Attribute\\Route;
+#[Route(defaults: ['_routeScope' => ['api'], '_acl' => ['order:read', 'scheduled_task:read']])]
+class C {
+    #[Route(path: '/api/_action/x', name: 'api.x', methods: ['GET'], defaults: ['_acl' => ['order:read']])]
+    public function a() {}
+    #[Route(path: '/api/_action/y', name: 'api.y', methods: ['GET'])]
+    public function b() {}
+}""").classes[0]
+        routes = dict((r["name"], r) for r in phpscan.routes_of(cls))
+        self.assertEqual(routes["api.y"]["defaults"]["_acl"], ["order:read", "scheduled_task:read"])
+        self.assertEqual(routes["api.x"]["defaults"]["_acl"], ["order:read"])        # the method's own wins
+        self.assertEqual(routes["api.y"]["scope"], ["api"])
+
+    def test_a_shop_service_that_acts_for_someone_brings_its_privilege(self):
+        from zx import host
+        self.assertEqual(host.service_privileges([
+            "Shopware\\Core\\System\\SalesChannel\\Context\\SalesChannelContextFactory",
+            "Shopware\\Core\\Content\\Mail\\Service\\MailService",
+            "Shopware\\Core\\Framework\\Adapter\\Cache\\CacheInvalidator",
+            "Shopware\\Core\\Checkout\\Cart\\CartCalculator"]),
+            ["api_proxy_switch-customer", "api_send_email", "system:clear:cache"])
+
+    def test_services_the_host_answers_are_not_asked_of_the_shop(self):
+        from zx import logic
+        services = {"A\\Svc": {"args": ["@Shopware\\Core\\Framework\\App\\Payload\\AppPayloadServiceHelper",
+                                        "@Shopware\\Core\\Checkout\\Cart\\SalesChannel\\CartService",
+                                        "@Shopware\\Core\\Checkout\\Cart\\CartCalculator"]}}
+        self.assertEqual(logic._shop_services(services, {"classes": {}}), ["Shopware\\Core\\Checkout\\Cart\\CartCalculator"])
+
+    def test_a_prototype_event_names_no_shop_service(self):
+        """A prototype registers every class of its namespace, events too; an event is built with the cart
+        and a line item, which are data, not services of the shop."""
+        from zx import logic
+        files = {"src/Resources/config/services.xml": b'<services><defaults autowire="true"/><prototype namespace="V\\" resource="../../"/></services>'}
+        ctor = lambda *types: {"kind": "class", "methods": {"__construct": {"params": {"p%d" % i: t for i, t in enumerate(types)}}}}
+        analysis = {"classes": {"V\\Events\\AddEvent": ctor("Shopware\\Core\\Checkout\\Cart\\Cart", "Shopware\\Core\\Checkout\\Cart\\LineItem\\LineItem"),
+                                "V\\Service\\Shares": ctor("Shopware\\Core\\Checkout\\Cart\\CartCalculator")}}
+        self.assertEqual(logic._shop_services({}, analysis, files), ["Shopware\\Core\\Checkout\\Cart\\CartCalculator"])
+
+
+
+class HostDocument(unittest.TestCase):
+    """zx host writes the Lean document of the app with its host: what the host runs is not work to do."""
+
+    def test_settle(self):
+        from zx import host, ir
+        g = ir.Graph("V", "shopware-plugin")
+        def add(nid, kind, cls, effects=()):
+            g.nodes[nid] = ir.Node(nid, kind, "native", {"class": cls})
+            g.nodes[nid].effect(*effects)
+        add("php:V\\Sub", "php.subscriber", "V\\Sub", ["event:subscribe:class:Shopware\\Storefront\\Page\\GenericPageLoadedEvent"])
+        add("php:V\\Half", "php.subscriber", "V\\Half", ["event:subscribe:kernel.request"])
+        add("php:V\\Ext", "php.entity-extension", "V\\Ext")
+        add("php:V\\Mig", "php.migration", "V\\Mig")
+        add("php:V\\Dec", "php.decorator", "V\\Dec")
+        plan = [{"node": n, "kind": g.nodes[n].kind, "verdict": v, "target": "-", "why": "x"} for n, v in
+                (("php:V\\Sub", "manual"), ("php:V\\Half", "blocked"), ("php:V\\Ext", "manual"),
+                 ("php:V\\Mig", "manual"), ("php:V\\Dec", "blocked"))]
+        found = {"hooks": [{"hook": "event.sync", "handler": "event:V\\Sub::on", "class": "V\\Sub"},
+                           {"hook": "service.decorate", "handler": "decorator:V\\Dec::persist", "class": "V\\Dec"}],
+                 "handlers": [{"id": "event:V\\Sub::on", "class": "V\\Sub", "kind": "event"},
+                              {"id": "event:V\\Half::a", "class": "V\\Half", "kind": "event", "placement": "bus"},
+                              {"id": "decorator:V\\Dec::persist", "class": "V\\Dec", "kind": "decorator"},
+                              {"id": "decorator:V\\Dec::own", "class": "V\\Dec", "kind": "decorator", "placement": "bus"}],
+                 "unserved": []}
+        settled, events = host.settle(g, plan, found, {})
+        verdicts = dict((p["node"], p["verdict"]) for p in settled)
+        self.assertEqual(verdicts, {"php:V\\Sub": "remote", "php:V\\Half": "blocked", "php:V\\Ext": "manual",
+                                    "php:V\\Mig": "remote", "php:V\\Dec": "remote"})
+        self.assertEqual(events, ["class:Shopware\\Storefront\\Page\\GenericPageLoadedEvent"])
+        self.assertEqual(plan[0]["verdict"], "manual")                    # the projection's plan is left as it was
+
+    def test_the_fixture_with_its_host(self):
+        """With its host the fixture's PHP is carried; what stays open is what the host cannot carry: an
+        override of a core administration component, and a folder ZX did not understand."""
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run([sys.executable, "-m", "zx", "host", PLUGIN, "-o", tmp, "--url", "https://h.example"],
+                               cwd=ROOT, capture_output=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(b"proved no_event_is_lost", r.stdout)
+            self.assertIn(b"proved data_access_is_granted", r.stdout)
+            plan = json.load(open(os.path.join(tmp, "SwagExamplePlugin.host-plan.json")))["plan"]
+            self.assertEqual(sorted(p["node"] for p in plan if p["verdict"] in ("manual", "blocked")),
+                             ["admin.bundle:administration", "residual:legacy"])
+            text = open(os.path.join(tmp, "SwagExamplePlugin.lean"), encoding="utf-8").read()
+            self.assertIn("def zxHostEvents : List Nat", text)
+            # the same plugin without a host: its PHP is work to do
+            r = subprocess.run([sys.executable, "-m", "zx", "lean", PLUGIN, "-o", tmp], cwd=ROOT, capture_output=True)
+            self.assertIn(b"OPEN   migration_is_complete", r.stdout)
+
 if __name__ == "__main__":
     unittest.main()

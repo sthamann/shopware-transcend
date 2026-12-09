@@ -143,16 +143,21 @@ def cmd_host(a):
         print("error  %s has no context gateway (it came with Shopware 6.7.1); a storefront request cannot reach "
               "the host there" % sw.version(), file=sys.stderr)
         return 2
-    app_files, host_files, plan, info = host.build(g, a.url, a.dev_secret, a.grant or (), a.admin_url)
-    base = os.path.join(a.out, info["app"])
     try:
         found = logic.build(g, _open_files(a.source)[1])
     except logic.AnalyzerMissing as e:
         found, missing = None, e
+    # a shop service that acts for someone runs only for an app that has the privilege the Admin API asks for the same
+    grants = list(a.grant or ()) + host.service_privileges((found or {}).get("services"))
+    app_files, host_files, plan, info = host.build(g, a.url, a.dev_secret, grants, a.admin_url)
+    base = os.path.join(a.out, info["app"])
     if found is not None and (found["hooks"] or found.get("services")):
         # the app carries its bus hooks: the shop's ZxBus plugin finds them when the app is installed
         app_files["Resources/zx-bus.json"] = json.dumps({"app": info["app"], "url": a.url.rstrip("/"), "hooks": found["hooks"], "services": found.get("services", [])},
                                                         indent=1, ensure_ascii=False).encode("utf-8")
+    # the plan, settled for the host, and the document that states it: what the host carries is not work to do
+    plan, hosted = host.settle(g, plan, found, info)
+    doc, _ = lean.specgraph(g, plan, decompile(dict(app_files), info["app"], ""), hosted)
     write(base + ".host", host_files)
     write(base + ".host-app", app_files)
     # what an earlier run generated and this one does not must go: the shop would install a stale script
@@ -188,7 +193,9 @@ def cmd_host(a):
         for u in found["unserved"]:
             if not u.get("servedBy"):
                 print("  no bus hook   %s (%s)" % (u["hook"], u["handler"].split(":", 1)[1]))
-    print("  written       %s.host/  %s.host-app/  %s.host-app.zip" % (base, base, base))
+    _write_lean(base, doc)
+    _print_obligations(doc)
+    print("  written       %s.host/  %s.host-app/  %s.host-app.zip  %s.{lean,leanui.json}" % (base, base, base, base))
     if stale:
         print("  removed       %d file(s) of an earlier run that are not generated any more" % len(stale))
     print("  next          in %s.host: php runtime/bin/zx link" % base)

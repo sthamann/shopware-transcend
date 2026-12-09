@@ -45,6 +45,10 @@ class ShopServices
         if (($privilege = ServicePolicy::privilege($object::class)) !== null && !$appContext->isAllowed($privilege)) {
             throw new \DomainException(sprintf('%s needs the privilege %s, which the app %s does not have', $service, $privilege, $app));
         }
+        $narrow = ServicePolicy::methods($object::class);
+        if (!method_exists($object, $method) || ($narrow !== null && !\in_array($method, $narrow, true))) {
+            throw new \DomainException(sprintf('%s::%s is not a method that can be called for an app', $service, $method));
+        }
         $r = new \ReflectionMethod($object, $method);
         if (!$r->isPublic() || $r->isStatic() || str_starts_with($method, '__')) {
             throw new \DomainException(sprintf('%s::%s is not a method that can be called', $service, $method));

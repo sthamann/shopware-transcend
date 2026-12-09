@@ -182,8 +182,9 @@ def _caps(g, verdicts, prefix, events, privs, renamed, used):
     return out
 
 
-def model(g, plan=None, app=None):
-    """Everything the document says, as plain data. `check` evaluates the same statements."""
+def model(g, plan=None, app=None, host_events=()):
+    """Everything the document says, as plain data. `check` evaluates the same statements.
+    `host_events`: the events the plugin's own handlers receive in a PHP host (zx host), none without one."""
     if plan is None or app is None:
         app, plan, _ = project(g)
     events, privs, used = _Table(), _Table(), set()
@@ -192,10 +193,11 @@ def model(g, plan=None, app=None):
     source = _caps(g, verdicts, "cap", events, privs, renamed, used)
     target = source if app is g else _caps(app, {}, "app", events, privs, {}, used)
     internal = [events(e) for e in sorted(own_events(g))]
+    hosted = [events(e) for e in sorted(set(host_events))]
     return {
         "title": ident(g.meta.get("name") or "Extension", "Extension"),
         "name": g.meta.get("name") or "", "origin": g.meta.get("origin") or "",
-        "source": source, "target": target, "same": app is g, "internal": internal,
+        "source": source, "target": target, "same": app is g, "internal": internal, "host": hosted,
         "hooked": [e for c in target for e in c["events"]],
         "granted": [p for c in target for p in c["grants"]],
         "events": events.rows(), "privileges": privs.rows(),
@@ -208,7 +210,7 @@ def model(g, plan=None, app=None):
 
 def check(m):
     """The theorems, evaluated in Python. -> {theorem name: holds}"""
-    keep, granted = set(m["hooked"]) | set(m["internal"]), set(m["granted"])
+    keep, granted = set(m["hooked"]) | set(m["internal"]) | set(m.get("host") or ()), set(m["granted"])
     deferred = ("manual", "blocked", "dropped")
 
     def ascending(caps):
@@ -237,9 +239,9 @@ THEOREMS = (
      "Keys rise strictly, so no two capabilities of a list share one."),
     ("target_is_cloud_safe", "zxAll zxCloudSafe zxTarget = true",
      "Nothing in the target runs native or unknown code inside the shop."),
-    ("no_event_is_lost", "zxAll (zxKeepsEvents (zxHooked ++ zxInternalEvents)) zxSource = true",
-     "Every event a source capability subscribes to is a webhook of the target or an internal event, "
-     "unless the capability is deferred (manual, blocked, dropped)."),
+    ("no_event_is_lost", "zxAll (zxKeepsEvents (zxHooked ++ zxInternalEvents ++ zxHostEvents)) zxSource = true",
+     "Every event a source capability subscribes to is a webhook of the target, an internal event or an event "
+     "its handler receives in the PHP host, unless the capability is deferred (manual, blocked, dropped)."),
     ("data_access_is_granted",
      "(zxAll (zxMayAccess zxGranted) zxSource && zxAll (zxMayAccess zxGranted) zxTarget) = true",
      "Every privilege a capability needs is granted by the target."),
@@ -307,11 +309,11 @@ def _nid(name):
     return "zx_" + hashlib.sha1(name.encode("utf-8")).hexdigest()[:12]
 
 
-def specgraph(g, plan=None, app=None):
+def specgraph(g, plan=None, app=None, host_events=()):
     """-> (LeanUI SpecGraph, model). model["view"] binds the Shopware view nodes to configuration."""
     if plan is None or app is None:
         app, plan, _ = project(g)
-    m = model(g, plan, app)
+    m = model(g, plan, app, host_events)
     holds = check(m)
     nodes, edges, col = [], [], {}       # col: section -> its nodes, in order
 
@@ -350,6 +352,9 @@ def specgraph(g, plan=None, app=None):
     tables = {}
     for name, values, doc in (("zxHooked", m["hooked"], "Events the target receives as webhooks."),
                               ("zxInternalEvents", m["internal"], "Events the extension dispatches itself."),
+                              ("zxHostEvents", m.get("host") or [],
+                               "Events the plugin's own handlers receive in the PHP host (zx host), through a bus hook "
+                               "in the request or as a webhook. Empty in a document without a host."),
                               ("zxGranted", m["granted"], "Privileges the target grants."),
                               ("zxOffered", m["offered"],
                                "Events of zxEventNames that the Shopware version in zxShopware offers to webhooks.")):

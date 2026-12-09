@@ -1047,8 +1047,16 @@ def _inner_first(cls, method, decorated, analysis):
 
 
 # Services of Shopware the host answers itself: through the Admin API with the app's rights, or locally.
+# services the host answers itself (Linker::remote() and the replica): the shop never runs them for the app
 _HOST_ANSWERS = ("Shopware\\Core\\System\\SystemConfig\\SystemConfigService", "Doctrine\\DBAL\\Connection",
-                 "Shopware\\Core\\Framework\\DataAbstractionLayer\\DefinitionInstanceRegistry")
+                 "Shopware\\Core\\Framework\\DataAbstractionLayer\\DefinitionInstanceRegistry",
+                 "Shopware\\Core\\Checkout\\Cart\\SalesChannel\\CartService",
+                 "Shopware\\Core\\System\\StateMachine\\StateMachineRegistry",
+                 "Shopware\\Core\\Framework\\DataAbstractionLayer\\Write\\EntityWriter",
+                 "Shopware\\Core\\Framework\\DataAbstractionLayer\\Write\\EntityWriterInterface",
+                 "Shopware\\Core\\Content\\Mail\\Service\\MailSender",
+                 "Shopware\\Core\\Content\\Mail\\Service\\AbstractMailSender",
+                 "Shopware\\Core\\Framework\\App\\Payload\\AppPayloadServiceHelper")
 
 
 _NOT_A_SERVICE = re.compile(r"(Entity|Collection|Struct|Event|Context|Criteria|Definition|Request|Response|Exception)$")
@@ -1064,7 +1072,8 @@ def _shop_services(services, analysis, files=None):
     texts = [b.decode("utf-8", "replace") for p, b in (files or {}).items() if "/Resources/config/" in p and p.endswith((".xml", ".php", ".yaml", ".yml"))]
     if any("autowire" in t for t in texts):
         prefixes = [m.group(1).replace("\\\\", "\\").rstrip("\\") + "\\" for t in texts for rx in (_PROTOTYPE_XML, _PROTOTYPE_PHP, _PROTOTYPE_YAML) for m in rx.finditer(t)]
-        wired |= set(c for c, i in (analysis.get("classes") or {}).items() if i.get("kind") == "class" and any(c.startswith(p) for p in prefixes))
+        wired |= set(c for c, i in (analysis.get("classes") or {}).items() if i.get("kind") == "class" and any(c.startswith(p) for p in prefixes)
+                     and not _NOT_A_SERVICE.search(c))                  # an event or a struct of the namespace is built with data, not services
     args = [a for svc in services.values() for a in svc.get("args") or []]
     for cls in wired:
         ctor = (((analysis.get("classes") or {}).get(cls) or {}).get("methods") or {}).get("__construct") or {}

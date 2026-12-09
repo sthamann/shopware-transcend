@@ -90,7 +90,7 @@ belong to the model: a shop and a host run without them.
 | Host (`<Name>.host/`, PHP) | the plugin's PHP, byte for byte, and a runtime | the cloud service that holds the plugin's code: one per app, any number of shops |
 | App (`<Name>.host-app/`) | an ordinary Shopware app | what the shop installs: manifest, permissions, webhooks, custom entities, templates, configuration, and the list of bus hooks |
 | ZxBus (`zx/buskit/ZxBus`, a Shopware plugin) | the shop's side, once per shop, for all apps | calls the host at the plugin's place inside a request, builds only data from the answer, checks every change before it is applied |
-| Lean document (`<Name>.lean`) | the plugin as typed data, the migration as theorems | the contract: what the app has to satisfy (nothing native in the shop, no event lost, every read granted, nothing opaque); Lean decides which obligations hold |
+| Lean document (`<Name>.lean`) | the plugin as typed data, the migration as theorems | the contract: what the app has to satisfy (nothing native in the shop, no event lost, every read granted, nothing opaque); Lean decides which obligations hold. `zx host` writes it for the app with its host, `zx lean` for the app without PHP |
 | LeanUI SpecGraph (`<Name>.leanui.json`) and LeanUI Studio | the same document as a graph, with a Shopware view | the visual builder: the app's configuration cards, custom fields, entities, flow actions, rule conditions and modules as forms and tables on a canvas, edited there and written back into the package by `zx apply` |
 | Veyndo | another commerce platform | a second target compiled from the same graph |
 
@@ -238,7 +238,7 @@ answers.
 | Services of Shopware the plugin is built with (cart calculator, document generator, mail service, number ranges, sales channel context factory, ...) | run in the shop for the app, by name, if the registration lists them and the shop's policy allows them; arguments are data, the context is the app's | [Services of the shop](#services-of-the-shop) |
 | Structs of the plugin's own classes added to pages or entities | arrive in the shop as stand-ins that keep the getters and the JSON the class writes; templates read them as they would | `ZxShowcase` product page |
 | Repository reads and searches, system configuration, the cart service, state machines | linked to the Admin and Store API, as the app and with its rights; inside a bus hook answered in-process by the shop | [PHP host](#php-host) |
-| Routes of every scope: Admin API, Store API, storefront | bus hook `route.call`: the shop registers each route at the plugin's path, name, methods, requirements and defaults (`_acl`, `_httpCache`, `XmlHttpRequest`, `csrf_protected`, ...), checks the caller as for any route of that scope, and sends the request with its body and context; the controller runs in the host with the kernel's request, controller and response events; its response comes back with status, headers and cookies; a storefront page it renders is rendered by the shop, with the theme | ProductCompare: `/compare`, `/compare/content`, `/compare/offcanvas` equal to the plugin installed; ShareBasket: save and restore a cart; Altcha: `/altcha/challenge`, rate-limited as the plugin configures; 568 routes of the closed-source plugin in the shop's router |
+| Routes of every scope: Admin API, Store API, storefront | bus hook `route.call`: the shop registers each route at the plugin's path, name, methods, requirements and defaults (`_acl`, `_httpCache`, `XmlHttpRequest`, `csrf_protected`, ...; defaults of the class's `#[Route]` apply to each method's route, the method's own win), checks the caller as for any route of that scope, and sends the request with its body and context; the controller runs in the host with the kernel's request, controller and response events; its response comes back with status, headers and cookies; a storefront page it renders is rendered by the shop, with the theme | ProductCompare: `/compare`, `/compare/content`, `/compare/offcanvas` equal to the plugin installed; ShareBasket: save and restore a cart; Altcha: `/altcha/challenge`, rate-limited as the plugin configures; 568 routes of the closed-source plugin in the shop's router |
 | Rule conditions (`Rule` subclasses) | bus hook `rule.match`: a stand-in of the plugin's own class name in the shop's rule registry; `match` is asked in the host with the condition's values and the scope; constraints and the rule builder's fields come from the plugin's class once and are cached; the stand-in implements the plugin's own interfaces, and their methods are asked in the host too | 4 conditions of the closed-source plugin: in `/api/_info/rule-config`, evaluated per cart, invalid values refused on save, true and false where they should be. The fixture's rule is `instanceof` its plugin's interface in the shop, and `describe('kg')` comes back from the host |
 | Twig filters, functions and tests | bus hook `twig.call`: an extension in the shop's Twig, for storefront, mails and documents; each call is asked in the host, the same call once per request | the closed-source plugin's invoice template renders with its 4 filters |
 | Any other service the shop finds by tag: tax providers, flow actions, document renderers, cart validators, payment handlers, CMS resolvers, route scopes, ... | bus hook `service.tagged`: a stand-in of the plugin's own class (some registries key by class) with the plugin's tags and attributes; methods that return a literal (`getName`, `getType`, `getId`, `requirements`) are answered in the shop, the others in the host. The stand-in implements the plugin's own interfaces and the other interfaces of Shopware its class has; a property of Shopware's type that the plugin sets by its default (a route scope's `allowedPaths`) has that default; its hook is made only when the host is asked, so the shop's container may build it while it compiles | Altcha: its captcha in the shop's captcha registry (`shopware.storefront.captcha`), asked in the host on every registration. A tax provider on an order, a flow action writing an order's custom fields, a cart validator on every cart (closed-source plugin). `tests/fixtures/ZxExtensions` as an app: its payment handler pays an order through `/store-api/handle-payment` and writes the transaction's custom field; its CMS resolver fills a slot of a page from `/store-api/cms/{id}`; its own route scope `zx_note` answers 412 without its header and 200 with it, `isAllowed` asked in the host |
@@ -577,7 +577,9 @@ to the shop instead of across a network.
   answers again; carts carry a blocking error meanwhile. After a host failed to answer, its hooks
   are skipped for 5 s, so that requests do not each wait for it; then one request tries again.
 - **Every call has a hard budget**: the hook's `budgetMs` per round, three times that for all rounds
-  together, at most 8 MB per message.
+  together, at most 8 MB per message. The budget is the host's time: what the shop does to answer a
+  round (the inner order persister of a decorator, 620 ms on a cold shop) moves the deadline on, and a
+  host that answered within its budget is not marked down for a timeout the shop caused.
 - **Installing the app installs its hooks**; deactivating it switches them off without a container
   rebuild, removing it removes them. Each `zx host` build is a higher app version
   (`1.2.3.<minutes since 2026>`), so `app:refresh` takes new permissions and hooks.
@@ -620,6 +622,55 @@ by one.
 
 ## The Lean document
 
+### What Lean is for
+
+Lean answers one question, with a proof instead of an opinion: **is this app finished, and may it
+run in the cloud?** Every run of `zx host`, `zx lean`, `zx recompile` and `zx apply` writes the plugin
+as a Lean 4 file: each capability one definition (what it is, where it runs, what was decided for it,
+which events it listens to, which privileges it needs and grants), and ten theorems about them. A
+stock Lean 4 checks the file without any library: 0.6 s for the information bar, 5 s for the 32,800
+lines of the closed-source plugin's document (Lean 4.35, M-series Mac).
+
+What that brings:
+
+- **A status nobody can talk up.** "Done" is a theorem that holds, not a ticket that was closed.
+  What is still open is a list of named capabilities, so a person or an agent knows what is left.
+- **A contract an agent cannot fake.** Marking a capability as done without doing the work makes
+  another theorem false (below); Lean computes the statements from the document.
+- **One checked view across tools.** The same document is the LeanUI Studio graph, the input of
+  `zx apply` and the record of every migration decision.
+
+What it does not do: it does not prove that two pieces of PHP behave the same (the cart, page and
+order comparisons do that), and it is not in the request path. Shop, host and customers never load it.
+
+Two commands write a document, for two questions:
+
+| Command | The target it states | The question it answers |
+|---|---|---|
+| `zx host` | the app together with its host: a capability whose handlers the bus or the host reaches is placed `remote` (`ZxVerdict.vRemote`) | is the app finished as it runs today? |
+| `zx lean`, `zx recompile` | the app without PHP: every PHP capability is work to port | what is left to drop the host? |
+
+For the information bar the first is 10 of 10, the second has `migration_is_complete` open with nine
+capabilities to port (three subscribers, two Admin API controllers, three data migrations, its admin
+module). For the plugins tested here, `zx host` gives, each document checked with Lean 4.35:
+
+| Plugin | Proved | Open, by name |
+|---|---|---|
+| ActInformationBar, ActOrderSurcharges, AreanetMinimumOrderValue, FroshPlatformHtmlMinify, AreanetBetterDeliveryTime, ZxCartRule, ZxShowcase | 10 / 10 | nothing |
+| FroshPlatformShareBasket | 9 / 10 | `migration_is_complete`: three entity extensions of core entities (customer, product, sales channel); its administration, in the package as source only |
+| FroshAltchaCaptcha | 9 / 10 | `migration_is_complete`: its administration (an override of `sw-settings-captcha-select-v2`), source only |
+| FroshProductCompare | 8 / 10 | an entity extension of cross-selling; its administration (overrides of three product-detail components), source only; `everything_is_understood`: one folder not read |
+| JeboehmAccessProtection | 8 / 10 | `everything_is_understood`, `migration_is_complete`: one folder not read |
+| the closed-source plugin | 8 / 10 | 1,356 capabilities run in the host, its administration overrides included; open: one subscriber whose event name is only known at runtime, eight folders not read (examples, videos, hardware, part of `src`) |
+
+A capability counts as reached when every handler of its class is: through a bus hook in the request
+(event, cart, decorator, route, Twig, tagged service, rule), by the host itself (scheduled tasks,
+commands, what the logic graph places in the host, such as a decorator of the plugin's own service),
+or as a webhook. A migration runs in the host's database; a built administration bundle is loaded by
+the shop's administration from the host, overrides included (one shipped as source only is built with
+`tools/build_plugin_js.sh` first). Which handler a hook reaches is the logic graph's judgement; Lean makes
+sure that nothing is left out and that the events and privileges add up.
+
 `zx recompile` and `zx lean` write the same content in two spellings:
 
 | File | What it is |
@@ -656,7 +707,7 @@ are numbers into the tables `zxEventNames` and `zxPrivilegeNames`; the theorems 
 | Theorem | Says |
 |---|---|
 | `target_is_cloud_safe` | Nothing in the target runs native or unknown code inside the shop. |
-| `no_event_is_lost` | Every event a source capability subscribes to is a webhook of the target or an internal event, unless the capability is deferred (manual, blocked, dropped). |
+| `no_event_is_lost` | Every event a source capability subscribes to is a webhook of the target, an internal event, or an event its handler receives in the PHP host (`zxHostEvents`, empty without a host), unless the capability is deferred (manual, blocked, dropped). |
 | `data_access_is_granted` | Every privilege a capability needs is granted by the target's `<permissions>`. |
 | `everything_is_understood` | No source capability is opaque. |
 | `migration_is_complete` | No source capability is left manual or blocked. |
@@ -673,7 +724,7 @@ says so:
 
 ```
 Tactic `decide` proved that the proposition
-  zxAll (zxKeepsEvents (zxHooked ++ zxInternalEvents)) zxSource = true
+  zxAll (zxKeepsEvents (zxHooked ++ zxInternalEvents ++ zxHostEvents)) zxSource = true
 is false
 ```
 
@@ -710,7 +761,26 @@ document with the obligations evaluated again. The loop for an agent is: edit th
 
 ### The Shopware view in LeanUI Studio
 
-![The app fixture in LeanUI Studio: layers, design canvas and live preview](docs/leanui-shopware-view.jpg)
+[LeanUI Studio](https://wieslawsoltes.github.io/LeanUI/) is an open-source IDE that runs in the
+browser, Lean 4 included (WebAssembly, nothing to install). A `.leanui.json` opens there with
+*Export ▸ Load Module Graph*; *Export ▸ Save Module Graph* writes the edited document back.
+
+![The minimum order value plugin in LeanUI Studio: layer tree, design canvas with a selected field, inspector and live preview](docs/studio-edit.jpg)
+
+A real edit, on the minimum order value plugin from [the plugins it was not built for](#tested-on-plugins-it-was-not-built-for):
+
+1. `zx decompile Plugin -o p.zx` and `zx lean p.zx -o .` write the document (83 nodes).
+2. In the Studio's Design view the layer tree shows the *Administration* card with its three fields,
+   the storefront block and the snippets. Selecting `cfg_card_minimumOrderValue` and setting its text
+   in the inspector to *Minimum order value (gross, EUR)* changes the canvas and the live preview at
+   once. The saved document differs in that one node.
+3. `zx apply p.zx edited.leanui.json -o out` reports
+   `target config.card:card set input-field.0.label.default Minimum order value (gross, EUR)`, writes
+   `config.xml` of the app with the new label (the German label stays), checks it against Shopware's
+   schema and evaluates the obligations again. The plugin package stays byte-identical: the edit is
+   work on the app and is kept in the bundle.
+
+![The information bar plugin in the Design view: data, storefront, administration, automation](docs/studio-infobar.jpg)
 
 Besides the Lean nodes, the SpecGraph holds a Shopware view built from LeanUI's own view, view-model
 and domain nodes. The Studio renders it in the preview, lists it in the layer tree and edits it on the
@@ -1159,7 +1229,9 @@ has fewer rows than the copy. Then the statement runs as the plugin wrote it.
 
 **Privileges.** The host's context is the app, as the shop knows it: `GET
 /api/_action/zx-bus/whoami` gives its integration and the privileges of its role, kept per shop for
-ten minutes. A privilege of Shopware (an entity of Shopware, `api_*`, `system*`) is allowed where the
+ten minutes; a privilege of Shopware that is missing asks the shop again, at most once a minute, so an
+app update that grants more counts at once (the closed-source plugin's order mail worker answered 403
+for ten minutes after its `scheduled_task:read` arrived, now 200). A privilege of Shopware (an entity of Shopware, `api_*`, `system*`) is allowed where the
 role has it. A privilege of the plugin's own (`commerce_operations:read`) is the plugin's to give:
 it runs for the merchant who installed it, and the shop has no role that could hold it.
 
@@ -1296,9 +1368,14 @@ The shop runs a service only when (1) the app's registration names it in `servic
 graph lists the Shopware services the plugin's `services.xml` injects, and the merchant sees the
 list), (2) `ServicePolicy` does not refuse it (nothing of Doctrine, the container, the kernel,
 Flysystem, Messenger, caches, plugins and apps, users and integrations, ACL, the store, updates,
-repositories, the DAL writer, API controllers, system configuration), and (3) the app holds the
-privilege some services need (`api_proxy_switch-customer` for a sales channel context,
-`api_send_email` for mail). Arguments are rebuilt as data (`ShopPolicy`: structs and value classes
+repositories, the DAL writer, API controllers, system configuration; of the cache only
+`CacheInvalidator::invalidate`, by tags), and (3) the app holds the privilege some services need
+(`api_proxy_switch-customer` for a sales channel context, `api_send_email` for mail,
+`system:clear:cache` for invalidating). `zx host` declares that privilege for each service it names.
+A method that does not exist, or one outside a service's narrowed list, is refused with its name.
+What the host answers itself is not named (the cart service, the state machine, the DAL writer, the
+mailer, the app payload helper), nor a class an autowired namespace registers that is built with data
+(an event, a struct). Arguments are rebuilt as data (`ShopPolicy`: structs and value classes
 of Shopware only), every `Context` argument is replaced by the app's own, so the DAL's write ACL
 applies to whatever the service writes, and the answer is the return value plus the changes to the
 arguments, as operations on the trees the host sent.
@@ -1385,7 +1462,7 @@ Docker network, each plugin compared with itself installed in the shop:
 | The closed-source plugin with `ZxCartRule` and `ZxShowcase` on one shop: orders through the Store API | placed; 17 hooks of the three apps called, none failed; p50 about 9 ms per call, order persister 4 rounds, about 160 ms |
 | ProductCompare, HtmlMinify, ShareBasket, AltchaCaptcha as apps on the same shop | see [Tested on plugins it was not built for](#tested-on-plugins-it-was-not-built-for) |
 | Twelve apps on one shop, each request with none, nine and all of them | [Many apps on one shop](#many-apps-on-one-shop-what-it-costs) (`tools/bus_latency.py`) |
-| Wire, guard and invariants without a shop | 68 cases, `php zx/buskit/tests/bus.php <shopware>/vendor/autoload.php` |
+| Wire, guard, invariants and the service policy without a shop | 84 cases, `php zx/buskit/tests/bus.php <shopware>/vendor/autoload.php` |
 
 ## Commands
 
@@ -1431,7 +1508,7 @@ three fixtures:
 | `zx/veyndo.py` | Graph to Veyndo manifest; mirror of Veyndo's manifest rules |
 | `zx/backend.py` | App graph to an app backend: protocol server, handler stubs, self-test |
 | `zx/host.py` | Plugin to PHP host and bridged app: scripts, bridge, manifest, read rights |
-| `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine, `Replica.php` for SQL, `MigrationReplay.php` for a migration's rows in tables of Shopware, `Mailer.php`, `Files.php`, `Kernel.php`, `Resetter.php`), `Http/` (gateway call, template variables, `BusCall.php`, `RouteRun.php` for a route of the shop, `Admin.php` and `admin.html` for the administration), `ShopServices.php` and `Relay.php` (services of the shop), `AppSource.php` (the app's privileges), `Mails.php` (replay of the shop's mails), `Shops.php` (app protocol) |
+| `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine, `AppPayload.php` for the app payload helper: the shop's URL and id, nothing signed, `Replica.php` for SQL, `MigrationReplay.php` for a migration's rows in tables of Shopware, `Mailer.php`, `Files.php`, `Kernel.php`, `Resetter.php`), `Http/` (gateway call, template variables, `BusCall.php`, `RouteRun.php` for a route of the shop, `Admin.php` and `admin.html` for the administration), `ShopServices.php` and `Relay.php` (services of the shop), `AppSource.php` (the app's privileges), `Mails.php` (replay of the shop's mails), `Shops.php` (app protocol) |
 | `zx/logic.py`, `zx/analyzer/` | Logic graph: PHP syntax facts (php-parser), entry points, reads and writes, bus hooks, trace comparison |
 | `zx/hostkit/src/Http/BusCall.php`, `BusChannel.php`, `Relay.php`, `Ghosts.php`, `Worker.php` | Bus side of the host: runs a hook of any kind, answers reads from what the shop sent, the decorated service through the shop, lazy objects for parts not sent yet, persistent worker |
 | `zx/buskit/ZxBus/` | Shopware plugin: `Bus`, `Wire/` (shared with the host; `Lazy` for the parts sent later), `Guard`, hooks per kind (`Hooks/`: cart, event, decorator, `TaggedHook`, `RuleHook` with `BusRule`, `TwigHook` gathered in `TwigHooks`, `StandInWriter` for stand-ins under the plugin's class names and its interfaces), `Routing/` (the plugin's routes in the shop's router), `Admin/AdminBundles` (the plugin's built administration), `CartInvariants`, `DegradedValidator`, `AppLifecycle` (hooks carried by apps), `Schema` (columns and indexes an app's migration adds), `ShopServices` and `ServicePolicy` with `Api/ServiceController` (services of the shop for apps, `whoami`, `schema`), `zx:bus:register`, `zx:bus:stats`, `zx:bus:selftest` |
@@ -1456,7 +1533,7 @@ A new declarative capability is one schema entry in `zx/schemas.py`:
 python3 -m unittest discover -s tests
 ```
 
-199 tests, two of which run only where Lean 4 is installed, twelve only where PHP and the analyzer's
+205 tests, two of which run only where Lean 4 is installed, twelve only where PHP and the analyzer's
 packages are, and four only where `xmllint` is. They
 cover byte-identical round trips, editing, adding and deleting nodes, PHP role and value extraction,
 the service container readers, the cloud projection, the Lean document in both spellings, every edit
@@ -1793,14 +1870,19 @@ the view as in the screenshot above.
   process, and the app's own secret on every message; there is no per-host limit on CPU or memory
   in the runtime itself. On several shop
   nodes the bus state must be a shared pool; that setup was not run, only one node.
-- **Lean documents of published plugins** were generated and read back, but not sent through a Lean
-  kernel. Only the fixtures and the synthetic plugin were.
+- **Lean documents of published plugins were checked with a local Lean 4.35.** The host documents
+  of the nine open-source plugins, the two fixtures and the closed-source plugin, and the cheat above;
+  the results in [What Lean is for](#what-lean-is-for) are its. The browser's Lean in the Studio
+  type-checked the two documents opened there.
 - **The latest additions have not been through a Lean kernel or the public Studio.** The theorem
   `webhooks_exist_in_shopware`, the tables `zxOffered` and `zxShopware`, and the view nodes for
   documents, MCP, administration pages and declarations are covered by the tests here only.
-- **Edits in the Studio** were tested by changing the exported document the way the Studio does
-  (fields of a node, new nodes with a parent edge, removed nodes), not by clicking in the Studio and
-  saving. The Studio's loader takes a document's node ids as they are; its save path was not exercised.
+- **One Studio edit was made by hand in the public Studio**, a field label (see
+  [the Shopware view](#the-shopware-view-in-leanui-studio)); the document `zx apply` read was taken from
+  the Studio's saved state, compared node by node with the loaded one (one node changed). Adding and
+  removing fields, entities and parameters were tested by changing the exported document the way the
+  Studio does, not by clicking. A document that `zx host` writes is for reading and checking; edits go
+  through the bundle's document (`zx lean`, `zx apply`).
 - **Veyndo's own compiler was not run.** It needs a Rust toolchain. `validate` mirrors its rules from
   the source; a manifest that passes here can still be refused there. No package was installed in a
   Veyndo shop.
@@ -1814,10 +1896,10 @@ the view as in the screenshot above.
     a table of an entity of the plugin is written through, and only one with a single `id`: not a
     mapping table, not `ALTER` or `TRUNCATE`. Each such statement copies the table once to compare,
     which is the price for not reading the statement. The shop takes the rows through its data
-    layer, so it sets `updated_at` and sanitizes HTML where SQL would not. A mapping table cannot be
-    mirrored (the Admin API gives it only through the entities it connects), nor a table of
-    Shopware that is no entity (`messenger_messages`, `information_schema` of the shop): SQL on
-    those finds an empty table or none. A table over 100 000 rows is refused rather than copied.
+    layer, so it sets `updated_at` and sanitizes HTML where SQL would not. A mapping table is mirrored
+    through the entity that owns the many-to-many (`acl_user_role` through `user.aclRoles`, for the
+    closed-source plugin's role matrix), read-only; a table of Shopware that is no entity
+    (`messenger_messages`, `information_schema` of the shop): SQL on those finds an empty table or none. A table over 100 000 rows is refused rather than copied.
     The copy is as old as the last statement that named the table, and costs two calls to the shop
     per table and statement.
   - *The administration acts as the app, not as the person.* Whoever may open the module in the
@@ -1886,11 +1968,14 @@ the view as in the screenshot above.
   IP addresses only. Its login checks an administration user's password hash with SQL on the shop's
   `user` table; the host answers SQL on a table of Shopware from a copy made through the Admin API,
   which does not return password hashes, so a login is not expected to pass. No credentials were tried.
-- **Five services the closed-source app's host leaves to the shop are not in its list of shop
-  services**: the cart order route, the registration route, the password recovery mail route, the
-  mail service and the sales channel context factory, constructor arguments of its own services that
-  the generator did not name. The shop would refuse those calls; none of them came up in the measured
-  storefront and cart requests (0 failed calls), which place no order, register nobody and send no mail.
+- **An administration shipped as source only is not built by `zx host`.** Share basket, Altcha and
+  product compare ship theirs so; `tools/build_plugin_js.sh` builds it with Shopware's own build, and
+  the host documents keep it open until then.
+- **An entity extension of a core entity is not carried yet.** A field a plugin adds to `product`,
+  `customer` or `sales_channel` in PHP (share basket three, product compare one) is not in the shop's
+  definition; reads of it through the shop's API do not return it. The host documents keep them open.
+- **A subscriber whose event name is computed at runtime** (one in the closed-source plugin) gets no
+  hook: the logic graph cannot tell which event it listens to.
 - **A cart is as fast as the shop calculates it often.** Every cart hook is called in every pass of
   Shopware's cart calculation (up to eight per request); a pass with the same input is answered
   from memory, a changed one is asked again. With twelve apps, adding a product to a cart took

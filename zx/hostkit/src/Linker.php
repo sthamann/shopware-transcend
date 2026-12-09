@@ -142,6 +142,7 @@ final class Linker
             \Shopware\Core\Framework\DataAbstractionLayer\Write\EntityWriter::class => [Remote\Writer::class, [\Shopware\Core\Framework\DataAbstractionLayer\Write\EntityWriterInterface::class]],
             \Shopware\Core\System\StateMachine\StateMachineRegistry::class => [Remote\StateMachine::class, []],
             \Shopware\Core\Content\Mail\Service\MailSender::class => [Remote\Mailer::class, [\Shopware\Core\Content\Mail\Service\AbstractMailSender::class]],
+            \Shopware\Core\Framework\App\Payload\AppPayloadServiceHelper::class => [Remote\AppPayload::class, []],
             'clock' => [\Symfony\Component\Clock\NativeClock::class, [\Psr\Clock\ClockInterface::class, \Symfony\Component\Clock\ClockInterface::class]],
         ];
     }
@@ -493,6 +494,9 @@ final class Linker
                     }
                     if (str_ends_with($target, '.inner') && isset($this->decorators[$id])) {
                         $how = $this->answers[$this->decorators[$id]] ?? $how;    // what the decorator wraps here
+                    }
+                    if ($how === 'shop') {
+                        $entry['shop'][] = $target;                                 // the id the shop is asked to run
                     }
                 } elseif ($argument instanceof Definition) {
                     $how = $this->mine((string) $argument->getClass()) ? 'plugin' : (str_starts_with((string) $argument->getClass(), __NAMESPACE__ . '\\Remote\\') ? 'remote' : 'copy');

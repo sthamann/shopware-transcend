@@ -424,6 +424,14 @@ check('event: a response of the bus\'s own request reaches no app', $plumbing->i
 check('event: a response of the shop\'s request does', $plumbing->invoke(null, $event(\Symfony\Component\HttpFoundation\Request::create('/'))) === false);
 check('event: an event without a request does', $plumbing->invoke(null, new \stdClass()) === false);
 
+// 8. what twelve apps still missed: a plugin that invalidates its pages' cache tags, through the shop
+$invalidator = \Shopware\Core\Framework\Adapter\Cache\CacheInvalidator::class;
+check('policy: the cache invalidator runs for an app', \Zx\Bus\ServicePolicy::refused($invalidator, $invalidator) === null);
+check('policy: only its invalidate()', \Zx\Bus\ServicePolicy::methods($invalidator) === ['invalidate']);
+check('policy: with the privilege the Admin API asks to clear the cache', \Zx\Bus\ServicePolicy::privilege($invalidator) === 'system:clear:cache');
+check('policy: the rest of the cache stays refused', \Zx\Bus\ServicePolicy::refused('cache.object', \Symfony\Component\Cache\Adapter\TagAwareAdapter::class) !== null);
+check('policy: any method of an ordinary service', \Zx\Bus\ServicePolicy::methods(\Shopware\Core\Checkout\Cart\CartCalculator::class) === null);
+
 array_map('unlink', glob($dir . '/standin/*.php') ?: []);
 @rmdir($dir . '/standin');
 @rmdir($dir);

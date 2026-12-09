@@ -240,12 +240,14 @@ class Bus implements ResetInterface
             throw new Failed('the host did not answer a moment ago; not asked again for ' . self::DOWN . ' s');
         }
         $budget = (int) ($hook['budgetMs'] ?? 250) * self::BUDGET_ROUNDS;
-        $deadline = hrtime(true) / 1e6 + $budget;
         $supplied = [];
         $learned = $this->learned($id);
         foreach ($learned as $key => $call) {
             $supplied[$key] = $this->channel->answer($app, $call);
         }
+        // the budget is the host's: what the shop does to answer it (its reads, its own inner service,
+        // a whole order written by the service a decorator wraps) moves the deadline on by as long
+        $deadline = hrtime(true) / 1e6 + $budget;
         $log['learned'] = \count($supplied);
         $asked = [];
         $full = [];
@@ -283,13 +285,16 @@ class Bus implements ResetInterface
                 throw new Failed(sprintf('over the budget of %d ms after %d round(s)', $budget, $round - 1));
             }
             $reply = $this->client->call($app, $registration['url'] . '/bus/call', $body, $left);
+            $answering = hrtime(true);
             ++$log['rounds'];
             $log['httpMs'] = round(($log['httpMs'] ?? 0) + (float) ($reply['ms'] ?? 0), 3);
             $log['bytesOut'] += $reply['bytesOut'];
             $log['bytesIn'] += $reply['bytesIn'];
             if ($reply['error'] !== null) {
-                if ($reply['status'] === 0) {
-                    $this->down($app); // unreachable or too slow: the next requests do not wait for it
+                if ($reply['status'] === 0 && ($left >= (int) ($hook['budgetMs'] ?? 250) || $reply['ms'] < $left - 5)) {
+                    // unreachable, or silent for a whole round's budget: the next requests do not wait for it.
+                    // A round that only had the rest of a budget is this call's problem, not the host's.
+                    $this->down($app);
                 }
                 throw new Failed('host: ' . $reply['error']);
             }
@@ -345,6 +350,7 @@ class Bus implements ResetInterface
                     }
                     $log['nodes'] = ($log['nodes'] ?? 0) + \count($expanded);
                 }
+                $deadline += (hrtime(true) - $answering) / 1e6;
                 continue;
             }
             if (!isset($answer['ops'])) {

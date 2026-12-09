@@ -615,7 +615,9 @@ class Replica extends Connection
         }
         $definition = Registry::instance()->getByEntityName($entity);
         if ($definition instanceof MappingEntityDefinition) {
-            throw new Unlinked(sprintf("The plugin's SQL reads %s, a mapping table. The Admin API gives such a table only through the entities it connects, so the host cannot mirror it.", $entity));
+            $this->syncMapping($definition);
+
+            return;
         }
         $this->quiet = true;
         try {
@@ -681,6 +683,82 @@ class Replica extends Connection
         }
     }
 
+    /**
+     * A mapping table (sales_channel_payment_method, product_category): the Admin API has no route for it,
+     * but gives it through an entity it connects, as that entity's many-to-many association. The copy reads
+     * the entity with the ids of the association and writes the pairs; a versioned side gets the live version.
+     * It is taken anew each time, as a mapping table keeps no dates.
+     */
+    private function syncMapping(MappingEntityDefinition $mapping): void
+    {
+        $entity = $mapping->getEntityName();
+        $registry = Registry::instance();
+        $owner = $field = null;
+        foreach ($mapping->getFields() as $fk) {
+            if (!$fk instanceof \Shopware\Core\Framework\DataAbstractionLayer\Field\FkField || $fk instanceof \Shopware\Core\Framework\DataAbstractionLayer\Field\ReferenceVersionField) {
+                continue;
+            }
+            $side = $registry->getByEntityName($fk->getReferenceDefinition()->getEntityName());
+            foreach ($side->getFields() as $candidate) {
+                if ($candidate instanceof \Shopware\Core\Framework\DataAbstractionLayer\Field\ManyToManyAssociationField
+                    && $candidate->getMappingDefinition()->getEntityName() === $entity) {
+                    [$owner, $field] = [$side, $candidate];
+                    break 2;
+                }
+            }
+        }
+        if ($owner === null || $field === null) {
+            throw new Unlinked(sprintf("The plugin's SQL reads %s, a mapping table that no entity of the shop names as an association, so the Admin API does not give it.", $entity));
+        }
+        $this->quiet = true;
+        try {
+            $this->side()->executeStatement('SET FOREIGN_KEY_CHECKS = 0');
+            if (!$this->has($entity)) {
+                $this->create($mapping);
+            }
+            $columns = $this->columns($entity);
+            $versions = [];
+            foreach ($mapping->getFields() as $version) {
+                if ($version instanceof \Shopware\Core\Framework\DataAbstractionLayer\Field\ReferenceVersionField && isset($columns[$version->getStorageName()])) {
+                    $versions[$version->getStorageName()] = hex2bin(\Shopware\Core\Defaults::LIVE_VERSION);
+                }
+            }
+            $local = $field->getMappingLocalColumn();
+            $reference = $field->getMappingReferenceColumn();
+            $property = $field->getPropertyName();
+            $path = '/' . str_replace('_', '-', SchemaLink::get()->map($owner)['entity'] ?? $owner->getEntityName());
+            $this->side()->executeStatement('DELETE FROM `' . $entity . '`');
+            $calls = $fetched = 0;
+            for ($page = 1; ; ++$page) {
+                $reply = Host::shop()->admin('POST', '/search' . $path, ['page' => $page, 'limit' => self::PAGE,
+                    'associations' => [$property => new \stdClass()],
+                    'includes' => [$owner->getEntityName() => ['id', $property], $field->getToManyReferenceDefinition()->getEntityName() => ['id']]]);
+                ++$calls;
+                $rows = (array) ($reply['data'] ?? []);
+                foreach ($rows as $row) {
+                    foreach ((array) ($row[$property] ?? []) as $other) {
+                        $values = [$local => self::encode($row['id'] ?? null, $columns[$local] ?? 'binary'),
+                            $reference => self::encode($other['id'] ?? null, $columns[$reference] ?? 'binary')] + $versions;
+                        $this->side()->executeStatement('INSERT IGNORE INTO `' . $entity . '` (`' . implode('`, `', array_keys($values)) . '`) VALUES ('
+                            . implode(', ', array_fill(0, \count($values), '?')) . ')', array_values($values));
+                        ++$fetched;
+                    }
+                }
+                if (\count($rows) < self::PAGE) {
+                    break;
+                }
+            }
+            $this->synced[] = [$entity, $fetched, $calls];
+            $this->fresh[$entity] = true;
+            if (Host::dev()) {
+                Host::log(sprintf('replica: %s taken through %s.%s, %d pair(s) in %d call(s)', $entity, $owner->getEntityName(), $property, $fetched, $calls));
+            }
+        } finally {
+            $this->side()->executeStatement('SET FOREIGN_KEY_CHECKS = 1');
+            $this->quiet = false;
+        }
+    }
+
     /** The table as Shopware's own schema builder makes it from the definition, without foreign keys. */
     private function create(EntityDefinition $definition): void
     {
@@ -695,6 +773,10 @@ class Replica extends Connection
             $column->setAutoincrement(false);          // the numbers are the shop's; here they are copied
             if (\is_array($column->getDefault())) {
                 $column->setDefault(null);             // a JSON field's default, as the schema builder gives it
+            }
+            if ($column->getDefault() instanceof \DateTimeInterface) {
+                // a date field's default is an object (scheduled_task's next_execution_time): the copy takes the shop's values
+                $column->setDefault(null);
             }
             if (\is_string($column->getDefault()) && !mb_check_encoding($column->getDefault(), 'UTF-8')) {
                 $column->setDefault(null);             // bytes, as of a version id: MySQL does not take them as the text of a default

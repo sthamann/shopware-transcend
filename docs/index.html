@@ -193,6 +193,7 @@ table.t th { text-align: left; font: 600 12px var(--mono); letter-spacing: .08em
 table.t td { padding: 13px 18px; border-bottom: 1px solid #ffffff0a; color: var(--muted); vertical-align: top; }
 table.t tr:last-child td { border-bottom: 0; }
 table.t td:first-child { color: var(--text); font-weight: 600; white-space: nowrap; }
+table.t.wrap td:first-child { white-space: normal; width: 32%; }
 table.t td.n { font-family: var(--mono); color: var(--text); white-space: nowrap; }
 .chip { display: inline-block; font: 12px var(--mono); padding: 2px 8px; border-radius: 6px; margin: 2px 4px 2px 0; border: 1px solid var(--line2); color: #cfe9ff; background: #ffffff06; white-space: nowrap; }
 .zero { color: var(--green); font-weight: 700; }
@@ -223,6 +224,9 @@ table.t td.n { font-family: var(--mono); color: var(--text); white-space: nowrap
 .lean ul { color: var(--muted); padding-left: 20px; }
 .lean li { margin: 8px 0; }
 .lean li b { color: var(--text); }
+.studio { margin: 26px 0 0; }
+.studio img { width: 100%; border-radius: 14px; border: 1px solid var(--line2); box-shadow: 0 40px 90px -30px #000; display: block; }
+.studio figcaption { color: var(--dim); font-size: 14px; margin-top: 10px; }
 pre.flow { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; font-size: 13px; color: #c7cde0; overflow-x: auto; line-height: 1.6; }
 @media (max-width: 900px) { .lean { grid-template-columns: 1fr; } .shots { height: 300px; } }
 
@@ -351,6 +355,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <li><a href="#host">The host</a></li>
       <li><a href="#proof">Proof</a></li>
       <li><a href="#perf">Many apps</a></li>
+      <li><a href="#lean">Lean &amp; Studio</a></li>
       <li><a href="#start">Get started</a></li>
     </ul>
     <a class="btn" href="https://github.com/sthamann/shopwareLeanApps">GitHub</a>
@@ -851,26 +856,115 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
 
 <section id="lean">
   <div class="wrap">
-    <div class="eyebrow reveal">Around the runtime</div>
-    <h2 class="reveal">The extension as a Lean 4 document. The migration as theorems that close.</h2>
-    <p class="sub reveal">The model half: where a vendor or an agent sees what is left to do, and where the parts of an app that are configuration are edited visually.</p>
-    <div class="lean">
-      <div class="reveal">
-        <ul>
-          <li><b>A Lean 4 document</b>: every capability one definition with kind, tier, verdict, events, needs and grants. <code>zxSource</code> is the plugin as read, <code>zxTarget</code> the app it becomes.</li>
-          <li><b>Proof obligations</b>: <code>target_is_cloud_safe</code>, <code>no_event_is_lost</code>, <code>data_access_is_granted</code>, <code>migration_is_complete</code>, <code>round_trip_is_lossless</code>. Marking work done without doing it makes Lean say false.</li>
-          <li><b>LeanUI Studio, the visual builder</b>: the same document as a graph and a Shopware view; edit a settings card, an entity or a flow action on the canvas, run <code>zx apply</code>, read which obligations are still open.</li>
-          <li><b>Compilers back</b>: the Shopware package byte for byte, a cloud app, an app backend, a Veyndo app. The runtime does not need any of it.</li>
-        </ul>
-        <pre class="flow">app or plugin ──decompile──▶ capability graph ──▶ Lean document
-                                  ▲                     │ edit
-Shopware package  ◀──compile──    │    ◀──apply─────────┘
-Shopware cloud app ◀──project── capability graph ──check──▶ Shopware's rules
-PHP host + bus    ◀──link──── the plugin's own PHP, unchanged</pre>
+    <div class="eyebrow reveal">Lean and the visual editor</div>
+    <h2 class="reveal">Lean says when an app is finished. The Studio is where you change it.</h2>
+    <p class="sub reveal">Neither is in the request path: a shop, a host and a customer never load them. They are build-time tools for the vendor, the merchant's agency or an agent that does the migration.</p>
+
+    <div class="steps">
+      <div class="step reveal">
+        <div class="num">What Lean is used for</div>
+        <p>Every <code>zx host</code> and <code>zx lean</code> run writes the plugin as a <a href="https://lean-lang.org">Lean 4</a> file: each capability one definition (what it is, where it runs, what was decided, which events it listens to, which privileges it needs and grants), plus ten theorems about them. A stock Lean 4 checks the file: 0.6 s for the information bar, 5 s for the 32,800 lines of the closed-source plugin.</p>
       </div>
-      <div class="shots reveal">
-        <img src="leanui-studio.jpg" alt="LeanUI Studio with a ZX document" loading="lazy">
-        <img src="leanui-shopware-view.jpg" alt="The Shopware view of a ZX document" loading="lazy">
+      <div class="step reveal">
+        <div class="num">What it brings</div>
+        <p>A status nobody can talk up. "Done" is a theorem that holds, not a ticket that was closed: nothing native in the shop, no event lost, every read granted, nothing unread, nothing left manual, the package rebuilt byte for byte. What is still open is a named list, so a person or an agent knows exactly what is left.</p>
+      </div>
+      <div class="step reveal">
+        <div class="num">What it does not do</div>
+        <p>Lean does not prove that two pieces of PHP behave the same. That is what the cart, page and order comparisons are for. Lean checks the bookkeeping of the migration: placement, events, privileges, identity, round trip. Which handler a bus hook reaches comes from the logic graph; Lean makes sure nothing is left out.</p>
+      </div>
+    </div>
+
+    <h3 class="reveal" style="margin-top:46px">With the host, seven of these plugins are finished. The rest say why not.</h3>
+    <p class="sub reveal" style="margin-top:6px"><code>zx host</code> writes the document of the app together with its host. Its result for the plugins on this page, checked by Lean 4.35:</p>
+    <div class="tablebox reveal"><table class="t wrap">
+      <tr><th>Plugin</th><th>Obligations</th><th>What is still open, by name</th></tr>
+      <tr><td>Information bar, order surcharges, minimum order value, HTML minify, better delivery time, the two fixtures for cart rules and pages</td><td class="n">10 / 10</td><td>nothing: every subscriber, cart processor, decorator, controller, migration and administration bundle is carried by the host</td></tr>
+      <tr><td>Share basket</td><td class="n">9 / 10</td><td>three entity extensions of core entities (customer, product, sales channel); its administration, in the package as source only</td></tr>
+      <tr><td>Altcha captcha</td><td class="n">9 / 10</td><td>its administration (an override of <code>sw-settings-captcha-select-v2</code>), in the package as source only</td></tr>
+      <tr><td>Product compare</td><td class="n">8 / 10</td><td>an entity extension of cross-selling; its administration (overrides of three product-detail components), source only; one folder ZX did not read</td></tr>
+      <tr><td>Access protection</td><td class="n">8 / 10</td><td>one folder of files ZX did not read</td></tr>
+      <tr><td>The closed-source plugin</td><td class="n">8 / 10</td><td>1,356 capabilities run in the host, its administration overrides included; open: one subscriber whose event name is only known at runtime, eight folders ZX did not read (examples, videos, hardware, part of src)</td></tr>
+    </table></div>
+
+    <div class="split2">
+      <div class="card reveal">
+        <span class="tag t-teal">Two documents, two questions</span>
+        <h3>Is the app finished, and what is left to drop the host?</h3>
+        <p><code>zx host</code> answers the first: the information bar is 10 of 10 with its host. <code>zx lean</code> answers the second: the same plugin as an app without PHP has <code>migration_is_complete</code> open, with nine capabilities to port (three subscribers, two Admin API controllers, three data migrations, the admin module). That list is the vendor's road map from "runs in the cloud" to "needs no host".</p>
+      </div>
+      <div class="card reveal">
+        <span class="tag" style="background:#fb718522;color:var(--rose)">Why a prover and not a checklist</span>
+        <h3>Marking work done without doing it makes Lean say false.</h3>
+        <p>We set the information bar's subscriber to done (<code>vAuto</code>) without giving it a webhook, and ran Lean:</p>
+<pre class="flow">Cheat.lean:1647:36: error: Tactic `decide` proved that the proposition
+  zxAll (zxKeepsEvents (zxHooked ++ zxInternalEvents ++ zxHostEvents)) zxSource = true
+is false</pre>
+        <p style="margin-top:10px">Lean computes the statement from the document; there is no script to patch and no flag to set.</p>
+      </div>
+    </div>
+
+    <h3 class="reveal" style="margin-top:56px">LeanUI Studio: the plugin as a page you can edit.</h3>
+    <p class="sub reveal" style="margin-top:6px"><a href="https://wieslawsoltes.github.io/LeanUI/">LeanUI Studio</a> is an open-source IDE that runs in the browser, Lean 4 included (WebAssembly, nothing to install). The <code>.leanui.json</code> that ZX writes opens there with <i>Export ▸ Load Module Graph</i>. It shows the app the way a merchant meets it: its settings, entities, storefront parts and modules, as forms and tables, with the Lean nodes and the plugin's services next to them.</p>
+    <figure class="reveal studio">
+      <a href="studio-edit.jpg"><img src="studio-edit.jpg" alt="LeanUI Studio, Design view: the minimum order value plugin with its settings card, a field selected, the design inspector and the live preview" loading="lazy"></a>
+      <figcaption>The minimum order value plugin in the Design view. Left: the layer tree (Administration card with three fields, storefront block, snippets). Middle: the canvas, one field selected. Right: the inspector, where its label was changed, and the live preview, which follows at once.</figcaption>
+    </figure>
+    <div class="steps">
+      <div class="step reveal">
+        <div class="num">1 · Open</div>
+        <p>Write the document and load it in the Studio.</p>
+<pre>python3 -m zx decompile Plugin -o p.zx
+python3 -m zx lean p.zx -o .</pre>
+      </div>
+      <div class="step reveal">
+        <div class="num">2 · Edit</div>
+        <p>Design view, select <i>cfg_card_minimumOrderValue</i>, set its text to <i>Minimum order value (gross, EUR)</i>, then <i>Export ▸ Save Module Graph</i>. The document now differs in one of its 83 nodes.</p>
+      </div>
+      <div class="step reveal">
+        <div class="num">3 · Apply</div>
+        <p><code>zx apply</code> finds the change, regenerates the file and checks it again.</p>
+<pre>python3 -m zx apply p.zx edited.leanui.json -o out
+  target  config.card:card  set input-field.0.label.default …
+  shopware xsd  2 file(s) checked …: valid</pre>
+      </div>
+    </div>
+    <div class="split2">
+      <div class="code reveal">
+        <div class="h"><span>config.xml of the app it becomes, after apply</span></div>
+<pre>&lt;input-field type="float"&gt;
+    &lt;name&gt;minimumOrderValue&lt;/name&gt;
+    &lt;label&gt;Minimum order value (gross, EUR)&lt;/label&gt;
+    &lt;label lang="de-DE"&gt;Mindestbestellwert&lt;/label&gt;
+&lt;/input-field&gt;</pre>
+        <div class="h" style="border-top:1px solid var(--line);border-bottom:0"><span>The plugin package itself stays byte-identical; the edit is kept in the bundle for the app.</span></div>
+      </div>
+      <figure class="reveal studio" style="margin:0">
+        <a href="studio-infobar.jpg"><img src="studio-infobar.jpg" alt="LeanUI Studio, Design view of the information bar plugin with its data, storefront, administration and automation areas" loading="lazy"></a>
+        <figcaption>A larger plugin, the information bar: data (its entity, 32 fields, permissions), storefront (blocks, snippets, scripts), administration (its module) and automation (lifecycle webhooks).</figcaption>
+      </figure>
+    </div>
+    <div class="split2">
+      <div class="card reveal">
+        <span class="tag t-blue" style="background:#a78bfa22;color:var(--violet)">What you can change in the Studio</span>
+        <ul class="ticks ed">
+          <li>Settings cards: titles, labels, placeholders, defaults, select options; add and remove fields</li>
+          <li>Custom field sets and custom entities: add, rename, retype and remove fields, <code>required</code>, references</li>
+          <li>Flow actions and rule conditions: labels, parameters and constraints, added and removed</li>
+          <li>Admin modules, action buttons, payment and shipping methods, tax providers, CMS blocks</li>
+          <li>App name and description; templates and app scripts through their source</li>
+        </ul>
+        <p style="margin-top:12px"><code>zx apply</code> regenerates <code>manifest.xml</code>, <code>config.xml</code>, <code>entities.xml</code>, <code>flow.xml</code>, <code>cms.xml</code> and checks them against Shopware's schemas.</p>
+      </div>
+      <div class="card reveal">
+        <span class="tag t-teal">What it shows, read-only</span>
+        <ul class="ticks cd">
+          <li>The plugin's PHP services with their dependencies, handlers and routes</li>
+          <li>The plugin's entity definitions</li>
+          <li>The ten theorems, type-checked by Lean in the browser; an open one shows as a warning</li>
+          <li>The graph of capabilities, tables and theorems behind the view</li>
+        </ul>
+        <p style="margin-top:12px">An agent does the same without a browser: it edits the <code>.lean</code> text, runs <code>zx apply</code> and reads which obligations are still open.</p>
       </div>
     </div>
   </div>
@@ -917,6 +1011,8 @@ bin/console app:install --activate Plugin</pre>
       <li><b>Of 50 open-source plugins, nine ran in the shop.</b> The others, the payment plugins among them, were read and built, not called.</li>
       <li><b>A cart is as fast as the shop calculates it often:</b> every cart hook runs in every pass; with twelve apps adding a product took 0.72 s against 0.10 s without apps, in a development shop.</li>
       <li><b>The administration acts as the app,</b> not as the person who opened it.</li>
+      <li><b>An administration shipped as source only</b> has to be built first (<code>tools/build_plugin_js.sh</code>); then the shop's administration loads it from the host, overrides included. Three of the plugins here ship it so.</li>
+      <li><b>An entity extension of a core entity</b> (a field added to <code>product</code> or <code>customer</code> in PHP) is not carried yet: share basket has three, product compare one.</li>
       <li><b>A template that calls a method</b> on a plugin's object fails: the object arrives as its JSON.</li>
     </ul>
     <p style="color:var(--dim)">The full list, with the reason for each, is in the <a href="https://github.com/sthamann/shopwareLeanApps#not-done">README</a>.</p>

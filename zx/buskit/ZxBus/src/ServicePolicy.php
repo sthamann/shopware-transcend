@@ -33,10 +33,35 @@ final class ServicePolicy
         'Shopware\\Core\\System\\SalesChannel\\Context\\AbstractSalesChannelContextFactory' => 'api_proxy_switch-customer',
         'Shopware\\Core\\System\\SalesChannel\\Context\\SalesChannelContextServiceInterface' => 'api_proxy_switch-customer',
         'Shopware\\Core\\Content\\Mail\\Service\\AbstractMailService' => 'api_send_email',
+        'Shopware\\Core\\Framework\\Adapter\\Cache\\CacheInvalidator' => 'system:clear:cache',
     ];
+
+    /**
+     * Services of a refused kind that a plugin needs for one thing, which an app may have done for it
+     * with the Admin API's privilege for the same: class => the methods it may call. A plugin that
+     * changes what its pages show invalidates their cache tags; the Admin API clears the cache too.
+     */
+    private const NARROW = [
+        'Shopware\\Core\\Framework\\Adapter\\Cache\\CacheInvalidator' => ['invalidate'],
+    ];
+
+    /** The methods an app may call on the service, or null for any public one. */
+    public static function methods(string $class): ?array
+    {
+        foreach (self::NARROW as $type => $methods) {
+            if (is_a($class, $type, true)) {
+                return $methods;
+            }
+        }
+
+        return null;
+    }
 
     public static function refused(string $id, string $class): ?string
     {
+        if (self::methods($class) !== null) {
+            return null;
+        }
         foreach ([$id, $class] as $name) {
             foreach (self::REFUSED as $prefix) {
                 if (str_starts_with($name, $prefix)) {

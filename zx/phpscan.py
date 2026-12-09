@@ -653,6 +653,12 @@ def routes_of(cls):
     scope_doc = re.search(r"@RouteScope\(scopes=\{([^}]*)\}", cls.doc or "")
     prefix = next((b["path"] for b in base if b["path"]), "") or ""
     scope = next((b["scope"] for b in base if b["scope"]), [])
+    # Symfony gives a method's route the defaults and requirements of the class's route, the method's own winning
+    shared = {}
+    for b in base:
+        for key in ("defaults", "requirements"):
+            for k, v in (b.get(key) or {}).items():
+                shared.setdefault(key, {}).setdefault(k, v)
     if scope_doc:
         scope = re.findall(r"\"([\w-]+)\"", scope_doc.group(1))
     out = []
@@ -663,6 +669,10 @@ def routes_of(cls):
                 continue
             r["path"] = prefix.rstrip("/") + r["path"] if prefix else r["path"]
             r["scope"] = r["scope"] or scope
+            for key, values in shared.items():
+                merged = dict(values, **(r.get(key) or {}))
+                if merged:
+                    r[key] = merged
             r["method"] = m.name
             out.append(r)
     return out

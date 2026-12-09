@@ -855,6 +855,78 @@ def host_files(g, app, host, ticket, routes, info):
 
 # -- both halves --------------------------------------------------------------------
 
+# What the shop's ServicePolicy asks of an app before it runs a service of the shop for it: the privilege the
+# Admin API asks for the same act. By the service's id or class, the way Shopware names them.
+_SERVICE_PRIVILEGES = (
+    (re.compile(r"\\System\\SalesChannel\\Context\\\w*SalesChannelContext(Factory|Service)(Interface)?$"), "api_proxy_switch-customer"),
+    (re.compile(r"\\Content\\Mail\\Service\\\w*MailService$"), "api_send_email"),
+    (re.compile(r"\\Framework\\Adapter\\Cache\\CacheInvalidator$"), "system:clear:cache"),
+)
+
+
+def service_privileges(services):
+    """The privileges the shop services an app names need (Zx\\Bus\\ServicePolicy::PRIVILEGE)."""
+    out = []
+    for name in services or ():
+        for rx, privilege in _SERVICE_PRIVILEGES:
+            if rx.search(str(name)) and privilege not in out:
+                out.append(privilege)
+    return out
+
+
+def settle(g, plan, found, info):
+    """The plan of the app projection, settled for the host: a capability whose code the host runs is
+    no longer work to do. -> (plan, the events the plugin's handlers receive in the host).
+
+    A class of the plugin is carried when it has handlers and every one is reached: through a bus hook
+    in the request (event, cart, decorator, route, Twig, tagged service), or by the host itself (a
+    scheduled task or a command, `zx tasks` and `zx run`; what the logic graph places in the host, such
+    as a decorator of the plugin's own service), or as a webhook. A migration runs in the host's database on
+    activation and update. A built administration bundle is loaded by the shop's administration from the
+    host, overrides included. What has no handler there (an entity extension of a core entity, an
+    administration that is only source, a file ZX did not understand) keeps its verdict."""
+    hooked = set(h.get("handler") for h in (found or {}).get("hooks") or [])
+    unserved = set(u.get("handler") for u in (found or {}).get("unserved") or [] if not u.get("servedBy"))
+    by_class = {}
+    for h in (found or {}).get("handlers") or []:
+        by_class.setdefault(h.get("class"), []).append(h)
+
+    decorating = set(h.get("class") for h in (found or {}).get("hooks") or [] if h.get("hook") == "service.decorate")
+
+    def reached(h):
+        # a bus hook calls it, the host runs it itself (logic placed it there), or a webhook brings its event;
+        # a decorator the bus puts in place answers the shop for the decorated service: its other methods are
+        # the plugin's own calls, in the host
+        return h.get("id") not in unserved and (h.get("id") in hooked or h.get("placement") == "host"
+                                                or h.get("kind") in ("job", "command") or h.get("delivery") == "webhook"
+                                                or (h.get("kind") == "decorator" and h.get("class") in decorating))
+
+    by_node = dict((n.id, n) for n in g.nodes.values())
+    events, out = set(), []
+    for p in plan:
+        p, node = dict(p), by_node.get(p["node"])
+        if node is not None and p["verdict"] in ("manual", "blocked"):
+            handlers = by_class.get(node.config.get("class")) or []
+            if node.kind == "php.migration":
+                p["verdict"], p["target"] = "remote", "PHP host"
+                p["why"] = ("Runs as written in the host's database when the app is activated or updated; rows and "
+                            "columns it writes into tables of Shopware are made in the shop as the app.")
+            elif node.kind == "admin.bundle" and ((info.get("assets") or {}).get("admin") or {}).get("built"):
+                p["verdict"], p["target"] = "remote", "PHP host"
+                p["why"] = ("The shop's administration loads the plugin's built bundle from the host, as a plugin's: "
+                            "its modules, menu entries and component overrides.")
+            elif node.kind == "admin.bundle":
+                p["why"] += (" With its host, the shop's administration would load the plugin's built bundle, overrides "
+                             "included; this package holds its source only (tools/build_plugin_js.sh builds it).")
+            elif node.kind.startswith("php.") and handlers and all(reached(h) for h in handlers):
+                p["verdict"], p["target"] = "remote", "PHP host"
+                p["why"] = "Runs unchanged in the PHP host: %s." % ", ".join(sorted(set(
+                    "%d %s handler(s)" % (sum(1 for x in handlers if x.get("kind") == k), k) for k in set(x.get("kind") for x in handlers))))
+                events.update(e.split(":", 2)[2] for e in node.effects if e.startswith("event:subscribe:"))
+        out.append(p)
+    return out, sorted(events)
+
+
 def build(g, host, secret=None, grants=(), admin=None):
     """-> (app files, host files, plan, info). The app is read back by ZX before it is returned.
     `admin` is the address a browser reaches the host at, where it is not `host`."""
