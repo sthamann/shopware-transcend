@@ -163,6 +163,19 @@ try {
     check('the shop builds no class that is not a struct', true, $e->getMessage());
 }
 
+// a cart error of Shopware crosses (a validator of the plugin adds one), without the host's stack; any other exception does not
+$error = new \Shopware\Core\Checkout\Cart\Error\GenericCartError('wc-notice-1', 'wc-notice', ['message' => 'At most 10.'], 20, true, false, false);
+$node = json_decode((string) json_encode((new Tree())->node($error, ['x']), JSON_PRESERVE_ZERO_FRACTION), true);
+$built = (new Rebuild(new ShopPolicy($none)))->value($node, ['x']);
+check('a cart error of Shopware arrives as itself', $built instanceof \Shopware\Core\Checkout\Cart\Error\GenericCartError && $built->getMessageKey() === 'wc-notice'
+    && $built->getParameters() === ['message' => 'At most 10.'] && $built->blockOrder());
+try {
+    (new Rebuild(new ShopPolicy($none)))->value(json_decode((string) json_encode((new Tree())->node(new \RuntimeException('x'), ['x'])), true), ['x']);
+    check('an exception that is no cart error is not built', false);
+} catch (WireError $e) {
+    check('an exception that is no cart error is not built', true);
+}
+
 // a route's request crosses with its body; its answer comes back as the response the controller gave
 $wire = static fn (mixed $v) => (new Rebuild(new ShopPolicy($none)))->value(json_decode((string) json_encode((new Tree())->node($v, ['x']), JSON_PRESERVE_ZERO_FRACTION), true), ['x']);
 $request = \Symfony\Component\HttpFoundation\Request::create('/pickghost/3pl/data?x=1', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], '{"code":"abc"}');

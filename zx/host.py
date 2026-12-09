@@ -864,6 +864,25 @@ _SERVICE_PRIVILEGES = (
 )
 
 
+# what the host reads to rebuild an event from its webhook (zx/hostkit/src/Events.php)
+EVENT_READS = {
+    "checkout.order.placed": ["order:read", "order_line_item:read", "order_customer:read", "currency:read", "language:read", "locale:read",
+                              "order_address:read", "country:read", "order_delivery:read", "shipping_method:read",
+                              "order_transaction:read", "payment_method:read", "state_machine_state:read", "sales_channel:read"],
+}
+_EVENT_CLASSES = {"Shopware\\Core\\Checkout\\Cart\\Event\\CheckoutOrderPlacedEvent": "checkout.order.placed"}
+
+
+def event_privileges(found):
+    """The read privileges the host needs to rebuild the events the plugin's subscribers get by webhook."""
+    out = []
+    for h in (found or {}).get("handlers") or []:
+        if h.get("kind") == "event" and h.get("delivery") == "webhook":
+            name = _EVENT_CLASSES.get(str(h.get("event") or "").lstrip("\\"), h.get("event"))
+            out += [p for p in EVENT_READS.get(name, []) if p not in out]
+    return out
+
+
 def service_privileges(services):
     """The privileges the shop services an app names need (Zx\\Bus\\ServicePolicy::PRIVILEGE)."""
     out = []
@@ -923,6 +942,10 @@ def settle(g, plan, found, info):
                 p["why"] = "Runs unchanged in the PHP host: %s." % ", ".join(sorted(set(
                     "%d %s handler(s)" % (sum(1 for x in handlers if x.get("kind") == k), k) for k in set(x.get("kind") for x in handlers))))
                 events.update(e.split(":", 2)[2] for e in node.effects if e.startswith("event:subscribe:"))
+        if node is not None and node.kind == "wordpress.extension":
+            p["target"] = "PHP host"
+            p["why"] = ("The WooCommerce extension runs unchanged in the PHP host, on the WordPress runtime; the bridge's "
+                        "processor, validator and subscriber fire its hooks there.")
         out.append(p)
     return out, sorted(events)
 

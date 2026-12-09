@@ -78,6 +78,8 @@ class Ctx(object):
 def decompile(files, name="", archive_root=""):
     kind = detect(files)
     g = Graph(name, kind)
+    if "wordpress/zx-woo.json" in files:
+        g.meta["from"] = "woocommerce-plugin"
     g.meta["sourceDigest"] = tree_digest(files)
     g.meta["archiveRoot"] = archive_root
     ctx = Ctx(g, files)
@@ -1362,6 +1364,9 @@ def _lift_rest(ctx):
     for path in sorted(ctx.left):
         if path.startswith("vendor/"):
             key = ("native.vendor", "native", "vendor")
+        elif path.startswith("wordpress/") and g.meta.get("from") == "woocommerce-plugin":
+            # a WooCommerce extension carried by the bridge (zx/woo.py): its PHP and the WordPress runtime
+            key = ("wordpress.extension", "native", "wordpress")
         elif _inert_kind(path):
             key = (_inert_kind(path), "inert", _inert_kind(path).split(".")[1])
         elif path.lower().endswith(_STATIC):
@@ -1378,5 +1383,9 @@ def _lift_rest(ctx):
             node.effect("code:bundled-dependencies")
         if kind == "residual":
             node.notes.append("Not understood. Carried byte for byte; treated as native code when placing.")
+        if kind == "wordpress.extension":
+            node.notes.append("The WooCommerce extension, byte for byte, and the WordPress runtime it calls. The bridge's "
+                              "classes in src/Bridge fire its hooks; zx-woo.json says which hook is carried where.")
+            node.effect("code:wordpress-extension")
         for path in paths:
             ctx.claim(path, node, "carried")

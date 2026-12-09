@@ -7,7 +7,7 @@ use Shopware\Core\Framework\Struct\Struct;
 
 /**
  * What the shop builds from a host's tree. The host runs code the shop does not trust, so only data
- * classes are built: Shopware's structs (entities, collections, prices, line items, errors) and dates.
+ * classes are built: Shopware's structs (entities, collections, prices, line items), its cart errors and dates.
  * No other class of the shop, whatever its constructor or destructor does. A class the shop does not
  * have (the plugin's own) becomes the nearest one it has: see ForeignOf.
  */
@@ -44,10 +44,21 @@ final class ShopPolicy implements Policy
         if (!isset($known[$class])) {
             $r = new \ReflectionClass($class);
             $known[$class] = str_starts_with($class, 'Shopware\\') && !$r->isAbstract() && !$r->isInterface()
-                && !Opaque::classIs($class) && !$r->hasMethod('__invoke') && !is_a($class, \Throwable::class, true);
+                && !Opaque::classIs($class) && !$r->hasMethod('__invoke')
+                && (!is_a($class, \Throwable::class, true) || self::cartError($class));
         }
 
         return $known[$class];
+    }
+
+    /**
+     * A cart error of Shopware (GenericCartError, ProductNotFoundError, ...): an exception by its class, data
+     * by what it is: an id, a snippet key, its parameters and a level. Built without its constructor, no
+     * code of it runs; the host's stack is not carried (Classes::carried), its own is where the shop built it.
+     */
+    private static function cartError(string $class): bool
+    {
+        return is_subclass_of($class, \Shopware\Core\Checkout\Cart\Error\Error::class) && !(new \ReflectionClass($class))->hasMethod('__destruct');
     }
 
     public function definition(string $entity, ?string $class = null): ?EntityDefinition

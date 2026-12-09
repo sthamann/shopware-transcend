@@ -3,6 +3,7 @@
 namespace Zx\Host;
 
 use Shopware\Core\Framework\Api\Context\SystemSource;
+use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityWriteResult;
 use Shopware\Core\Framework\DataAbstractionLayer\Event\EntityDeletedEvent;
@@ -13,8 +14,10 @@ use Shopware\Core\Framework\DataAbstractionLayer\Event\EntityWrittenEvent;
  * A webhook is an event that happened in the shop. It is built again as the event object the plugin's
  * subscribers were written for, and dispatched to them.
  *
- * Entity events (product.written, order.deleted) are rebuilt. A sent mail is replayed from the shop's
- * log (see Mails). The event classes of Shopware's other flows are not rebuilt yet.
+ * Entity events (product.written, order.deleted) are rebuilt. A placed order (checkout.order.placed) is
+ * rebuilt with the order as the shop has it now, read through the Admin API with its associations. A sent
+ * mail is replayed from the shop's log (see Mails). The event classes of Shopware's other flows are not
+ * rebuilt yet.
  */
 final class Events
 {
@@ -65,8 +68,62 @@ final class Events
 
             return;
         }
+        if ($name === 'checkout.order.placed' && \is_array($data)
+            && ($dispatcher->hasListeners($name) || $dispatcher->hasListeners(\Shopware\Core\Checkout\Cart\Event\CheckoutOrderPlacedEvent::class))) {
+            $event = self::orderPlaced((array) ($data['order'] ?? []), $context);
+            if ($event !== null) {
+                $dispatcher->dispatch($event, \Shopware\Core\Checkout\Cart\Event\CheckoutOrderPlacedEvent::class);
+                if ($dispatcher->hasListeners($name)) {
+                    $dispatcher->dispatch($event, $name);
+                }
+            }
+
+            return;
+        }
         if ($dispatcher->hasListeners($name)) {
             Host::log(sprintf('%s arrived; the plugin listens to it, but its event class is not rebuilt from a webhook yet.', $name));
         }
+    }
+
+    /**
+     * The placed order, read again from the shop with what a subscriber of the event reads (lines, customer,
+     * addresses, deliveries, transactions), and a sales channel context of its sales channel: its Context,
+     * sales channel and currency. (The customer's full context of the checkout is not in a webhook.)
+     *
+     * @param array<string, mixed> $order the order as the webhook carries it
+     */
+    private static function orderPlaced(array $order, Context $context): ?\Shopware\Core\Checkout\Cart\Event\CheckoutOrderPlacedEvent
+    {
+        $id = (string) ($order['id'] ?? $order['_uniqueIdentifier'] ?? '');
+        $salesChannelId = (string) ($order['salesChannelId'] ?? '');
+        if ($id === '' || $salesChannelId === '') {
+            return null;
+        }
+        $criteria = new \Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria([$id]);
+        foreach (['lineItems', 'orderCustomer', 'currency', 'language.locale', 'billingAddress.country', 'deliveries.shippingOrderAddress.country',
+            'deliveries.shippingMethod', 'transactions.paymentMethod', 'stateMachineState', 'salesChannel'] as $association) {
+            $criteria->addAssociation($association);
+        }
+        $entity = Host::linker()->get('order.repository')->search($criteria, $context)->first();
+        if (!$entity instanceof \Shopware\Core\Checkout\Order\OrderEntity) {
+            Host::log(sprintf('checkout.order.placed arrived for order %s, which the shop does not give the app.', $id));
+
+            return null;
+        }
+        $channel = $entity->getSalesChannel() ?? (new \Shopware\Core\System\SalesChannel\SalesChannelEntity());
+        $channel->setId($salesChannelId);
+        $source = new \Shopware\Core\Framework\Api\Context\SalesChannelApiSource($salesChannelId);
+        $own = new Context($source, [], $entity->getCurrencyId(), [$entity->getLanguageId(), Defaults::LANGUAGE_SYSTEM], Defaults::LIVE_VERSION,
+            $entity->getCurrencyFactor(), true, $entity->getTaxStatus() ?? 'gross');
+        $sales = (new \ReflectionClass(\Shopware\Core\System\SalesChannel\SalesChannelContext::class))->newInstanceWithoutConstructor();
+        $fill = \Closure::bind(static function (object $o, array $values): void {
+            foreach ($values as $k => $v) {
+                $o->$k = $v;
+            }
+        }, null, \Shopware\Core\System\SalesChannel\SalesChannelContext::class);
+        $fill($sales, array_filter(['context' => $own, 'salesChannel' => $channel, 'currency' => $entity->getCurrency(),
+            'token' => ''], static fn ($v) => $v !== null));
+
+        return new \Shopware\Core\Checkout\Cart\Event\CheckoutOrderPlacedEvent($sales, $entity);
     }
 }

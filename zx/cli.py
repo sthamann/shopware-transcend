@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from . import __version__, backend, host, lean, logic, veyndo
+from . import __version__, backend, host, lean, logic, veyndo, woo
 from . import shopware as sw
 from .apply import apply
 from .cloud import project, summarise
@@ -17,12 +17,36 @@ from .source import bundle_bytes, load, load_bundle, prune, write, zip_bytes
 from .verify import roundtrip
 
 
+def _load(path):
+    """-> (name, files, root) of a package. A WooCommerce extension is read as the Shopware plugin that
+    carries it (zx/woo.py): from there it is a plugin like any."""
+    name, files, root = load(path)
+    if woo.is_woocommerce(files):
+        name, files, _ = woo.bridge(files, name)
+    return name, files, root
+
+
+def _decompile(files, name, root):
+    g = decompile(files, name, root)
+    if "wordpress/zx-woo.json" in files:
+        info = json.loads(files["wordpress/zx-woo.json"].decode("utf-8"))
+        g.meta["from"] = "woocommerce-plugin"
+        for h in info["hooks"]:
+            if not h["carried"]:
+                g.diag("warning", "WOO_HOOK_NOT_CARRIED", "%s (%s): %s" % (h["hook"], h["at"], h["note"]), file="wordpress/plugin/" + h["at"].split(":")[0])
+        for n, at in sorted(info["missingFunctions"].items()):
+            g.diag("error", "WOO_RUNTIME_MISSING", "%s() is called (%s) and the WordPress runtime does not define it" % (n, at), file="wordpress/plugin/" + at.split(":")[0])
+        for n, at in sorted(info["missingClasses"].items()):
+            g.diag("error", "WOO_RUNTIME_MISSING", "class %s is used (%s) and the WordPress runtime does not define it" % (n, at), file="wordpress/plugin/" + at.split(":")[0])
+    return g
+
+
 def _open(path):
     """A .zx bundle or a package (directory / zip) -> Graph."""
     if path.endswith(".zx"):
         return load_bundle(path)
-    name, files, root = load(path)
-    return decompile(files, name, root)
+    name, files, root = _load(path)
+    return _decompile(files, name, root)
 
 
 def _save(path, data):
@@ -148,7 +172,7 @@ def cmd_host(a):
     except logic.AnalyzerMissing as e:
         found, missing = None, e
     # a shop service that acts for someone runs only for an app that has the privilege the Admin API asks for the same
-    grants = list(a.grant or ()) + host.service_privileges((found or {}).get("services"))
+    grants = list(a.grant or ()) + host.service_privileges((found or {}).get("services")) + host.event_privileges(found)
     app_files, host_files, plan, info = host.build(g, a.url, a.dev_secret, grants, a.admin_url)
     base = os.path.join(a.out, info["app"])
     if found is not None and (found["hooks"] or found.get("services")):
@@ -243,6 +267,20 @@ def cmd_check(a):
     print("  %s by %s; %d open obligation(s)" % ("accepted" if result["ok"] else "REJECTED", result["version"] or "Lean",
                                                  result["open"]))
     return 0 if result["ok"] else 1
+
+
+def cmd_woo(a):
+    name, files, _ = load(a.source)
+    if not woo.is_woocommerce(files):
+        print("error  %s is no WooCommerce extension (no PHP file with a Plugin Name header that uses WooCommerce)" % a.source, file=sys.stderr)
+        return 2
+    name, out, info = woo.bridge(files, name)
+    print("\n".join(woo.report(info)))
+    base = os.path.join(a.out, name)
+    write(base, out)
+    print("  written       %s/  (a Shopware plugin: the extension in wordpress/plugin/, unchanged)" % base)
+    print("  next          zx host %s --url <host address>  (or zx host %s directly)" % (base, a.source))
+    return 1 if info["missingFunctions"] or info["missingClasses"] else 0
 
 
 def cmd_lean(a):
@@ -379,8 +417,8 @@ def _open_files(path):
     if path.endswith(".zx"):
         g = load_bundle(path)
         return g, compile_graph(g)
-    name, files, root = load(path)
-    return decompile(files, name, root), files
+    name, files, root = _load(path)
+    return _decompile(files, name, root), files
 
 
 def cmd_logic(a):
@@ -489,6 +527,11 @@ def main(argv=None):
     s.add_argument("--backend", default=DEFAULT_BACKEND)
     s.add_argument("--strict", action="store_true", help="fail when the graph has errors")
     s.set_defaults(fn=cmd_compile)
+
+    s = sub.add_parser("woo", help="WooCommerce extension -> the Shopware plugin that carries it (zx host reads one directly)")
+    s.add_argument("source")
+    s.add_argument("-o", "--out", default="zx-out")
+    s.set_defaults(fn=cmd_woo)
 
     s = sub.add_parser("lean", help="package or bundle -> LeanUI SpecGraph and Lean 4 module")
     s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)

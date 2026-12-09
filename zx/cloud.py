@@ -71,6 +71,7 @@ SUPPORT = {
     "php.payment-handler": "Declare a <payment-method> with pay-url; the handler logic runs in the app backend.",
     "php.flow-action": "Declare the action in Resources/flow.xml with a url; its logic runs in the app backend.",
     "native.vendor": "Bundled Composer dependencies. Install them in the app backend.",
+    "wordpress.extension": "The WooCommerce extension's PHP and the WordPress runtime it calls. Moves to the app backend with the bridge that fires its hooks.",
 }
 MANUAL = {
     "php.cart-processor": "Port to an app script in Resources/scripts/cart/.",

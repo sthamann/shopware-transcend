@@ -3390,3 +3390,93 @@ class HostDocument(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WooCommerceExtensions(unittest.TestCase):
+    """A WooCommerce extension read into the same format as a Shopware plugin (zx/woo.py)."""
+
+    FIXTURE = os.path.join(ROOT, "tests", "fixtures", "woocommerce", "wc-smart-fees")
+
+    def _files(self):
+        from zx.source import load
+        return load(self.FIXTURE)[1]
+
+    def test_it_is_told_from_a_shopware_plugin(self):
+        from zx import woo
+        from zx.source import load
+        self.assertTrue(woo.is_woocommerce(self._files()))
+        self.assertFalse(woo.is_woocommerce(load(os.path.join(ROOT, "tests", "fixtures", "ZxCartRule"))[1]))
+
+    def test_every_hook_is_placed_or_named_with_its_reason(self):
+        from zx import woo
+        info = woo.read(self._files())
+        places = dict((h["hook"], h["place"]) for h in info["hooks"])
+        self.assertEqual(places["woocommerce_cart_calculate_fees"], "cart")
+        self.assertEqual(places["woocommerce_check_cart_items"], "check")
+        self.assertEqual(places["woocommerce_checkout_order_processed"], "order")
+        self.assertEqual(places["plugins_loaded"], "boot")
+        self.assertEqual(places["woocommerce_get_settings_products"], "settings")
+        mail = [h for h in info["hooks"] if h["hook"] == "woocommerce_email_after_order_table"][0]
+        self.assertFalse(mail["carried"])
+        self.assertIn("mail", mail["note"])
+        self.assertEqual(mail["at"], "wc-smart-fees.php:41")
+        self.assertEqual(info["missingFunctions"], {})       # the runtime defines all it calls
+        self.assertEqual(info["missingClasses"], {})
+
+    def test_its_settings_become_the_configuration(self):
+        from zx import woo
+        info = woo.read(self._files())
+        self.assertEqual(sorted(info["options"]), ["wcsf_enabled", "wcsf_fee", "wcsf_label", "wcsf_max_qty", "wcsf_threshold"])
+        self.assertEqual(info["options"]["wcsf_enabled"]["type"], "checkbox")
+        self.assertEqual(info["options"]["wcsf_threshold"]["default"], "50")
+        xml = woo.config_xml("T", info["options"]).decode()
+        self.assertIn('<input-field type="bool">\n            <name>wcsfEnabled</name>', xml)
+        self.assertIn("<defaultValue>4.95</defaultValue>", xml)
+        errors = [e for r in (sw.check_xsd({"Resources/config/config.xml": xml.encode()}) or []) for e in r["errors"]]
+        self.assertEqual(errors, [])
+
+    def test_a_function_the_runtime_lacks_is_named_before_anything_runs(self):
+        from zx import woo
+        files = {"x.php": b"<?php\n/* Plugin Name: X */\nadd_action('woocommerce_cart_calculate_fees', 'x_fee');\n"
+                          b"function x_fee($cart) { $s = wc_get_cart_url(); echo strlen('wp_mail() in a text'); new WC_Coupon('a'); }\n"}
+        info = woo.read(files)
+        self.assertEqual(sorted(info["missingFunctions"]), ["wc_get_cart_url"])   # not strlen, not x_fee, not a text
+        self.assertEqual(sorted(info["missingClasses"]), ["WC_Coupon"])
+
+    def test_the_bridge_is_a_shopware_plugin_with_the_extension_unchanged(self):
+        from zx import woo
+        files = self._files()
+        name, out, _ = woo.bridge(files)
+        self.assertEqual(name, "WooSmartFees")
+        for path, data in files.items():
+            self.assertEqual(out["wordpress/plugin/" + path], data)
+        services = out["src/Resources/config/services.xml"].decode()
+        self.assertIn('<tag name="shopware.cart.processor" priority="4000"/>', services)
+        self.assertIn('<tag name="shopware.cart.validator"/>', services)
+        self.assertIn('id="order.repository"', services)
+        self.assertIn("do_action('woocommerce_cart_calculate_fees', $cart);", out["src/Bridge/FeeProcessor.php"].decode())
+        self.assertNotIn("woocommerce_before_calculate_totals", out["src/Bridge/FeeProcessor.php"].decode())   # not hooked: not fired
+
+    def test_zx_reads_the_extension_as_a_plugin_whose_every_part_is_placed(self):
+        from zx import cli
+        g = cli._open(self.FIXTURE)
+        self.assertEqual(g.meta["origin"], "shopware-plugin")
+        self.assertEqual(g.meta["from"], "woocommerce-plugin")
+        kinds = set(n.kind for n in g.nodes.values())
+        self.assertIn("wordpress.extension", kinds)
+        self.assertNotIn("residual", kinds)
+        self.assertEqual([d["code"] for d in g.diagnostics if d["code"].startswith("WOO_")], ["WOO_HOOK_NOT_CARRIED"])
+
+    def test_the_host_may_read_what_rebuilds_a_placed_order(self):
+        from zx import host
+        found = {"handlers": [{"kind": "event", "event": "checkout.order.placed", "delivery": "webhook"},
+                              {"kind": "event", "event": "product.written", "delivery": "webhook"}]}
+        reads = host.event_privileges(found)
+        self.assertIn("order_line_item:read", reads)
+        self.assertIn("sales_channel:read", reads)
+        self.assertEqual(len(reads), len(set(reads)))
+
+    @unittest.skipUnless(shutil.which("php"), "php is not installed")
+    def test_the_runtime_runs_the_extension(self):
+        r = subprocess.run(["php", os.path.join(ROOT, "zx", "wpkit", "tests", "runtime.php")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
