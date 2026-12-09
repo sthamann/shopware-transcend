@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/SystemConfig/Schema/config.xsd">
+    <card>
+        <title>Discount</title>
+        <title lang="de-DE">Rabatt</title>
+        <input-field type="float">
+            <name>threshold</name>
+            <label>Minimum goods total</label>
+            <defaultValue>100</defaultValue>
+        </input-field>
+        <input-field type="float">
+            <name>percent</name>
+            <label>Discount in percent</label>
+            <defaultValue>5</defaultValue>
+        </input-field>
+        <input-field type="bool">
+            <name>excludeTopseller</name>
+            <label>Topsellers get no discount</label>
+            <defaultValue>true</defaultValue>
+        </input-field>
+    </card>
+</config>

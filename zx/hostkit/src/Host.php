@@ -67,6 +67,17 @@ final class Host
         self::$shop = $shop;
     }
 
+    /**
+     * End of a request in a process that serves more than one (Worker): forget the shop, and let every
+     * service that keeps what one request read (configuration, carts) start empty.
+     */
+    public static function leave(): void
+    {
+        self::$shop = null;
+        Remote\Prefetched::reset();
+        self::$linker?->resetRequestState();
+    }
+
     public static function shop(): ShopClient
     {
         if (self::$shop === null) {

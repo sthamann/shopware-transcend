@@ -13,6 +13,7 @@ namespace Zx\Host;
  *   map <shop> [entity]  how the plugin's entities are laid out in that shop
  *   api <shop> <METHOD> <path> [json]   one call of the shop's Admin API, as the app
  *   call <shop> <METHOD> <path> [json]  one call of an Admin API route of the plugin, run here
+ *   serve [address]      serve requests from one process that keeps the plugin linked (default 0.0.0.0:8000)
  */
 final class Cli
 {
@@ -29,6 +30,7 @@ final class Cli
                 'run' => Tasks::command($argv[2] ?? '', \array_slice($argv, 3)),
                 'map' => self::map($argv[2] ?? '', $argv[3] ?? null),
                 'api' => self::api($argv[2] ?? '', $argv[3] ?? 'GET', $argv[4] ?? '/_info/version', $argv[5] ?? null),
+                'serve' => Http\Worker::serve($argv[2] ?? '0.0.0.0:8000'),
                 'call' => self::call($argv[2] ?? '', $argv[3] ?? 'GET', $argv[4] ?? '/', $argv[5] ?? ''),
                 default => self::usage(),
             };

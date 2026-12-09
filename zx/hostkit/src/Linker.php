@@ -86,6 +86,19 @@ final class Linker
         return $this->container->get($id);
     }
 
+    /** Calls reset() on the services built so far that keep state for one request. */
+    public function resetRequestState(): void
+    {
+        foreach ($this->container->getServiceIds() as $id) {
+            if ($this->container->initialized($id)) {
+                $service = $this->container->get($id);
+                if ($service instanceof \Symfony\Contracts\Service\ResetInterface) {
+                    $service->reset();
+                }
+            }
+        }
+    }
+
     public function has(string $id): bool
     {
         return $this->container->has($id);

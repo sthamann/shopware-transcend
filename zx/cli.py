@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from . import __version__, backend, host, lean, veyndo
+from . import __version__, backend, host, lean, logic, veyndo
 from . import shopware as sw
 from .apply import apply
 from .cloud import project, summarise
@@ -167,6 +167,20 @@ def cmd_host(a):
             print("    xsd     %-22s %s" % (r["file"], e))
     if xsd is not None and not any(r["errors"] for r in xsd):
         print("  schemas       %d file(s) valid against Shopware %s" % (len(xsd), sw.version()))
+    try:
+        found = logic.build(g, _open_files(a.source)[1])
+    except logic.AnalyzerMissing as e:
+        found = None
+        print("  bus           not written: %s" % e)
+    if found is not None:
+        _save(base + ".logic.json", json.dumps(found, indent=1, ensure_ascii=False).encode("utf-8"))
+        _save(base + ".bus.json", json.dumps({"app": info["app"], "url": a.url.rstrip("/"), "hooks": found["hooks"]},
+                                              indent=1, ensure_ascii=False).encode("utf-8"))
+        for hk in found["hooks"]:
+            print("  bus hook      %s at priority %s, fail-%s: %s" % (hk["hook"], hk["priority"], hk["failure"], hk["service"]))
+        for u in found["unserved"]:
+            if not u.get("servedBy"):
+                print("  no bus hook   %s (%s)" % (u["hook"], u["handler"].split(":", 1)[1]))
     print("  written       %s.host/  %s.host-app/  %s.host-app.zip" % (base, base, base))
     print("  next          in %s.host: php runtime/bin/zx link" % base)
     return 1 if any(d["level"] == "error" for d in info["diagnostics"]) else 0
@@ -344,6 +358,69 @@ def cmd_inspect(a):
     return 0
 
 
+def _open_files(path):
+    """-> (graph, package files) for a package or a .zx bundle."""
+    if path.endswith(".zx"):
+        g = load_bundle(path)
+        return g, compile_graph(g)
+    name, files, root = load(path)
+    return decompile(files, name, root), files
+
+
+def cmd_logic(a):
+    g, files = _open_files(a.source)
+    if g.meta.get("origin") != "shopware-plugin":
+        print("error  %s is not a plugin: an app has no PHP to analyse" % a.source, file=sys.stderr)
+        return 2
+    try:
+        found = logic.build(g, files)
+    except logic.AnalyzerMissing as e:
+        print("error  %s" % e, file=sys.stderr)
+        return 3
+    if a.trace:
+        with open(a.trace, encoding="utf-8") as fh:
+            records = [json.loads(line) for line in fh if line.strip()]
+        logic.merge_trace(found, records)
+    base = os.path.join(a.out, g.meta["name"])
+    _save(base + ".logic.json", json.dumps(found, indent=1, ensure_ascii=False).encode("utf-8"))
+    if a.json:
+        print(json.dumps(found, indent=1, ensure_ascii=False))
+        return 0
+    s = logic.summary(found)
+    print("%s: %d entry points (%d sync, %d async), %d bus hooks, %d sync places without a hook, %d findings" % (
+        g.meta["name"], s["handlers"], s["sync"], s["async"], s["hooks"], s["unserved"], s["findings"]))
+    for h in found["handlers"]:
+        print("  [%-5s] %-14s %s::%s%s" % (h["timing"], h["kind"], h["class"].rsplit("\\", 1)[-1], h["method"],
+                                         "  (%s)" % h["event"] if h.get("event") else ""))
+        for label, facts in (("read", h["reads"]), ("write", h["writes"])):
+            shown = []
+            for f in facts:
+                line = logic._trace_key(f)
+                if f.get("fields"):
+                    line += "  fields " + ",".join(f["fields"])
+                if f.get("what") == "cart" and f.get("op") == "add" and (f.get("lineItemType") or f.get("priceDefinition")):
+                    line += "  %s line item, %s" % (f.get("lineItemType") or "?", f.get("priceDefinition") or "price set directly")
+                if line not in shown:
+                    shown.append(line)
+            for line in shown:
+                print("            %-6s %s" % (label, line))
+        for e in h["emits"] + h["net"]:
+            print("            emit   %s" % (e.get("event") or e.get("message") or ("http " + (e.get("host") or "(host known at runtime)"))))
+        if h.get("evidence"):
+            ev = h["evidence"]
+            print("            trace  %d calls, unseen statically: %s, not exercised: %s" % (
+                ev["calls"], ", ".join(ev["unseenStatically"]) or "none", ", ".join(ev["notExercised"]) or "none"))
+    for hk in found["hooks"]:
+        print("  hook   %s  priority %s  fail-%s  prefetch config %s  callbacks %d" % (
+            hk["hook"], hk["priority"], hk["failure"], ",".join(hk["prefetch"]["config"]) or "-", len(hk["callbacks"])))
+    for u in found["unserved"]:
+        print("  %-6s %s  %s" % ("served" if u.get("servedBy") else "open", u["hook"], u.get("servedBy") or u["reason"]))
+    for f in found["findings"]:
+        print("  finding %s %s" % (f["code"], f.get("at") or f.get("fact") or ""))
+    print("  wrote %s.logic.json" % base)
+    return 0
+
+
 def cmd_surface(a):
     for kind, names in _open(a.source).surface().items():
         print("%s (%d)" % (kind, len(names)))
@@ -458,6 +535,14 @@ def main(argv=None):
     s.add_argument("--effects", action="store_true")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_inspect)
+
+    s = sub.add_parser("logic", help="plugin -> what each entry point reads, writes and calls; the bus hooks it needs")
+    s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)
+    s.add_argument("source")
+    s.add_argument("-o", "--out", default="zx-out")
+    s.add_argument("--trace", metavar="FILE", help="ZxTrace records (JSON lines) to compare with")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_logic)
 
     s = sub.add_parser("surface", help="list the platform symbols an extension depends on")
     s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)

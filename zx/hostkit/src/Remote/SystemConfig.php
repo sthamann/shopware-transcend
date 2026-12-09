@@ -45,6 +45,17 @@ class SystemConfig extends SystemConfigService
         return $pointer;
     }
 
+    /**
+     * Values the shop sent along with a synchronous hook (the logic graph names the domains a handler
+     * reads): the read needs no call back to the shop.
+     *
+     * @param array<string, mixed> $values the domain with inheritance applied, as getDomain(..., true) gives it
+     */
+    public function seed(string $domain, ?string $salesChannelId, array $values): void
+    {
+        $this->domains[rtrim(trim($domain), '.') . '|' . $salesChannelId . '|1'] = $values;
+    }
+
     public function getDomain(string $domain, ?string $salesChannelId = null, bool $inherit = false): array
     {
         $domain = rtrim(trim($domain), '.');

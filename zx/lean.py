@@ -628,10 +628,26 @@ def kernel():
     """Path of a Lean 4 binary, or None. Looked up in $ZX_LEAN, PATH, ~/.elan/bin and ./.lean/."""
     found = [os.environ.get("ZX_LEAN"), shutil.which("lean"), os.path.expanduser("~/.elan/bin/lean")]
     found += sorted(glob.glob(os.path.join(os.getcwd(), ".lean", "*", "bin", "lean")))
+    # elan's shim answers only when a default toolchain is set; an installed toolchain works without one
+    found += sorted(glob.glob(os.path.expanduser("~/.elan/toolchains/*/bin/lean")), reverse=True)
     for path in found:
-        if path and os.path.isfile(path) and os.access(path, os.X_OK):
+        if path and os.path.isfile(path) and os.access(path, os.X_OK) and _answers(path):
             return path
     return None
+
+
+_ANSWERS = {}
+
+
+def _answers(path):
+    """Does this binary run? A shim without a toolchain exits with an error and checks nothing."""
+    if path not in _ANSWERS:
+        try:
+            run = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=60)
+            _ANSWERS[path] = run.returncode == 0 and "Lean" in run.stdout
+        except (OSError, subprocess.TimeoutExpired):
+            _ANSWERS[path] = False
+    return _ANSWERS[path]
 
 
 def kernel_check(text, binary=None, timeout=900):

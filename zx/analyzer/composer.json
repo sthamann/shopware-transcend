@@ -1,0 +1,11 @@
+{
+    "name": "zx/analyzer",
+    "description": "Reads a plugin's PHP into facts for the ZX logic graph",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.1",
+        "nikic/php-parser": "^5.4"
+    },
+    "config": {"platform-check": false}
+}

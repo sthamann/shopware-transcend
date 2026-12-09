@@ -1,0 +1,15 @@
+{
+    "name": "zx/cart-rule",
+    "description": "Spend-threshold discount: a cart processor with a collector, configuration and a repository read",
+    "version": "1.0.0",
+    "type": "shopware-platform-plugin",
+    "license": "MIT",
+    "require": {
+        "shopware/core": "~6.6.0 || ~6.7.0"
+    },
+    "extra": {
+        "shopware-plugin-class": "Zx\\CartRule\\ZxCartRule",
+        "label": {"de-DE": "Warenkorbrabatt ab Schwelle", "en-GB": "Spend-threshold discount"}
+    },
+    "autoload": {"psr-4": {"Zx\\CartRule\\": "src/"}}
+}

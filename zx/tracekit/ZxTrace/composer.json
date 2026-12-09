@@ -1,0 +1,10 @@
+{
+    "name": "zx/trace",
+    "description": "Records what a plugin does in a running shop: listeners, cart processors, entity reads and writes, configuration reads. For the ZX logic graph.",
+    "version": "0.1.0",
+    "type": "shopware-platform-plugin",
+    "license": "MIT",
+    "require": {"shopware/core": "~6.6.0 || ~6.7.0"},
+    "extra": {"shopware-plugin-class": "Zx\\Trace\\ZxTrace", "label": {"en-GB": "ZX trace", "de-DE": "ZX-Trace"}},
+    "autoload": {"psr-4": {"Zx\\Trace\\": "src/"}}
+}

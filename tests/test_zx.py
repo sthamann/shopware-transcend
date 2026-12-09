@@ -17,7 +17,7 @@ sys.path.insert(0, ROOT)
 
 import copy  # noqa: E402
 
-from zx import backend, lean, liftxml, phpscan, schemas, studio, veyndo  # noqa: E402
+from zx import backend, lean, liftxml, logic, phpscan, schemas, studio, veyndo  # noqa: E402
 from zx import host as hostgen  # noqa: E402
 from zx import shopware as sw  # noqa: E402
 from zx.apply import apply  # noqa: E402
@@ -34,6 +34,7 @@ FIX = os.path.join(ROOT, "tests", "fixtures")
 APP = os.path.join(FIX, "SwagExampleApp")
 PLUGIN = os.path.join(FIX, "SwagExamplePlugin")
 COMPLETE = os.path.join(FIX, "SwagCompleteApp")      # every declaration the app system offers
+CARTRULE = os.path.join(FIX, "ZxCartRule")             # one cart processor that gives money off
 
 
 def graph(path):
@@ -2418,3 +2419,61 @@ class Kernel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(logic.analyzer_ready(), "the PHP analyzer is not installed (zx/analyzer: composer install)")
+class LogicGraph(unittest.TestCase):
+    """L2: what each entry point reads, writes and calls, from the PHP syntax tree."""
+
+    @classmethod
+    def setUpClass(cls):
+        g, files = graph(CARTRULE)
+        cls.cart = logic.build(g, files)
+        g, files = graph(PLUGIN)
+        cls.example = logic.build(g, files)
+
+    def handler(self, logic_doc, kind):
+        return [h for h in logic_doc["handlers"] if h["kind"] == kind]
+
+    def test_cart_processor_reads_and_writes(self):
+        [process] = self.handler(self.cart, "cart.process")
+        reads = set((f["what"], f.get("key") or f.get("entity")) for f in process["reads"])
+        self.assertIn(("config", "ZxCartRule.config.threshold"), reads)
+        self.assertIn(("config", "ZxCartRule.config.percent"), reads)
+        self.assertIn(("config", "ZxCartRule.config.excludeTopseller"), reads, "the collector's read belongs to the processor")
+        product = [f for f in process["reads"] if f["what"] == "entity"]
+        self.assertEqual(product[0]["entity"], "product", "entity from services.xml, not from the parameter name")
+        self.assertIn("markAsTopseller", product[0]["fields"])
+        self.assertTrue(any(f["what"] == "cart" for f in process["writes"]), process["writes"])
+
+    def test_cart_hook_is_registered_for_the_bus(self):
+        [hook] = self.cart["hooks"]
+        self.assertEqual((hook["hook"], hook["priority"], hook["collect"]), ("cart.process", 4500, True))
+        self.assertEqual(hook["failure"], "closed", "a handler that changes money fails closed")
+        self.assertEqual(hook["prefetch"]["config"], ["ZxCartRule.config"])
+        self.assertEqual([(c["entity"], c["op"]) for c in hook["callbacks"]], [("product", "searchIds")])
+        self.assertEqual(self.cart["unserved"], [])
+
+    def test_entry_points_of_the_example_plugin(self):
+        kinds = sorted(h["kind"] for h in self.example["handlers"])
+        self.assertGreaterEqual(len(kinds), 10, kinds)
+        sync = [h for h in self.example["handlers"] if h.get("timing") == "sync"]
+        self.assertTrue(sync, "an in-request event or a decorator is synchronous")
+        open_ = [u for u in self.example["unserved"] if not u.get("servedBy")]
+        self.assertTrue(any(u["hook"].startswith("service.decorate:") for u in open_), open_)
+        served = [u for u in self.example["unserved"] if u.get("servedBy")]
+        self.assertTrue(all(u["hook"].startswith("route") for u in served), served)
+
+    def test_trace_agrees_with_the_static_facts(self):
+        with open(os.path.join(ROOT, "tests", "scenarios", "ZxCartRule.trace.jsonl")) as fh:
+            records = [json.loads(line) for line in fh if line.strip()]
+        merged = logic.merge_trace(copy.deepcopy(self.cart), records)
+        [process] = self.handler(merged, "cart.process")
+        self.assertEqual(process["evidence"]["unseenStatically"], [])
+        self.assertEqual(process["evidence"]["notExercised"], [])
+
+    def test_a_runtime_fact_the_code_does_not_show_is_reported(self):
+        records = [{"frame": "Zx\\CartRule\\Cart\\ThresholdDiscountProcessor::process", "kind": "cart.process",
+                    "reads": [{"what": "config", "key": "ZxCartRule.config.hidden"}], "writes": [], "ms": 1}]
+        merged = logic.merge_trace(copy.deepcopy(self.cart), records)
+        self.assertIn("UNSEEN_STATICALLY", [f["code"] for f in merged["findings"]])

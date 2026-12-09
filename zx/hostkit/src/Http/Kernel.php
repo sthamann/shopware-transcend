@@ -17,8 +17,6 @@ final class Kernel
     public static function serve(): void
     {
         $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-        $path = rtrim((string) parse_url($_SERVER['REQUEST_URI'] ?? '/', \PHP_URL_PATH), '/') ?: '/';
-        $query = (string) ($_SERVER['QUERY_STRING'] ?? '');
         $headers = [];
         foreach ($_SERVER as $name => $value) {
             if (str_starts_with($name, 'HTTP_')) {
@@ -26,6 +24,26 @@ final class Kernel
             }
         }
         $body = $method === 'GET' ? '' : (string) file_get_contents('php://input');
+        [$status, $out, $raw] = self::handle($method, (string) ($_SERVER['REQUEST_URI'] ?? '/'), $headers, $body);
+        http_response_code($status);
+        foreach ($out as $name => $value) {
+            header($name . ': ' . $value);
+        }
+        echo $raw;
+    }
+
+    /**
+     * One request, without PHP's request globals: the same for a web server and for the worker that
+     * keeps the linked plugin in memory (Worker).
+     *
+     * @param array<string, string> $headers lower-case names
+     *
+     * @return array{0: int, 1: array<string, string>, 2: string} status, headers, body
+     */
+    public static function handle(string $method, string $uri, array $headers, string $body): array
+    {
+        $path = rtrim((string) parse_url($uri, \PHP_URL_PATH), '/') ?: '/';
+        $query = (string) parse_url($uri, \PHP_URL_QUERY);
         $secret = null;
         try {
             [$status, $reply, $secret, $extra] = self::route($method, $path, $query, $headers, $body) + [3 => []];
@@ -36,18 +54,16 @@ final class Kernel
             Host::log($e::class . ': ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
             [$status, $reply, $extra] = [500, ['message' => Host::dev() ? $e::class . ': ' . $e->getMessage() : 'The host failed.'], []];
         }
-        $raw = \is_string($reply) ? $reply : ($reply === null ? '' : json_encode($reply, \JSON_UNESCAPED_SLASHES | \JSON_PARTIAL_OUTPUT_ON_ERROR));
-        http_response_code($status);
-        header('Content-Type: ' . ($extra['Content-Type'] ?? (\is_string($reply) ? 'text/html; charset=utf-8' : 'application/json')));
+        $raw = \is_string($reply) ? $reply : ($reply === null ? '' : json_encode($reply, \JSON_UNESCAPED_SLASHES | \JSON_PARTIAL_OUTPUT_ON_ERROR | \JSON_PRESERVE_ZERO_FRACTION));
+        $out = ['Content-Type' => $extra['Content-Type'] ?? (\is_string($reply) ? 'text/html; charset=utf-8' : 'application/json')];
         foreach ($extra as $name => $value) {
-            if ($name !== 'Content-Type') {
-                header($name . ': ' . $value);
-            }
+            $out[$name] = $value;
         }
         if ($secret !== null) {
-            header('shopware-app-signature: ' . Shops::sign($raw, $secret));
+            $out['shopware-app-signature'] = Shops::sign($raw, $secret);
         }
-        echo $raw;
+
+        return [$status, $out, $raw];
     }
 
     /**
@@ -73,6 +89,12 @@ final class Kernel
             Host::enter($shop);
 
             return [200, Call::gateway($shop, $payload), $shop->secret()];
+        }
+        if ($method === 'POST' && $path === '/bus/cart') {
+            [$shop, $payload] = Shops::sender($body, $headers);
+            Host::enter($shop);
+
+            return [200, Hook::cart($shop, $payload), $shop->secret()];
         }
         if ($method === 'POST' && str_starts_with($path, '/webhook/')) {
             [$shop, $payload] = Shops::sender($body, $headers);

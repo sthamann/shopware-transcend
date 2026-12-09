@@ -1,0 +1,15 @@
+{
+  "about": "Carts for the spend-threshold discount, run against the demo data of dockware/shopware 6.7. Product 3ac014f3 (20.00) is marked as topseller before the run.",
+  "setup": {"topseller": ["3ac014f329884b57a2cce5a29f34779c"]},
+  "carts": [
+    {"name": "one item below the threshold", "items": [["01a1a17993dc714faa733afbb9973b04", 1]]},
+    {"name": "just below: 99.95", "items": [["01a1a17993dc714faa733afbb9973b04", 5]]},
+    {"name": "above: 119.94", "items": [["01a1a17993dc714faa733afbb9973b04", 5], ["01a1a17993dd70529be06b39520422b0", 1]]},
+    {"name": "exactly 100.00, all topseller", "items": [["3ac014f329884b57a2cce5a29f34779c", 5]]},
+    {"name": "99.99 with a topseller", "items": [["3ac014f329884b57a2cce5a29f34779c", 4], ["01a1a17993dc714faa733afbb9973b04", 1]]},
+    {"name": "119.98, discount only on the non-topsellers", "items": [["3ac014f329884b57a2cce5a29f34779c", 4], ["01a1a17993dc714faa733afbb9973b04", 1], ["01a1a17993dd70529be06b39520422b0", 1]]},
+    {"name": "one expensive item", "items": [["2a88d9b59d474c7e869d8071649be43c", 1]]},
+    {"name": "three of the most expensive", "items": [["11dc680240b04f469ccba354cbf0b967", 3]]},
+    {"name": "mixed, five lines", "items": [["11dc680240b04f469ccba354cbf0b967", 1], ["2a88d9b59d474c7e869d8071649be43c", 2], ["3ac014f329884b57a2cce5a29f34779c", 1], ["01a1a17993dc714faa733afbb9973b04", 3], ["01a1a17993dd70529be06b39520422b0", 7]]}
+  ]
+}

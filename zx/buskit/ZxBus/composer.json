@@ -1,0 +1,10 @@
+{
+    "name": "zx/bus",
+    "description": "Prototype of a synchronous extension bus: the shop calls an app's service in the middle of its own work, at the place a plugin would have run, and applies the checked answer.",
+    "version": "0.1.0",
+    "type": "shopware-platform-plugin",
+    "license": "MIT",
+    "require": {"shopware/core": "~6.7.0"},
+    "extra": {"shopware-plugin-class": "Zx\\Bus\\ZxBus", "label": {"en-GB": "ZX bus", "de-DE": "ZX-Bus"}},
+    "autoload": {"psr-4": {"Zx\\Bus\\": "src/"}}
+}
