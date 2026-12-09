@@ -14,6 +14,10 @@ use Zx\Bus\Hooks\CartHook;
 use Zx\Bus\Hooks\DecoratorHook;
 use Zx\Bus\Hooks\EventHook;
 use Zx\Bus\Hooks\ProxyWriter;
+use Zx\Bus\Hooks\RuleHook;
+use Zx\Bus\Hooks\StandInWriter;
+use Zx\Bus\Hooks\TaggedHook;
+use Zx\Bus\Hooks\TwigHook;
 use Zx\Bus\Registry;
 
 /**
@@ -22,12 +26,30 @@ use Zx\Bus\Registry;
  *   cart.process      a cart processor at the plugin processor's priority
  *   event.sync        a listener on the event, at the listener's priority
  *   service.decorate  a decorator of the service, of the type the plugin's decorator has
+ *   service.tagged    a stand-in under the plugin's class name, with the plugin service's tags
+ *   rule.match        a rule condition of the plugin's name (a stand-in, BusRule)
+ *   twig.call         the filters, functions and tests of a Twig extension
+ *   route.call        the plugin's routes, at its paths, in the shop's router (RouteLoader)
  *
  * Also writes the list of classes this container builds as services: they are not data, and the
  * wire does not carry them (Wire\Opaque).
  */
 final class BusPass implements CompilerPassInterface
 {
+    /**
+     * The class is the plugin's own, loaded here: the plugin is installed in this shop as well. A
+     * stand-in from an earlier container (loaded while the cache was cleared) does not count.
+     */
+    private static function plugins(string $class): bool
+    {
+        if (!class_exists($class, false)) {
+            return false;
+        }
+        $file = (string) (new \ReflectionClass($class))->getFileName();
+
+        return !str_contains(str_replace('\\', '/', $file), '/zx-bus/standin/');
+    }
+
     public function process(ContainerBuilder $container): void
     {
         $project = (string) $container->getParameter('kernel.project_dir');
@@ -42,9 +64,69 @@ final class BusPass implements CompilerPassInterface
             $container->addResource(new DirectoryResource($project . '/custom/apps', '/zx-bus\.json$/'));
         }
         $cache = (string) $container->getParameter('kernel.cache_dir') . '/zx-bus';
+        $standIns = [];
+        $routes = [];
+        $rules = [];
         foreach (Registry::all($project) as $i => $registration) {
             $hook = $registration['hook'];
             switch ($hook['hook'] ?? null) {
+                case 'service.tagged':
+                    $class = ltrim((string) ($hook['class'] ?? ''), '\\');
+                    $type = (string) ($hook['type'] ?? '');
+                    $id = (string) ($hook['service'] ?? $class);
+                    $why = match (true) {
+                        $container->has($id) => 'the shop has a service of that name',
+                        self::plugins($class) => 'the shop has a class of that name',
+                        !class_exists($type) && !interface_exists($type) => 'the shop has no type ' . $type,
+                        default => null,
+                    };
+                    if ($why !== null) {
+                        $container->log($this, sprintf('ZX bus: %s is not put in place: %s', $id, $why));
+                        break;
+                    }
+                    try {
+                        $file = StandInWriter::service($class, $type, array_values((array) ($hook['methods'] ?? [])), (array) ($hook['constants'] ?? []), $cache);
+                    } catch (\Throwable $e) {
+                        $container->log($this, sprintf('ZX bus: no stand-in for %s: %s', $class, $e->getMessage()));
+                        break;
+                    }
+                    $standIns[$class] = $file;
+                    $container->setDefinition('zx_bus.hook.' . $i, new Definition(TaggedHook::class, [$registration, new Reference('Zx\Bus\Bus')]));
+                    $definition = new Definition($class, [new Reference('zx_bus.hook.' . $i)]);
+                    $definition->setFile($file);
+                    $definition->setPublic(true);
+                    foreach ((array) ($hook['tags'] ?? []) as $tag) {
+                        $definition->addTag((string) $tag['name'], array_filter((array) ($tag['attrs'] ?? []), static fn ($v) => \is_scalar($v)));
+                    }
+                    $container->setDefinition($id, $definition);
+                    break;
+                case 'rule.match':
+                    $class = ltrim((string) ($hook['class'] ?? ''), '\\');
+                    $name = (string) ($hook['name'] ?? '');
+                    if ($name === '' || self::plugins($class) || isset($rules[$name])) {
+                        $container->log($this, sprintf('ZX bus: the rule %s is not put in place', $name));
+                        break;
+                    }
+                    $file = StandInWriter::rule($class, $name, (array) ($hook['properties'] ?? []), $cache);
+                    $standIns[$class] = $file;
+                    $rules[$name] = true;
+                    $container->setDefinition('zx_bus.rule.' . $name, (new Definition(RuleHook::class, [$registration, new Reference('Zx\Bus\Bus'), new Reference('zx_bus.cache')]))->setPublic(true));
+                    $definition = new Definition($class);
+                    $definition->setFile($file);
+                    $definition->addTag('shopware.rule.definition');
+                    $container->setDefinition('zx_bus.hook.' . $i, $definition);
+                    break;
+                case 'twig.call':
+                    $definition = new Definition(TwigHook::class, [$registration, new Reference('Zx\Bus\Bus')]);
+                    $definition->addTag('twig.extension');
+                    $container->setDefinition('zx_bus.hook.' . $i, $definition);
+                    break;
+                case 'route.call':
+                    $name = (string) ($hook['route'] ?? '');
+                    if ($name !== '' && !empty($hook['path'])) {
+                        $routes[$name] = $registration;
+                    }
+                    break;
                 case 'cart.process':
                     $definition = new Definition(CartHook::class, [$registration, new Reference('Zx\Bus\Bus'), new Reference('Zx\Bus\Cart\CartInvariants')]);
                     $definition->addTag('shopware.cart.processor', ['priority' => (int) ($hook['priority'] ?? 0)]);
@@ -75,6 +157,16 @@ final class BusPass implements CompilerPassInterface
                     $container->setDefinition('zx_bus.hook.' . $i, $definition);
                     break;
             }
+        }
+
+        // the routes of the apps' plugins, served by the shop and run in the hosts
+        $container->setParameter('zx_bus.routes', $routes);
+        // where the stand-ins are: the shop builds rules from stored payloads, before any container service
+        @mkdir($cache, 0775, true);
+        file_put_contents($cache . '/standins.php', '<?php return ' . var_export($standIns, true) . ';');
+        $container->setParameter('zx_bus.standins_file', $cache . '/standins.php');
+        if (!class_exists(\Shopware\Storefront\Controller\StorefrontController::class)) {
+            $container->removeDefinition(\Zx\Bus\Routing\StorefrontRouteController::class);
         }
 
         // the services of the shop apps may have run for them: named by the app, not refused by the policy
@@ -109,7 +201,7 @@ final class BusPass implements CompilerPassInterface
             } catch (\Throwable) {
                 continue;
             }
-            if (class_exists($class, false) && is_subclass_of($class, \Shopware\Core\Framework\Struct\Struct::class)) {
+            if (self::plugins($class) && is_subclass_of($class, \Shopware\Core\Framework\Struct\Struct::class)) {
                 continue;
             }
             $classes[ltrim($class, '\\')] = true;

@@ -41,6 +41,9 @@ class Replica extends Connection
 
     private bool $quiet = false;
 
+    /** While a migration runs: its writes to tables of Shopware, for the shop */
+    private ?MigrationReplay $replay = null;
+
     /** @var array<string, true> tables brought up to date in this process */
     private array $fresh = [];
 
@@ -124,14 +127,18 @@ class Replica extends Connection
 
     public function executeQuery(string $sql, array $params = [], array $types = [], ?QueryCacheProfile $qcp = null): Result
     {
-        $this->before($sql);
+        if ($this->before($sql, $params)) {
+            return $this->local(fn () => parent::executeQuery($sql, $params, $types, $qcp), fn () => parent::executeQuery('SELECT NULL FROM DUAL WHERE 1 = 0'));
+        }
 
         return parent::executeQuery($sql, $params, $types, $qcp);
     }
 
     public function executeStatement(string $sql, array $params = [], array $types = []): int|string
     {
-        $this->before($sql);
+        if ($this->before($sql, $params)) {
+            return $this->local(fn () => parent::executeStatement($sql, $params, $types), fn () => 1);
+        }
 
         return parent::executeStatement($sql, $params, $types);
     }
@@ -156,10 +163,32 @@ class Replica extends Connection
         return array_values(array_unique(array_filter($m[1], static fn (string $name): bool => !\in_array(strtoupper($name), ['SELECT', 'SET', 'DUAL', 'LATERAL'], true))));
     }
 
-    private function before(string $sql): void
+    /**
+     * A statement taken for the shop, run on the copy too. What the copy does not take (a column it
+     * lacks) does not stop the migration: the shop is what counts.
+     *
+     * @template T
+     * @param \Closure(): T $run
+     * @param \Closure(): T $otherwise
+     * @return T
+     */
+    private function local(\Closure $run, \Closure $otherwise): mixed
+    {
+        $this->quiet = true;
+        try {
+            return $run();
+        } catch (\Throwable) {
+            return $otherwise();
+        } finally {
+            $this->quiet = false;
+        }
+    }
+
+    /** @param array<int|string, mixed> $params @return bool the statement was taken aside for the shop */
+    private function before(string $sql, array $params = []): bool
     {
         if ($this->quiet) {
-            return;
+            return false;
         }
         $this->enter();
         $verb = strtoupper((string) strtok(ltrim($sql, " \t\r\n("), " \t\r\n"));
@@ -169,6 +198,14 @@ class Replica extends Connection
         foreach (self::tables($sql) as $position => $table) {
             if (!$registry->has($table)) {
                 continue;                  // a table of the plugin alone: it lives here
+            }
+            if ($write && $position === 0 && $this->replay !== null) {
+                // a migration's row for a table of Shopware: made in the shop when the migration ends, and
+                // written to the copy here as well, so that the migration reads back what it wrote
+                $this->replay->take($sql, $params);
+                $this->sync($table);
+
+                return true;
             }
             if ($write && $position === 0) {
                 throw new Unlinked(sprintf(
@@ -193,6 +230,8 @@ class Replica extends Connection
                 $this->quiet = false;
             }
         }
+
+        return false;
     }
 
     /** The database of the current shop. */
@@ -266,20 +305,49 @@ class Replica extends Connection
         usort($steps, static fn (object $a, object $b): int => $a->getCreationTimestamp() <=> $b->getCreationTimestamp());
         // each step once per database, also those an update of the plugin brings
         parent::executeStatement('CREATE TABLE IF NOT EXISTS zx_migration (class VARCHAR(255) NOT NULL PRIMARY KEY, ran_at DATETIME(3) NOT NULL, ok TINYINT(1) NOT NULL)');
-        $ran = array_flip(array_map('strval', parent::executeQuery('SELECT class FROM zx_migration')->fetchFirstColumn()));
+        // a step that failed is tried again the next time (the shop may have given the app the right since)
+        $ran = array_flip(array_map('strval', parent::executeQuery('SELECT class FROM zx_migration WHERE ok = 1')->fetchFirstColumn()));
         parent::executeStatement('SET FOREIGN_KEY_CHECKS = 0');
-        foreach ($steps as $step) {
-            if (isset($ran[$step::class])) {
-                continue;
+        $bus = Host::busChannel();
+        Host::useBus(null);                 // the shop is asked directly, not within a hook's round
+        $quiet = $this->quiet;
+        $this->quiet = false;               // statements are read: tables of Shopware are mirrored or taken aside
+        try {
+            foreach ($steps as $step) {
+                if (isset($ran[$step::class])) {
+                    continue;
+                }
+                $ok = 1;
+                $this->replay = new MigrationReplay();
+                try {
+                    try {
+                        $step->update($this);
+                    } catch (\Throwable $e) {
+                        // MySQL 1412: a copy was made while the step's transaction was open; once more
+                        if (!str_contains($e->getMessage(), '1412')) {
+                            throw $e;
+                        }
+                        while ($this->isTransactionActive()) {
+                            $this->rollBack();
+                        }
+                        $this->replay = new MigrationReplay();
+                        $step->update($this);
+                    }
+                    $written = $this->replay->apply();
+                    if ($written > 0) {
+                        Host::log(sprintf('replica: %s made %d row(s) in the shop', $step::class, $written));
+                    }
+                } catch (\Throwable $e) {
+                    $ok = 0;
+                    Host::log(sprintf('replica: %s did not run: %s', $step::class, substr($e->getMessage(), 0, 300)));
+                } finally {
+                    $this->replay = null;
+                }
+                parent::executeStatement('REPLACE INTO zx_migration (class, ran_at, ok) VALUES (?, NOW(3), ?)', [$step::class, $ok]);
             }
-            $ok = 1;
-            try {
-                $step->update($this);
-            } catch (\Throwable $e) {
-                $ok = 0;
-                Host::log(sprintf('replica: %s did not run here: %s', $step::class, substr($e->getMessage(), 0, 300)));
-            }
-            parent::executeStatement('INSERT INTO zx_migration (class, ran_at, ok) VALUES (?, NOW(3), ?)', [$step::class, $ok]);
+        } finally {
+            $this->quiet = $quiet;
+            Host::useBus($bus);
         }
         parent::executeStatement('SET FOREIGN_KEY_CHECKS = 1');
     }

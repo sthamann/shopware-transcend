@@ -557,10 +557,27 @@ def routes_of(cls):
         defaults = args.get("defaults")
         scope = defaults.get("_routeScope") if isinstance(defaults, Arr) else None
         methods = args.get("methods")
-        return {"path": path if isinstance(path, str) else None,
-                "name": args.get("name") if isinstance(args.get("name"), str) else None,
-                "methods": [m for m in map(_http_method, methods.values()) if m] if isinstance(methods, Arr) else [],
-                "scope": [s for s in scope.values() if isinstance(s, str)] if isinstance(scope, Arr) else []}
+        out = {"path": path if isinstance(path, str) else None,
+               "name": args.get("name") if isinstance(args.get("name"), str) else None,
+               "methods": [m for m in map(_http_method, methods.values()) if m] if isinstance(methods, Arr) else [],
+               "scope": [s for s in scope.values() if isinstance(s, str)] if isinstance(scope, Arr) else []}
+        # what Shopware reads from a route's defaults (_httpCache, XmlHttpRequest, _loginRequired,
+        # csrf_protected, ...) and its requirements: a route served by the shop needs them as declared
+        def plain(v):
+            if isinstance(v, (str, int, float, bool)):
+                return v
+            if isinstance(v, Arr) and all(k is None and isinstance(x, (str, int, float, bool)) for k, x in v):
+                return v.values()          # _acl: ["order:read"], _loginRequiredAllowGuest, ...
+            return None
+        kept = {k: plain(v) for k, v in (defaults if isinstance(defaults, Arr) else []) if isinstance(k, str) and k != "_routeScope"
+                and plain(v) is not None}
+        requirements = args.get("requirements")
+        needs = {k: v for k, v in (requirements if isinstance(requirements, Arr) else []) if isinstance(k, str) and isinstance(v, str)}
+        if kept:
+            out["defaults"] = kept
+        if needs:
+            out["requirements"] = needs
+        return out
 
     def from_doc(doc):
         out = []

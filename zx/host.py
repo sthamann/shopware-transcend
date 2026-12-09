@@ -504,6 +504,25 @@ def sql_reads(files):
     return sorted(found)
 
 
+_MIGRATION_WRITE = re.compile(r"(?:\b(?:INSERT|REPLACE)\s+(?:IGNORE\s+)?INTO|\bUPDATE)\s+`?([a-z_][a-z0-9_]*)`?|->(?:insert|update)\(\s*['\"]`?([a-z_][a-z0-9_]*)", re.I)
+
+
+def migration_writes(files):
+    """Tables of Shopware the plugin's migrations write rows to (a document type, a mail template, a
+    flow, a custom field set, ...). The host carries those rows into the shop through the Admin API, as
+    the app (MigrationReplay): the app must be allowed to read, create and update them. A row of a
+    translation table is written as a translation of its entity."""
+    known, found = set(sw.symbols().get("entities") or []), set()
+    for path in files:
+        if path.endswith(".php") and "/Migration/" in path:
+            for m in _MIGRATION_WRITE.finditer(files[path].decode("utf-8", "replace")):
+                name = (m.group(1) or m.group(2) or "").lower()
+                for entity in (name, name[:-len("_translation")] if name.endswith("_translation") else None):
+                    if entity and entity in known:
+                        found.update(entity + ":" + op for op in ("read", "create", "update"))
+    return sorted(found)
+
+
 def assets(files, res, app):
     """What of the plugin's JavaScript is there as a built file, and what only as source."""
     folder = re.sub(r"[^a-z0-9]", "", app.lower())
@@ -517,9 +536,34 @@ def assets(files, res, app):
     }
 
 
-def patch_manifest(data, host, ticket, secret=None, grants=(), admin=None):
+def route_acl(g):
+    """The privileges the plugin's routes declare (`defaults: {_acl: [...]}`). The shop checks them on
+    each route of the plugin, as for its own (route.call); the app calls those routes as itself, so its
+    role must hold them: Shopware's as `entity:op`, the plugin's own (`commerce_operations:read`) as
+    additional privileges."""
+    found = set()
+    for n in g.nodes.values():
+        for r in n.config.get("routes") or []:
+            for p in ((r.get("defaults") or {}).get("_acl") or []):
+                if isinstance(p, str) and re.match(r"^[a-z0-9_.-]+:[a-z_]+$", p):
+                    found.add(p)
+    return sorted(found)
+
+
+def build_stamp(now=None):
+    """Minutes since 2026-01-01 (UTC): a fourth part of the app's version. The shop takes an app's new
+    permissions, webhooks and modules only when its version rises (app:refresh); a new build of the
+    same plugin version is a higher version (0.88.54 < 0.88.54.495360 < 0.88.55)."""
+    import time
+    return int(((now if now is not None else time.time()) - 1767225600) // 60)
+
+
+def patch_manifest(data, host, ticket, secret=None, grants=(), admin=None, stamp=None):
     root = ET.fromstring(data)
     ET.register_namespace("xsi", XSI)
+    version = root.find("meta/version")
+    if version is not None and re.match(r"^\d+\.\d+\.\d+$", (version.text or "").strip()):
+        version.text = "%s.%d" % (version.text.strip(), build_stamp() if stamp is None else stamp)
     modules = root.findall("admin/module")
     for module in modules:
         # the browser loads this address, not the shop: it may differ from the one the shop calls
@@ -722,7 +766,8 @@ def build(g, host, secret=None, grants=(), admin=None):
     files.update(bridge)
     source = compile_graph(g)
     res = (g.meta.get("resources") or "src/Resources/").rstrip("/")
-    inferred = reads(g, source) + mapping_grants(files.get("Resources/entities.xml")) + admin_reads(source, res) + sql_reads(source)
+    inferred = (reads(g, source) + mapping_grants(files.get("Resources/entities.xml")) + admin_reads(source, res) + sql_reads(source)
+                + migration_writes(source) + route_acl(g))
     files["manifest.xml"] = patch_manifest(files["manifest.xml"], host, ticket, secret, inferred + list(grants), admin)
     files["Resources/entities.xml"] = patch_entities(files.get("Resources/entities.xml"), ticket)
 

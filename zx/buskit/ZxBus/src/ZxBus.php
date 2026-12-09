@@ -21,9 +21,30 @@ use Zx\Bus\DependencyInjection\BusPass;
  */
 class ZxBus extends Plugin
 {
+    public function boot(): void
+    {
+        parent::boot();
+        $container = $this->container;
+        if ($container === null) {
+            return;
+        }
+        // stand-ins of the apps' plugin classes, found by name (a rule in a stored payload, a tax provider)
+        $file = $container->hasParameter('zx_bus.standins_file') ? (string) $container->getParameter('zx_bus.standins_file') : '';
+        $map = is_file($file) ? (array) require $file : [];
+        if ($map !== []) {
+            spl_autoload_register(static function (string $class) use ($map): void {
+                if (isset($map[$class]) && is_file($map[$class])) {
+                    require_once $map[$class];
+                }
+            });
+        }
+        Hooks\BusRule::$hooks = static fn (string $name): ?Hooks\RuleHook => $container->has('zx_bus.rule.' . $name) ? $container->get('zx_bus.rule.' . $name) : null;
+    }
+
     public function build(ContainerBuilder $container): void
     {
         parent::build($container);
-        $container->addCompilerPass(new BusPass());
+        // before the passes that collect tagged services (Twig's extensions, among others) look for them
+        $container->addCompilerPass(new BusPass(), \Symfony\Component\DependencyInjection\Compiler\PassConfig::TYPE_BEFORE_OPTIMIZATION, 100);
     }
 }

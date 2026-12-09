@@ -2483,6 +2483,54 @@ class LogicGraph(unittest.TestCase):
         [decorator] = [h for h in doc["hooks"] if h["hook"] == "service.decorate"]
         self.assertEqual(decorator["innerFirst"], ["calculate"])
 
+    def test_extension_points_called_by_tag_become_bus_hooks(self):
+        g, files = graph(os.path.join(ROOT, "tests", "fixtures", "ZxExtensions"))
+        doc = logic.build(g, files)
+        self.assertEqual(doc["unserved"], [])
+        by = {}
+        for h in doc["hooks"]:
+            by.setdefault(h["hook"], []).append(h)
+        [rule] = by["rule.match"]
+        self.assertEqual((rule["name"], rule["properties"]), ("zxCartWeight", {"weight": "float", "operator": "string"}))
+        [twig] = by["twig.call"]
+        self.assertEqual([(f["name"], f["method"], f["options"]) for f in twig["filters"]], [("zx_label", "label", {"is_safe": ["html"]})])
+        self.assertEqual([(f["name"], f["method"]) for f in twig["functions"]], [("zx_badge", "badge")])
+        self.assertEqual([(f["name"], f["method"]) for f in twig["tests"]], [("zx_heavy", "heavy")])
+        tagged = {h["class"].rsplit("\\", 1)[-1]: h for h in by["service.tagged"]}
+        self.assertEqual(sorted(tagged), ["FlatTaxProvider", "NoteAction"], "a rule and a Twig extension have hooks of their own")
+        self.assertEqual(tagged["FlatTaxProvider"]["type"], "Shopware\\Core\\Checkout\\Cart\\TaxProvider\\AbstractTaxProvider")
+        action = tagged["NoteAction"]
+        self.assertEqual(action["tags"], [{"name": "flow.action", "attrs": {"priority": 600, "key": "action.zx.note"}}])
+        self.assertEqual(action["constants"], {"getName": "action.zx.note", "requirements": ["Shopware\\Core\\Framework\\Event\\OrderAware"]},
+                         "literal answers stay in the shop")
+        self.assertIn("handleFlow", action["methods"])
+        routes = {h["route"]: h for h in by["route.call"]}
+        api = routes["api.action.zx_note"]
+        self.assertEqual((api["path"], api["methods"], api["scope"], api["action"]), ("/api/_action/zx-note/{orderId}", ["GET"], ["api"], "note"))
+        self.assertEqual(api["defaults"], {"_acl": ["order:read"]}, "the shop checks the route's ACL as declared")
+        self.assertEqual(api["requirements"], {"orderId": "[0-9a-f]{32}"})
+        self.assertEqual(hostgen.route_acl(g), ["order:read"], "the app calls the route as itself: its role holds what the route requires")
+        widget = routes["frontend.zx_note.widget"]
+        self.assertEqual((widget["scope"], widget["defaults"]), (["storefront"], {"XmlHttpRequest": True, "_httpCache": False}))
+
+    def test_rows_a_migration_writes_into_shopware_are_granted(self):
+        _, files = graph(os.path.join(ROOT, "tests", "fixtures", "ZxExtensions"))
+        grants = hostgen.migration_writes(files)
+        for op in ("read", "create", "update"):
+            self.assertIn("document_type:" + op, grants)
+            self.assertIn("document_type_translation:" + op, grants)
+        self.assertFalse([g for g in grants if g.startswith("zx_note")], "the plugin's own table stays in the host")
+
+    def test_each_build_is_a_higher_app_version(self):
+        manifest = b'<manifest><meta><name>X</name><version>1.2.3</version></meta></manifest>'
+        first = hostgen.patch_manifest(manifest, "http://h", "x", stamp=hostgen.build_stamp(1767225600 + 60 * 10))
+        later = hostgen.patch_manifest(manifest, "http://h", "x", stamp=hostgen.build_stamp(1767225600 + 60 * 11))
+        version = lambda xml: re.search(rb"<version>([^<]+)</version>", xml).group(1).decode()
+        self.assertEqual((version(first), version(later)), ("1.2.3.10", "1.2.3.11"))
+        key = lambda v: [int(p) for p in v.split(".")]
+        self.assertLess(key("1.2.3"), key(version(first)))
+        self.assertLess(key(version(later)), key("1.2.4"))
+
     def test_a_decorator_runs_inner_first_only_with_its_own_arguments(self):
         def analysis(first, params=("products", "context")):
             return {"classes": {"D": {"extends": "Shopware\\X", "properties": {"inner": "Shopware\\X"},

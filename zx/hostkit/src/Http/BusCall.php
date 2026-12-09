@@ -128,20 +128,31 @@ final class BusCall
         $channel->innerFirst = isset($payload['innerFirst']['method']) ? (array) $payload['innerFirst'] : null;
         $given = array_diff_key($objects, $channel->roots);
 
-        Host::useBus($channel);
+        // a route of the plugin runs as when the administration calls it in the host: its reads and
+        // writes go to the shop at once, not by rounds (a controller writes, then reads what it wrote)
+        $direct = ($hook['hook'] ?? null) === 'route.call';
+        Host::useBus($direct ? null : $channel);
         $ran = hrtime(true);
         $returned = null;
         $failure = null;
-        \Zx\Host\Remote\Replica::beginRound();
+        if (!$direct) {
+            \Zx\Host\Remote\Replica::beginRound();
+        }
         try {
             $returned = self::run($hook, $channel, $given);
-        } catch (Pending) {
+        } catch (Pending $p) {
+            if ($channel->needs === []) {
+                // nothing to ask for (a route runs once, without rounds): a part was left out, which is an error
+                $failure = new \RuntimeException('the plugin read a part of the shop\'s objects that was not sent: ' . $p->getMessage());
+            }
         } catch (\Throwable $e) {
             $failure = $e;
         } finally {
             Host::useBus(null);
             // what the plugin wrote to its tables stands only for the round that answers
-            \Zx\Host\Remote\Replica::endRound($channel->needs === [] && $failure === null);
+            if (!$direct) {
+                \Zx\Host\Remote\Replica::endRound($channel->needs === [] && $failure === null);
+            }
         }
         $pluginMs = (hrtime(true) - $ran) / 1e6;
         if ($channel->needs !== []) {
@@ -169,6 +180,9 @@ final class BusCall
     private static function run(array $hook, BusChannel $channel, array $given): mixed
     {
         $linker = Host::linker();
+        if (($hook['hook'] ?? null) === 'rule.match') {
+            return self::rule($hook, $given);
+        }
         $service = (string) ($hook['service'] ?? '');
         if ($service === '' || !$linker->has($service)) {
             throw new Refused(404, 'The plugin has no service ' . $service . '.');
@@ -210,8 +224,65 @@ final class BusCall
                 $channel->arguments = array_values($arguments);
 
                 return $object->$method(...array_values($arguments));
+            case 'service.tagged':
+                // a service of the plugin the shop found under a tag: called as the shop called its stand-in
+                $method = (string) ($hook['method'] ?? '');
+                $arguments = [];
+                foreach ($given + $roots as $name => $value) {
+                    $arguments[(int) substr((string) $name, 1)] = $value;
+                }
+                ksort($arguments);
+
+                return $object->$method(...array_values($arguments));
+            case 'twig.call':
+                $method = (string) ($hook['method'] ?? '');
+                $arguments = [];
+                foreach ($given as $name => $value) {
+                    $arguments[(int) substr((string) $name, 1)] = $value;
+                }
+                ksort($arguments);
+                if (!empty($hook['callable']['needsEnvironment'])) {
+                    array_unshift($arguments, $linker->get('twig'));
+                }
+
+                return $object->$method(...array_values($arguments));
+            case 'route.call':
+                return RouteRun::run($hook, $given['request'], $given['context'] ?? null);
         }
         throw new Refused(422, 'The host does not run hooks of kind ' . ($hook['hook'] ?? '?') . '.');
+    }
+
+    /**
+     * A rule condition of the plugin: its class, with the values the merchant gave it, matches the
+     * scope the shop evaluates; or says which fields it has and how the rule builder shows them.
+     *
+     * @param array<string, mixed> $hook
+     * @param array<string, mixed> $given
+     */
+    private static function rule(array $hook, array $given): mixed
+    {
+        $class = (string) ($hook['class'] ?? '');
+        if (!is_a($class, \Shopware\Core\Framework\Rule\Rule::class, true)) {
+            throw new Refused(422, $class . ' is not a rule.');
+        }
+        $rule = new $class();
+        switch ($hook['method'] ?? 'match') {
+            case 'getConstraints':
+                $out = [];
+                foreach ($rule->getConstraints() as $field => $constraints) {
+                    foreach ((array) $constraints as $constraint) {
+                        $out[$field][] = ['class' => $constraint::class, 'props' => json_decode((string) json_encode(get_object_vars($constraint), \JSON_PARTIAL_OUTPUT_ON_ERROR), true)];
+                    }
+                }
+
+                return $out;
+            case 'getConfig':
+                return $rule->getConfig()?->getData();
+            default:
+                $rule->assign((array) ($given['values'] ?? []));
+
+                return $rule->match($given['scope']);
+        }
     }
 
     /** The customer of the hook: where the Store API is to be asked as them. @param array<string, mixed> $objects */

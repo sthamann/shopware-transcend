@@ -111,6 +111,9 @@ final class Rebuild
         if (isset($node['q'])) {
             return $this->request($node, $path);
         }
+        if (isset($node['h'])) {
+            return $this->keep($node, $this->response((array) $node['h'], $path), $path);
+        }
         if (isset($node['o'])) {
             return $this->object($node, $path);
         }
@@ -154,10 +157,46 @@ final class Rebuild
     }
 
     /** @param list<int|string> $path */
+    /** @param array<string, mixed> $h @param list<int|string> $path */
+    private function response(array $h, array $path): \Symfony\Component\HttpFoundation\Response
+    {
+        $status = (int) ($h['s'] ?? 200);
+        $headers = (array) ($h['hd'] ?? []);
+        $response = match ($h['k'] ?? 'plain') {
+            'redirect' => new \Symfony\Component\HttpFoundation\RedirectResponse((string) ($h['u'] ?? '/'), $status, $headers),
+            'store' => new \Shopware\Core\System\SalesChannel\StoreApiResponse($this->storeObject($h, $path)),
+            'json' => \Symfony\Component\HttpFoundation\JsonResponse::fromJsonString((string) $this->value($h['c'] ?? '', [...$path, 'content']), $status, $headers),
+            default => new \Symfony\Component\HttpFoundation\Response((string) $this->value($h['c'] ?? '', [...$path, 'content']), $status, $headers),
+        };
+        if (($h['k'] ?? '') === 'store') {
+            $response->setStatusCode($status);
+            foreach ($headers as $name => $values) {
+                $response->headers->set((string) $name, $values);
+            }
+        }
+        foreach ((array) ($h['ck'] ?? []) as $cookie) {
+            $response->headers->setCookie(\Symfony\Component\HttpFoundation\Cookie::fromString((string) $cookie));
+        }
+
+        return $response;
+    }
+
+    /** @param array<string, mixed> $h @param list<int|string> $path */
+    private function storeObject(array $h, array $path): \Shopware\Core\Framework\Struct\Struct
+    {
+        $object = $this->value($h['o'] ?? null, [...$path, 'object']);
+        if (!$object instanceof \Shopware\Core\Framework\Struct\Struct) {
+            throw WireError::at($path, 'a Store API response without a struct');
+        }
+
+        return $object;
+    }
+
     private function request(array $node, array $path): Request
     {
         $q = (array) $node['q'];
-        $request = Request::create((string) $q['u'], (string) $q['m'], (array) $q['p'], (array) $q['c']);
+        $content = isset($q['b']) ? $this->value($q['b'], [...$path, 'content']) : null;
+        $request = Request::create((string) $q['u'], (string) $q['m'], (array) $q['p'], (array) $q['c'], [], [], \is_string($content) && $content !== '' ? $content : null);
         $this->keep($node, $request, $path);
         $request->headers->replace((array) $q['h']);
         $request->query->replace((array) $q['g']);

@@ -154,9 +154,15 @@ class Bus implements ResetInterface
             }
             $all = $given + $roots;
             $id = (string) ($hook['handler'] ?? ($hook['hook'] . ':' . ($hook['service'] ?? '')));
+            // one handler, several methods (a decorated service, a Twig extension's filters): each its own
+            if (isset($hook['method']) && \is_string($hook['method'])) {
+                $id .= '#' . $hook['method'] . (\is_array($hook['callable'] ?? null) ? ':' . ($hook['callable']['name'] ?? '') : '');
+            }
             $callKey = hash("xxh128", $id . "\0" . json_encode($full, \JSON_PRESERVE_ZERO_FRACTION | \JSON_UNESCAPED_SLASHES));
             // what crosses: the view, with large objects outside the places this hook reads as ghosts
-            $lazy = new Lazy($full, $this->wanted($id), fn (string $class): bool => self::ghostable($class));
+            // a route's request and context are read whole by the controller: nothing is left out
+            $whole = ($registration['hook']['hook'] ?? null) === 'route.call';
+            $lazy = new Lazy($full, $this->wanted($id), fn (string $class): bool => !$whole && self::ghostable($class));
             $parts = array_map(static fn ($v) => (string) json_encode($v, \JSON_PRESERVE_ZERO_FRACTION | \JSON_UNESCAPED_SLASHES), $lazy->view());
             $hashes = array_map('sha1', $parts);
             $log['ghosts'] = \count($lazy->ghosts());
@@ -552,6 +558,10 @@ class Bus implements ResetInterface
     private function done(Outcome $outcome, int $started): Outcome
     {
         $log = $outcome->log + ['ok' => $outcome->ok, 'problem' => $outcome->problem, 'ms' => round((hrtime(true) - $started) / 1e6, 3)];
+        // a plain answer (a rule's match, a filter's string) is worth seeing; anything else by its type only
+        $returned = $outcome->returned;
+        $log['returned'] = \is_bool($returned) || \is_int($returned) || $returned === null ? $returned
+            : (\is_string($returned) ? (\strlen($returned) <= 40 ? $returned : 'string(' . \strlen($returned) . ')') : get_debug_type($returned));
         $log['hostMs'] = round((float) $log['hostMs'], 3);
         $log['pluginMs'] = round((float) $log['pluginMs'], 3);
         $this->client->log($log);

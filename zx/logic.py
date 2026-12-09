@@ -470,7 +470,8 @@ def _services(graph):
         for t in (svc.get("tag") if isinstance(svc.get("tag"), list) else [svc.get("tag")] if svc.get("tag") else []):
             if isinstance(t, dict):
                 prio = t.get("@priority")
-                tags.append({"name": t.get("@name"), "priority": int(prio) if isinstance(prio, str) and re.match(r"^-?\d+$", prio) else (prio if isinstance(prio, int) else 0)})
+                tags.append({"name": t.get("@name"), "priority": int(prio) if isinstance(prio, str) and re.match(r"^-?\d+$", prio) else (prio if isinstance(prio, int) else 0),
+                             "attrs": {k[1:]: v for k, v in t.items() if k.startswith("@") and k not in ("@name",) and isinstance(v, (str, int, float, bool))}})
             elif isinstance(t, str):
                 tags.append({"name": t, "priority": 0})
         for t in di.get("tags") or []:
@@ -527,7 +528,9 @@ def entry_points(graph, analysis, services):
         if "controller" in roles:
             for r in cfg.get("routes") or []:
                 eps.append({"kind": "route", "route": r.get("name"), "path": r.get("path"), "scope": r.get("scope"),
-                            "class": cls, "method": r.get("method"), "service": svc.get("id", cls), "timing": "sync"})
+                            "methods": r.get("methods") or [], "defaults": r.get("defaults") or {},
+                            "requirements": r.get("requirements") or {}, "class": cls, "method": r.get("method"),
+                            "service": svc.get("id", cls), "timing": "sync"})
         if "decorator" in roles:
             for m, info in methods.items():
                 if m != "__construct" and info.get("visibility") == "public" and m != "getDecorated":
@@ -544,14 +547,131 @@ def entry_points(graph, analysis, services):
                         "service": svc.get("id", cls), "timing": "sync"})
         if "rule" in roles and "match" in methods:
             eps.append({"kind": "rule", "class": cls, "method": "match", "service": svc.get("id", cls), "timing": "sync"})
-        if "cms-resolver" in roles and "enrich" in methods:
-            eps.append({"kind": "cms.resolve", "class": cls, "method": "enrich", "service": svc.get("id", cls), "timing": "sync"})
-        if "flow-action" in roles and "handleFlow" in methods:
-            eps.append({"kind": "flow.action", "class": cls, "method": "handleFlow", "service": svc.get("id", cls), "timing": "async"})
-        if "payment-handler" in roles:
-            for m in ("pay", "finalize", "validate", "capture", "refund", "recurring"):
-                if m in methods:
-                    eps.append({"kind": "payment." + m, "class": cls, "method": m, "service": svc.get("id", cls), "timing": "sync"})
+        shop_tags = [t for t in svc.get("tags") or [] if _shop_tag(t["name"])]
+        stype = _shop_type(cls, analysis)
+        if shop_tags and stype and "rule" not in roles and "twig-extension" not in roles:
+            for m in _type_methods(cls, analysis):
+                eps.append({"kind": "tagged", "class": cls, "method": m, "service": svc.get("id", cls), "timing": "sync",
+                            "type": stype, "tags": shop_tags})
+    return eps
+
+
+# Tags through which Shopware's container hands a plugin's service to code of its own that runs in the
+# request. Every other tag of a service that implements a type of Shopware is a place where the shop
+# calls the plugin (document renderers, flow actions, payment handlers, CMS resolvers, cart validators,
+# line item factories, tax providers, sitemap providers, SEO URL routes, ...): a proxy stands there.
+HOST_TAGS = {"controller.service_arguments", "kernel.event_subscriber", "kernel.event_listener", "console.command",
+             "shopware.scheduled.task", "messenger.message_handler", "kernel.reset", "shopware.entity.definition",
+             "shopware.entity.extension", "shopware.cart.processor", "shopware.cart.collector", "twig.extension",
+             "shopware.rule.definition", "controller.argument_value_resolver", "routing.loader", "validator.constraint_validator",
+             "serializer.normalizer", "serializer.encoder", "shopware.feature"}
+
+
+def _shop_tag(name):
+    name = str(name or "")
+    return bool(name) and name not in HOST_TAGS and not name.startswith(("monolog.", "container.", "kernel.", "console.", "messenger.", "doctrine."))
+
+
+def _shop_type(cls, analysis):
+    """The type of Shopware the shop knows the service by: the class it extends or the interface it
+    implements, followed up through the plugin's own classes."""
+    classes = analysis.get("classes") or {}
+    seen = set()
+    todo = [cls]
+    while todo:
+        c = todo.pop(0)
+        if c in seen:
+            continue
+        seen.add(c)
+        info = classes.get(c) or {}
+        for t in [info.get("extends")] + list(info.get("implements") or []):
+            if not t:
+                continue
+            if str(t).startswith("Shopware\\") and not str(t).endswith(("EventSubscriberInterface", "ResetInterface")):
+                return t
+            if t in classes:
+                todo.append(t)
+    return None
+
+
+def _type_methods(cls, analysis):
+    """The public methods of the plugin's class that the shop may call: what it declares, without the
+    constructor and magic methods."""
+    info = (analysis.get("classes") or {}).get(cls) or {}
+    return sorted(m for m, i in (info.get("methods") or {}).items()
+                  if i.get("visibility") == "public" and not m.startswith("__"))
+
+
+def _literal_value(desc, consts):
+    """A constant return value as JSON, or KeyError: a literal, ::class, a class constant, a list of those."""
+    if isinstance(desc, dict) and desc.get("kind") == "value":
+        desc = desc.get("value")
+    if desc is None or isinstance(desc, (str, int, float, bool)):
+        return desc
+    if isinstance(desc, dict):
+        if "class" in desc and len(desc) == 1:
+            return desc["class"]
+        if "const" in desc and desc["const"] in consts:
+            return consts[desc["const"]]
+        if "array" in desc and "keys" not in desc:
+            return [_literal_value(v, consts) for v in desc["array"]]
+        if "array" in desc and "keys" in desc:
+            return {str(k): _literal_value(v, consts) for k, v in zip(desc["keys"], desc["array"])}
+    raise KeyError("not a constant")
+
+
+def _constant_methods(cls, analysis, consts):
+    """Methods without parameters that return the same literal each time (getName, supports, getType,
+    requirements): the shop answers them itself, without asking the host."""
+    out = {}
+    for m, info in (((analysis.get("classes") or {}).get(cls) or {}).get("methods") or {}).items():
+        values = info.get("returnValues") or []
+        if info.get("visibility") != "public" or info.get("params") or len(values) != 1 or info.get("calls"):
+            continue
+        try:
+            out[m] = _literal_value(values[0], consts)
+        except KeyError:
+            continue
+    return out
+
+
+def _twig_callables(cls, analysis, findings, handler):
+    """What a Twig extension adds: filters, functions and tests, with the method of the extension each
+    one calls and its options (is_safe, needs_environment, needs_context, ...)."""
+    out = {"filters": [], "functions": [], "tests": []}
+    methods = ((analysis.get("classes") or {}).get(cls) or {}).get("methods") or {}
+    for getter, key, klass in (("getFilters", "filters", "TwigFilter"), ("getFunctions", "functions", "TwigFunction"), ("getTests", "tests", "TwigTest")):
+        for new in (methods.get(getter) or {}).get("new") or []:
+            if short(new.get("class")) != klass:
+                continue
+            args = new.get("args") or []
+            name = args[0].get("value") if args and isinstance(args[0], dict) else None
+            target = args[1].get("value") if len(args) > 1 and isinstance(args[1], dict) else None
+            method = None
+            if isinstance(target, dict) and isinstance(target.get("array"), list) and len(target["array"]) == 2 and isinstance(target["array"][1], str):
+                method = target["array"][1]
+            options = {}
+            if len(args) > 2 and isinstance(args[2], dict):
+                try:
+                    options = _literal_value(args[2], {})
+                except KeyError:
+                    options = {}
+            if not isinstance(name, str) or method is None:
+                findings.append({"code": "TWIG_CALLABLE_UNREAD", "handler": handler, "getter": getter,
+                                 "detail": "a %s whose name or method is not a literal [$this, 'method']" % klass})
+                continue
+            out[key].append({"name": name, "method": method, "options": options if isinstance(options, dict) else {}})
+    return out
+
+
+def _rule_meta(cls, analysis, consts):
+    info = (analysis.get("classes") or {}).get(cls) or {}
+    name = (info.get("constants") or {}).get("RULE_NAME")
+    if not isinstance(name, str):
+        name = consts.get(cls + "::RULE_NAME")
+    props = {k: v for k, v in (info.get("properties") or {}).items() if not k.startswith("_")}
+    return name, props
+
     return eps
 
 
@@ -566,7 +686,8 @@ def _dedupe(items):
 
 
 # The hooks the bus serves, and the hook each synchronous entry point needs.
-SERVED_HOOKS = ("cart.process", "cart.collect", "event.sync", "service.decorate")
+SERVED_HOOKS = ("cart.process", "cart.collect", "event.sync", "service.decorate", "service.tagged", "rule.match",
+                "twig.call", "route.call")
 
 
 def _hook_of(ep):
@@ -576,7 +697,7 @@ def _hook_of(ep):
         return "event.sync:" + str(ep.get("event"))
     if ep["kind"] == "decorator":
         return "service.decorate:" + str(ep.get("decorates"))
-    return ep["kind"]
+    return {"tagged": "service.tagged", "rule": "rule.match", "twig": "twig.call", "route": "route.call"}.get(ep["kind"], ep["kind"])
 
 
 def _config_domains(reads):
@@ -817,6 +938,43 @@ def build(graph, files, analysis=None):
                 reg["methods"] = [ep["method"]]
                 reg["innerFirst"] = [m for m in [ep["method"]] if _inner_first(ep["class"], m, reg["type"], analysis)]
                 reg["handler"] = "decorator:%s" % ep["class"]
+            elif kind == "service.tagged":
+                same = [x for x in hooks if x["hook"] == kind and x["service"] == ep["service"]]
+                if same:
+                    same[0]["methods"] = sorted(set(same[0]["methods"] + [ep["method"]]))
+                    same[0]["money"] = same[0]["money"] or reg["money"]
+                    same[0]["failure"] = "closed" if same[0]["money"] else same[0]["failure"]
+                    same[0]["reads"]["config"] = sorted(set(same[0]["reads"]["config"] + reg["reads"]["config"]))
+                    same[0]["reads"]["entities"] = sorted(set(same[0]["reads"]["entities"] + reg["reads"]["entities"]))
+                    continue
+                reg["type"] = ep["type"]
+                reg["tags"] = [{"name": t["name"], "attrs": dict(t.get("attrs") or {}, **({"priority": t["priority"]} if t.get("priority") else {}))}
+                               for t in ep["tags"]]
+                reg["methods"] = [ep["method"]]
+                reg["constants"] = _constant_methods(ep["class"], analysis, consts)
+                reg["handler"] = "tagged:%s" % ep["class"]
+            elif kind == "rule.match":
+                name, props = _rule_meta(ep["class"], analysis, consts)
+                if not name:
+                    unserved.append({"hook": kind, "handler": h["id"], "reason": "the rule's RULE_NAME is not a literal"})
+                    continue
+                reg["name"] = name
+                reg["properties"] = props
+                reg["failure"] = "open"
+            elif kind == "twig.call":
+                reg.update(_twig_callables(ep["class"], analysis, findings, h["id"]))
+                if not (reg["filters"] or reg["functions"] or reg["tests"]):
+                    unserved.append({"hook": kind, "handler": h["id"], "reason": "no filter, function or test could be read"})
+                    continue
+            elif kind == "route.call":
+                reg["route"] = ep.get("route")
+                reg["path"] = ep.get("path")
+                reg["methods"] = list(ep.get("methods") or [])
+                reg["scope"] = list(ep.get("scope") or [])
+                reg["action"] = ep["method"]
+                reg["defaults"] = dict(ep.get("defaults") or {})
+                reg["requirements"] = dict(ep.get("requirements") or {})
+                reg["budgetMs"] = 10000
             hooks.append(reg)
         else:
             entry = {"hook": hook, "handler": h["id"], "reason": "the bus has no %s hook yet" % kind}

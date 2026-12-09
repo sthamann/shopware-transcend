@@ -1,0 +1,13 @@
+{
+    "name": "zx/extensions",
+    "description": "A plugin with one of each extension point the shop calls by tag: a rule, a Twig extension, a tax provider, a flow action, routes and a migration that writes rows of Shopware",
+    "type": "shopware-platform-plugin",
+    "version": "1.0.0",
+    "license": "MIT",
+    "require": {"shopware/core": "~6.7.0"},
+    "autoload": {"psr-4": {"Zx\\Extensions\\": "src/"}},
+    "extra": {
+        "shopware-plugin-class": "Zx\\Extensions\\ZxExtensions",
+        "label": {"de-DE": "ZX Erweiterungen", "en-GB": "ZX extensions"}
+    }
+}

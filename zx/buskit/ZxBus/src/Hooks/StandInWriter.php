@@ -1,0 +1,129 @@
+<?php declare(strict_types=1);
+
+namespace Zx\Bus\Hooks;
+
+use Symfony\Component\VarExporter\ProxyHelper;
+
+/**
+ * Writes the shop's stand-in for a class of a plugin that the shop calls: a service under a tag
+ * (document renderer, flow action, payment handler, CMS resolver, cart validator, tax provider, ...) or
+ * a rule condition. The stand-in has the plugin's own class name, because the shop finds such classes
+ * by name (a tax provider by its class, a rule in a stored payload, a payment method by its handler)
+ * and because an object of it that crosses the wire is then built as the plugin's class in the host.
+ *
+ * A method that returns the same literal each time (getName, supports, requirements) is answered by
+ * the stand-in itself; every other method the plugin's class has goes to the host.
+ */
+final class StandInWriter
+{
+    /**
+     * @param list<string> $methods
+     * @param array<string, mixed> $constants
+     *
+     * @return string the file
+     */
+    public static function service(string $class, string $type, array $methods, array $constants, string $directory): string
+    {
+        $type = ltrim($type, '\\');
+        $r = new \ReflectionClass($type);
+        [$namespace, $short] = self::split($class);
+        $lines = self::head($namespace, 'the plugin\'s ' . $type . ', answered by its app');
+        $lines[] = 'class ' . $short . ($r->isInterface() ? ' implements \\' : ' extends \\') . $type;
+        $lines[] = '{';
+        $lines[] = '    public function __construct(private readonly \\' . TaggedHook::class . ' $zxHook)';
+        $lines[] = '    {';
+        $lines[] = '    }';
+        $names = [];
+        foreach ($r->getMethods() as $method) {
+            $names[$method->getName()] = $method;
+        }
+        foreach ($names as $name => $method) {
+            if ($method->isFinal() || $method->isPrivate() || $method->isConstructor() || $method->isDestructor() || str_starts_with($name, '__')) {
+                continue;
+            }
+            $returns = self::returns($method);
+            if (\array_key_exists($name, $constants)) {
+                $body = $returns ? 'return ' . var_export($constants[$name], true) . ';' : 'return;';
+            } elseif ($method->isStatic()) {
+                if (!$method->isAbstract()) {
+                    continue;
+                }
+                $body = 'throw new \LogicException(' . var_export($class . '::' . $name . ' is static and not a literal: the shop cannot ask the app for it', true) . ');';
+            } elseif (\in_array($name, $methods, true)) {
+                $body = ($returns ? 'return ' : '') . '$this->zxHook->call(__FUNCTION__, \func_get_args());';
+            } elseif ($method->isAbstract()) {
+                $body = 'throw new \LogicException(' . var_export($class . ' has no ' . $name, true) . ');';
+            } else {
+                continue; // Shopware's own implementation stands
+            }
+            $lines[] = '';
+            $lines[] = '    ' . ProxyHelper::exportSignature($method, true);
+            $lines[] = '    {';
+            $lines[] = '        ' . $body;
+            $lines[] = '    }';
+        }
+        $lines[] = '}';
+
+        return self::save($class, $lines, $directory);
+    }
+
+    /**
+     * A rule condition: the plugin's rule name and fields, its match asked of the host.
+     *
+     * @param array<string, string|null> $properties
+     */
+    public static function rule(string $class, string $name, array $properties, string $directory): string
+    {
+        [$namespace, $short] = self::split($class);
+        $lines = self::head($namespace, 'the plugin\'s rule condition ' . $name . ', matched by its app');
+        $lines[] = 'class ' . $short . ' extends \\' . BusRule::class;
+        $lines[] = '{';
+        $lines[] = '    public const RULE_NAME = ' . var_export($name, true) . ';';
+        $base = (new \ReflectionClass(\Shopware\Core\Framework\Rule\Rule::class));
+        foreach ($properties as $property => $type) {
+            if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', (string) $property) || $base->hasProperty((string) $property)) {
+                continue;
+            }
+            $lines[] = '';
+            $lines[] = '    protected $' . $property . ';';
+        }
+        $lines[] = '}';
+
+        return self::save($class, $lines, $directory);
+    }
+
+    /** @return array{0: string, 1: string} */
+    private static function split(string $class): array
+    {
+        $class = ltrim($class, '\\');
+        $at = strrpos($class, '\\');
+        if ($at === false || !preg_match('/^[A-Za-z_][A-Za-z0-9_\\\\]*$/', $class)) {
+            throw new \InvalidArgumentException('not a class name: ' . $class);
+        }
+
+        return [substr($class, 0, $at), substr($class, $at + 1)];
+    }
+
+    /** @return list<string> */
+    private static function head(string $namespace, string $what): array
+    {
+        return ['<?php declare(strict_types=1);', '', 'namespace ' . $namespace . ';', '', '// Generated by the ZX bus: ' . $what . '.', ''];
+    }
+
+    private static function returns(\ReflectionMethod $method): bool
+    {
+        $type = $method->getReturnType();
+
+        return !($type instanceof \ReflectionNamedType && \in_array($type->getName(), ['void', 'never'], true));
+    }
+
+    /** @param list<string> $lines */
+    private static function save(string $class, array $lines, string $directory): string
+    {
+        $file = rtrim($directory, '/') . '/standin/' . str_replace('\\', '_', ltrim($class, '\\')) . '.php';
+        @mkdir(\dirname($file), 0775, true);
+        file_put_contents($file, implode("\n", $lines) . "\n");
+
+        return $file;
+    }
+}

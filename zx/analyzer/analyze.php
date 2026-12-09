@@ -235,11 +235,17 @@ function literal(Node $e): mixed
     }
     if ($e instanceof Expr\Array_) {
         $items = [];
+        $keys = [];
         foreach ($e->items as $item) {
             if ($item === null) {
                 continue;
             }
             $items[] = literal($item->value);
+            $keys[] = $item->key === null ? null : literal($item->key);
+        }
+        // a map keeps its keys alongside (options of a Twig filter, a rule's constraints by field)
+        if (array_filter($keys, static fn ($k) => $k !== null) !== []) {
+            return ['array' => $items, 'keys' => $keys];
         }
 
         return ['array' => $items];

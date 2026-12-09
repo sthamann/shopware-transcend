@@ -152,6 +152,22 @@ try {
     check('the shop builds no class that is not a struct', true, $e->getMessage());
 }
 
+// a route's request crosses with its body; its answer comes back as the response the controller gave
+$wire = static fn (mixed $v) => (new Rebuild(new ShopPolicy($none)))->value(json_decode((string) json_encode((new Tree())->node($v, ['x']), JSON_PRESERVE_ZERO_FRACTION), true), ['x']);
+$request = \Symfony\Component\HttpFoundation\Request::create('/pickghost/3pl/data?x=1', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], '{"code":"abc"}');
+$back = $wire($request);
+check('a request crosses with its body', $back instanceof \Symfony\Component\HttpFoundation\Request && $back->getContent() === '{"code":"abc"}' && $back->query->get('x') === '1' && $back->getMethod() === 'POST');
+$json = new \Symfony\Component\HttpFoundation\JsonResponse(['error' => 'Unknown access code'], 403, ['Cache-Control' => 'no-store']);
+$json->headers->setCookie(\Symfony\Component\HttpFoundation\Cookie::create('zx', 'v1'));
+$back = $wire($json);
+check('a JSON response comes back with status, headers and cookies', $back instanceof \Symfony\Component\HttpFoundation\JsonResponse && $back->getStatusCode() === 403
+    && json_decode((string) $back->getContent(), true) === ['error' => 'Unknown access code'] && str_contains((string) $back->headers->get('Cache-Control'), 'no-store')
+    && ($back->headers->getCookies()[0] ?? null)?->getValue() === 'v1', $back::class);
+$back = $wire(new \Symfony\Component\HttpFoundation\RedirectResponse('/account', 302));
+check('a redirect comes back as a redirect', $back instanceof \Symfony\Component\HttpFoundation\RedirectResponse && $back->getTargetUrl() === '/account' && $back->getStatusCode() === 302);
+$back = $wire(new \Symfony\Component\HttpFoundation\Response('<p>x</p>', 200, ['Content-Type' => 'text/html; charset=utf-8']));
+check('a page comes back as a page', $back instanceof \Symfony\Component\HttpFoundation\Response && $back->getContent() === '<p>x</p>' && str_starts_with((string) $back->headers->get('Content-Type'), 'text/html'));
+
 // a value class of Shopware that is no struct (a stock decorator returns one) is built; a service of Shopware is not
 $stock = (new Rebuild(new ShopPolicy($none)))->value(['o' => 'Shopware\\Core\\Content\\Product\\Stock\\StockDataCollection', 'id' => 1, 'p' => []], ['x']);
 check('a value class of Shopware that is no struct is built', $stock instanceof \Shopware\Core\Content\Product\Stock\StockDataCollection, $stock::class);

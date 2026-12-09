@@ -100,6 +100,9 @@ final class Tree
         if ($value instanceof Request) {
             return ['q' => $this->request($value, $path), 'id' => $id];
         }
+        if ($value instanceof \Symfony\Component\HttpFoundation\Response) {
+            return ['h' => $this->response($value, $path), 'id' => $id];
+        }
         if (Opaque::is($value)) {
             return ['x' => $value::class, 'id' => $id];
         }
@@ -130,6 +133,38 @@ final class Tree
     }
 
     /** @param list<int|string> $path */
+    /**
+     * A response is data on the wire: its status, headers, cookies and body. A redirect keeps its target,
+     * a Store API response the object the shop encodes; a streamed or file response is read whole.
+     *
+     * @param list<int|string> $path
+     *
+     * @return array<string, mixed>
+     */
+    private function response(\Symfony\Component\HttpFoundation\Response $response, array $path): array
+    {
+        $out = ['s' => $response->getStatusCode(), 'hd' => $response->headers->allPreserveCaseWithoutCookies(),
+            'ck' => array_map('strval', $response->headers->getCookies())];
+        if ($response instanceof \Symfony\Component\HttpFoundation\RedirectResponse) {
+            $out['k'] = 'redirect';
+            $out['u'] = $response->getTargetUrl();
+        } elseif ($response instanceof \Shopware\Core\System\SalesChannel\StoreApiResponse) {
+            $out['k'] = 'store';
+            $out['o'] = $this->node($response->getObject(), [...$path, 'object']);
+        } elseif ($response instanceof \Symfony\Component\HttpFoundation\BinaryFileResponse) {
+            $out['c'] = $this->node((string) file_get_contents($response->getFile()->getPathname()), [...$path, 'content']);
+        } elseif ($response instanceof \Symfony\Component\HttpFoundation\StreamedResponse) {
+            ob_start();
+            $response->sendContent();
+            $out['c'] = $this->node((string) ob_get_clean(), [...$path, 'content']);
+        } else {
+            $out['k'] = $response instanceof \Symfony\Component\HttpFoundation\JsonResponse ? 'json' : 'plain';
+            $out['c'] = $this->node((string) $response->getContent(), [...$path, 'content']);
+        }
+
+        return $out;
+    }
+
     private function request(Request $request, array $path): array
     {
         $attributes = [];
@@ -138,7 +173,8 @@ final class Tree
         }
 
         return ['m' => $request->getMethod(), 'u' => $request->getUri(), 'g' => $request->query->all(), 'p' => $request->request->all(),
-            'h' => $request->headers->all(), 'c' => $request->cookies->all(), 'a' => $attributes];
+            'h' => $request->headers->all(), 'c' => $request->cookies->all(), 'a' => $attributes,
+            'b' => $this->node((string) $request->getContent(), [...$path, 'content'])];
     }
 
     /** Several roots with one numbering. @param array<string, mixed> $roots @return array<string, mixed> */
