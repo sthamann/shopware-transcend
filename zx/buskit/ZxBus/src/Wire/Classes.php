@@ -86,6 +86,87 @@ final class Classes
     /** Properties that only cache what can be worked out again, filled when they are first read. */
     private const CACHES = ['Shopware\Core\Framework\DataAbstractionLayer\Entity::_fieldVisibility' => true];
 
+    /** @var array<class-string, array<string, string>> */
+    private static array $mangled = [];
+
+    /** @var array<class-string, array<string, array{0: class-string, 1: string, 2: bool, 3: bool}>> */
+    private static array $slots = [];
+
+    /** @var array<class-string, \ReflectionClass<object>> */
+    private static array $reflections = [];
+
+    /**
+     * The carried properties of a class by the key PHP gives them in get_mangled_object_vars() (name,
+     * "\0*\0name" for a protected one, "\0Class\0name" for a private one): reading an object's properties
+     * in one call instead of one reflection call each. Only what carried() takes is in it.
+     *
+     * @return array<string, string> mangled key -> wire key
+     */
+    public static function mangled(string $class, bool $throwable): array
+    {
+        if (isset(self::$mangled[$class])) {
+            return self::$mangled[$class];
+        }
+        $out = [];
+        foreach (self::properties($class) as $key => $p) {
+            if (isset(self::CACHES[$key]) || ($throwable && $p->getName() === 'trace')) {
+                continue;
+            }
+            $mangled = match (true) {
+                $p->isPrivate() => "\0" . $p->getDeclaringClass()->getName() . "\0" . $p->getName(),
+                $p->isProtected() => "\0*\0" . $p->getName(),
+                default => $p->getName(),
+            };
+            $out[$mangled] = $key;
+        }
+
+        return self::$mangled[$class] = $out;
+    }
+
+    /**
+     * How to write each property of a class: declaring class, name, whether PHP itself declares it, whether
+     * it may be null.
+     *
+     * @return array<string, array{0: class-string, 1: string, 2: bool, 3: bool}>
+     */
+    public static function slots(string $class): array
+    {
+        if (isset(self::$slots[$class])) {
+            return self::$slots[$class];
+        }
+        $out = [];
+        foreach (self::properties($class) as $key => $p) {
+            $type = $p->getType();
+            $out[$key] = [$p->getDeclaringClass()->getName(), $p->getName(), $p->getDeclaringClass()->isInternal(), $type === null || $type->allowsNull()];
+        }
+
+        return self::$slots[$class] = $out;
+    }
+
+    /** A new object of the class, without its constructor. */
+    public static function blank(string $class): object
+    {
+        return (self::$reflections[$class] ??= new \ReflectionClass($class))->newInstanceWithoutConstructor();
+    }
+
+    /**
+     * Writes several properties at once: one call into each declaring class's scope instead of one per
+     * property. A value the property's type does not take throws a TypeError naming it (assign()).
+     *
+     * @param array<class-string, array<string, mixed>> $byClass declaring class -> name -> value
+     */
+    public static function assignAll(object $object, array $byClass): void
+    {
+        foreach ($byClass as $declaring => $values) {
+            $writer = self::$writers[$declaring . '*'] ??= \Closure::bind(static function (object $o, array $values): void {
+                foreach ($values as $name => $v) {
+                    $o->$name = $v;
+                }
+            }, null, $declaring);
+            $writer($object, $values);
+        }
+    }
+
     public static function property(object $object, string $key): ?\ReflectionProperty
     {
         return self::properties(self::name($object))[$key] ?? null;

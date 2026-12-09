@@ -120,8 +120,13 @@ class Bus implements ResetInterface
     /** @var array<string, array{app: string, what: string, problem: ?string, at: int}>|null */
     private ?array $degraded = null;
 
-    /** @param array{app: string, url: string, hook: array<string, mixed>} $registration */
-    private function settle(array $registration, Outcome $outcome): void
+    /**
+     * A fail-closed hook took part (or not): it stops pausing orders, or starts to. Public for a hook
+     * that ran inside a bundle, whose own registration is not the one that was called.
+     *
+     * @param array{app: string, url: string, hook: array<string, mixed>} $registration
+     */
+    public function settle(array $registration, Outcome $outcome): void
     {
         $what = (string) ($registration['hook']['handler'] ?? $registration['hook']['service'] ?? '?');
         $known = $this->degraded();
@@ -179,20 +184,21 @@ class Bus implements ResetInterface
             }
 
             // 3. check, dry run, apply
+            $checked = hrtime(true);
             $ops = $answer['ops'];
             $problem = $guard->refuse($ops);
             if ($problem === null && $check !== null && $ops !== []) {
                 $trusted = new Trusted(fn (string $e, ?string $c = null) => $this->definition($e, $c));
-                // a dry run on copies built from the shop's own trees: all of them, as the roots refer to what was read
-                $trees = $full;
-                $before = (new Rebuild($trusted))->roots($trees);
-                $after = (new Rebuild($trusted))->roots($trees);
+                // a dry run on copies built from the shop's own trees: all of them, as the roots refer to what was read;
+                // what it is compared with is the shop's own objects, which nothing has changed yet (the checks only read them)
+                $after = (new Rebuild($trusted))->roots($full);
                 Changes::apply($after, $ops, $trusted);
-                $problem = $check(array_intersect_key($before, $roots), array_intersect_key($after, $roots));
+                $problem = $check($roots, array_intersect_key($after, $roots));
             }
             if ($problem !== null) {
                 return $this->done(new Outcome(false, 'refused: ' . $problem, null, $log), $started);
             }
+            $log['checkMs'] = round((hrtime(true) - $checked) / 1e6, 3);
             $policy = $this->policy();
             $live = $all;
             Changes::apply($live, $ops, $policy);
@@ -278,6 +284,7 @@ class Bus implements ResetInterface
             }
             $reply = $this->client->call($app, $registration['url'] . '/bus/call', $body, $left);
             ++$log['rounds'];
+            $log['httpMs'] = round(($log['httpMs'] ?? 0) + (float) ($reply['ms'] ?? 0), 3);
             $log['bytesOut'] += $reply['bytesOut'];
             $log['bytesIn'] += $reply['bytesIn'];
             if ($reply['error'] !== null) {
@@ -541,7 +548,10 @@ class Bus implements ResetInterface
         }
         $all = $this->learnedAll($id);
         foreach ($asked as $key => $call) {
-            $all[$key] = ['call' => $call, 'asked' => ($all[$key]['asked'] ?? 0) + 1, 'hits' => $all[$key]['hits'] ?? 0, 'misses' => $all[$key]['misses'] ?? 0];
+            // asked for again, the same way: sent along, it would have been taken. That counts as a hit, so
+            // that a read dropped after misses (the cart changed under it) comes back once it is stable again
+            $all[$key] = ['call' => $call, 'asked' => ($all[$key]['asked'] ?? 0) + 1,
+                'hits' => ($all[$key]['hits'] ?? 0) + (isset($all[$key]) ? 1 : 0), 'misses' => $all[$key]['misses'] ?? 0];
         }
         foreach ($sent as $key => $call) {
             if (isset($all[$key])) {

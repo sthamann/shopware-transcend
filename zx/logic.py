@@ -73,7 +73,8 @@ def analyze(files):
                 os.makedirs(os.path.dirname(full), exist_ok=True)
                 with open(full, "wb") as fh:
                     fh.write(data)
-        run = subprocess.run([php_binary(), "-d", "memory_limit=1G", os.path.join(ANALYZER, "analyze.php"), folder],
+        # notices go to stderr: stdout is the JSON alone, whatever a newer PHP finds to say about the analyzer
+        run = subprocess.run([php_binary(), "-d", "memory_limit=1G", "-d", "display_errors=stderr", os.path.join(ANALYZER, "analyze.php"), folder],
                              capture_output=True, text=True, timeout=900)
         if run.returncode != 0:
             raise RuntimeError("analyzer failed: " + (run.stderr or run.stdout)[-2000:])
@@ -554,7 +555,27 @@ def _own_line_item_types(analysis, consts):
         for name, value in (info.get("constants") or {}).items():
             if isinstance(value, str) and re.search(r"LINE_?ITEM_?TYPE$", name):
                 out.add(value)
+        # new LineItem($id, 'its-type', ...): the type written where the line item is made
+        for method in (info.get("methods") or {}).values():
+            for new in method.get("new") or []:
+                args = new.get("args") or []
+                if new.get("class") == "Shopware\\Core\\Checkout\\Cart\\LineItem\\LineItem" and len(args) > 1:
+                    value = args[1].get("value") if args[1].get("kind") == "value" else None
+                    if isinstance(value, dict) and value.get("const"):
+                        value = consts.get(value["const"])
+                    if isinstance(value, str):
+                        out.add(value)
     return sorted(t for t in out if t and t not in _SHOP_LINE_ITEM_TYPES and re.match(r"^[\w.-]+$", t))
+
+
+def _parents(cls, analysis):
+    """The classes it extends, nearest first (not the interfaces)."""
+    classes = analysis.get("classes") or {}
+    out, c = [], (classes.get(cls) or {}).get("extends")
+    while c and c not in out:
+        out.append(c)
+        c = (classes.get(c) or {}).get("extends")
+    return out
 
 
 def _ancestors(cls, analysis):
@@ -1030,18 +1051,33 @@ _HOST_ANSWERS = ("Shopware\\Core\\System\\SystemConfig\\SystemConfigService", "D
                  "Shopware\\Core\\Framework\\DataAbstractionLayer\\DefinitionInstanceRegistry")
 
 
-def _shop_services(services, analysis):
+_NOT_A_SERVICE = re.compile(r"(Entity|Collection|Struct|Event|Context|Criteria|Definition|Request|Response|Exception)$")
+
+
+def _shop_services(services, analysis, files=None):
     """The services of the shop the plugin's services are built with: the shop may run them for the
-    app (ShopServices), and the app's registration names them, so the merchant sees them."""
+    app (ShopServices), and the app's registration names them, so the merchant sees them. A service
+    the plugin autowires names them by the types of its constructor (a prototype registers every class
+    of its namespace)."""
     out = set()
-    for svc in services.values():
-        for arg in svc.get("args") or []:
-            if not arg or not isinstance(arg, str):
-                continue
-            arg = arg.lstrip("@")
-            if not arg.startswith("Shopware\\") or arg.endswith(".repository") or arg in _HOST_ANSWERS or _own_service(arg, analysis):
-                continue
-            out.add(arg)
+    wired = set(cls for cls, svc in services.items() if not svc.get("args"))
+    texts = [b.decode("utf-8", "replace") for p, b in (files or {}).items() if "/Resources/config/" in p and p.endswith((".xml", ".php", ".yaml", ".yml"))]
+    if any("autowire" in t for t in texts):
+        prefixes = [m.group(1).replace("\\\\", "\\").rstrip("\\") + "\\" for t in texts for rx in (_PROTOTYPE_XML, _PROTOTYPE_PHP, _PROTOTYPE_YAML) for m in rx.finditer(t)]
+        wired |= set(c for c, i in (analysis.get("classes") or {}).items() if i.get("kind") == "class" and any(c.startswith(p) for p in prefixes))
+    args = [a for svc in services.values() for a in svc.get("args") or []]
+    for cls in wired:
+        ctor = (((analysis.get("classes") or {}).get(cls) or {}).get("methods") or {}).get("__construct") or {}
+        args += [t for t in (ctor.get("params") or {}).values() if isinstance(t, str) and not _NOT_A_SERVICE.search(t)]
+    for arg in args:
+        if not arg or not isinstance(arg, str):
+            continue
+        arg = arg.lstrip("@")
+        if not arg.startswith("Shopware\\") or arg.endswith(".repository") or arg in _HOST_ANSWERS or _own_service(arg, analysis):
+            continue
+        if arg.endswith("EntityRepository") or arg.endswith("SalesChannelRepository"):
+            continue
+        out.add(arg)
     return sorted(out)
 
 
@@ -1148,6 +1184,10 @@ def build(graph, files, analysis=None):
                 reg["decorates"] = ep.get("decorates")
                 reg["type"] = _decorated_type(ep["class"], analysis)
                 reg["methods"] = [ep["method"]]
+                if reg["type"] in _parents(ep["class"], analysis):
+                    # it extends the class it decorates: the methods it inherits run Shopware's code with the
+                    # plugin's object as $this, and reach its overrides. All of them are called in the host.
+                    reg["inherits"] = True
                 reg["innerFirst"] = [m for m in [ep["method"]] if _inner_first(ep["class"], m, reg["type"], analysis)]
                 reg["handler"] = "decorator:%s" % ep["class"]
             elif kind == "service.tagged":
@@ -1210,7 +1250,7 @@ def build(graph, files, analysis=None):
         "parser": analysis.get("parser"), "parseErrors": analysis.get("errors") or [],
         "classes": len(analysis.get("classes") or {}),
         "handlers": handlers, "hooks": hooks, "unserved": unserved, "findings": findings, "host": host_local,
-        "services": _shop_services(services, analysis),
+        "services": _shop_services(services, analysis, files),
     }
 
 

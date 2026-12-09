@@ -14,6 +14,9 @@ class SystemConfig extends SystemConfigService
     /** @var array<string, array<string, mixed>> */
     private array $domains = [];
 
+    /** @var array<string, true>|null keys of settings that are lists in the plugin (sw-tagged-field) */
+    private static ?array $lists = null;
+
     public function __construct()
     {
     }
@@ -53,7 +56,36 @@ class SystemConfig extends SystemConfigService
      */
     public function seed(string $domain, ?string $salesChannelId, array $values): void
     {
-        $this->domains[rtrim(trim($domain), '.') . '|' . $salesChannelId . '|1'] = $values;
+        $this->domains[rtrim(trim($domain), '.') . '|' . $salesChannelId . '|1'] = self::lists($values);
+    }
+
+    /**
+     * A setting the plugin keeps as a list of words (<component name="sw-tagged-field"> in its config.xml)
+     * is a textarea in the app, one word per line: the plugin is given the list it reads.
+     *
+     * @param array<string, mixed> $values
+     *
+     * @return array<string, mixed>
+     */
+    public static function lists(array $values): array
+    {
+        if (self::$lists === null) {
+            self::$lists = [];
+            $file = Host::$root . '/plugin/' . trim((string) (Host::$config['plugin']['resources'] ?? 'src/Resources'), '/') . '/config/config.xml';
+            $xml = is_file($file) ? (string) file_get_contents($file) : '';
+            if (preg_match_all('~<component\b[^>]*\bname="sw-tagged-field"[^>]*>.*?<name>\s*([^<\s]+)\s*</name>~s', $xml, $m) > 0) {
+                foreach ($m[1] as $name) {
+                    self::$lists[(string) (Host::$config['app'] ?? '') . '.config.' . $name] = true;
+                }
+            }
+        }
+        foreach ($values as $key => $value) {
+            if (isset(self::$lists[$key]) && \is_string($value)) {
+                $values[$key] = array_values(array_filter(array_map('trim', preg_split('~[\r\n,]+~', $value) ?: []), static fn (string $v) => $v !== ''));
+            }
+        }
+
+        return $values;
     }
 
     public function getDomain(string $domain, ?string $salesChannelId = null, bool $inherit = false): array
@@ -66,7 +98,7 @@ class SystemConfig extends SystemConfigService
             if ($domain === Host::$config['app'] . '.config' && ($inherit || $salesChannelId === null)) {
                 $values += $this->defaults();              // what a shop stores when it installs the plugin
             }
-            $this->domains[$memo] = $values;
+            $this->domains[$memo] = self::lists($values);
         }
 
         return $this->domains[$memo];

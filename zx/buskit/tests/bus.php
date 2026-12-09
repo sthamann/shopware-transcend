@@ -281,6 +281,7 @@ $guardCases = [
     ['a price, not registered for money',   $eventGuard, [['p' => ['event', 'page', 'product', 'calculatedPrice', 'unitPrice'], 's' => 1.0]], false],
     ['a new value that carries a price',    $eventGuard, [['p' => ['event', 'page', 'extensions', 'zx'], 's' => ['o' => CalculatedPrice::class, 'p' => []]]], false],
     ['an extension that holds a price key', $eventGuard, [['p' => ['event', 'page', 'extensions', 'zx'], 's' => ['o' => ArrayStruct::class, 'p' => ['price' => 3]]]], false],
+    ['a criteria association named prices', $eventGuard, [['p' => ['event', 'criteria', 'associations', 'prices'], 's' => ['o' => \Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria::class, 'p' => []]]], true],
 ];
 foreach ($guardCases as [$name, $guard, $ops, $accepted]) {
     $problem = $guard->refuse($ops);
@@ -375,6 +376,54 @@ check('stand-in: has the other interfaces of Shopware', $scope instanceof \Shopw
 check('stand-in: a literal is answered by the shop', $scope->getId() === 'zx_note' && $built === 0);
 check('stand-in: a property by the plugin\'s default', $scope->getRoutePrefixes() === ['zx-scope'] && $scope->isAllowedPath('/zx-scope/x') && !$scope->isAllowedPath('/api/x'));
 check('stand-in: the hook is made when the host is asked', $built === 0, 'not while the container compiles');
+// 6. cart processors of one app that follow each other: one bus call (BusPass::bundle)
+function bundled(array $processors, bool $decorated = false): array
+{
+    $c = new \Symfony\Component\DependencyInjection\ContainerBuilder();
+    $c->register(\Shopware\Core\Checkout\Cart\Price\AmountCalculator::class, \Shopware\Core\Checkout\Cart\Price\AmountCalculator::class);
+    if ($decorated) {
+        $c->register('x.amount', \stdClass::class)->setDecoratedService(\Shopware\Core\Checkout\Cart\Price\AmountCalculator::class);
+    }
+    foreach ($processors as $i => [$id, $priority, $app]) {
+        $d = $app === null ? $c->register($id, \stdClass::class)
+            : $c->register($id, \Zx\Bus\Hooks\CartHook::class)->setArguments([['app' => $app, 'url' => 'http://' . $app, 'hook' => ['hook' => 'cart.process', 'service' => $id, 'failure' => 'closed', 'types' => [$id]]]]);
+        $d->addTag('shopware.cart.processor', ['priority' => $priority]);
+    }
+    \Zx\Bus\DependencyInjection\BusPass::bundle($c);
+    $out = [];
+    foreach ((new class { use \Symfony\Component\DependencyInjection\Compiler\PriorityTaggedServiceTrait; public function sorted($c) { return $this->findAndSortTaggedServices('shopware.cart.processor', $c); } })->sorted($c) as $ref) {
+        $d = $c->getDefinition((string) $ref);
+        $out[] = $d->getClass() === \Zx\Bus\Hooks\CartBundleHook::class ? $d->getArgument(0)['hook']['service'] : (string) $ref;
+    }
+
+    return $out;
+}
+check('bundle: two processors of one app, side by side', bundled([['shop.a', 100, null], ['a1', 50, 'A'], ['a2', 40, 'A'], ['shop.b', 0, null]]) === ['shop.a', 'a1 + a2', 'shop.b']);
+check('bundle: not across a processor of the shop', bundled([['a1', 50, 'A'], ['shop.a', 45, null], ['a2', 40, 'A']]) === ['a1', 'shop.a', 'a2']);
+check('bundle: not across another app', bundled([['a1', 50, 'A'], ['b1', 45, 'B'], ['a2', 40, 'A']]) === ['a1', 'b1', 'a2']);
+check('bundle: equal priorities keep their order', bundled([['a1', 0, 'A'], ['shop.a', 0, null], ['a2', 0, 'A'], ['a3', 0, 'A']]) === ['a1', 'shop.a', 'a2 + a3']);
+check('bundle: none where the amount calculation is decorated', bundled([['a1', 50, 'A'], ['a2', 40, 'A']], true) === ['a1', 'a2']);
+
+// 7. what the third round of plugins asked for
+// a decorator that extends the class it decorates: its inherited methods reach its overrides, so they go to the host too
+$methods = (new \ReflectionMethod(\Zx\Bus\DependencyInjection\BusPass::class, 'decoratedMethods'));
+$methods->setAccessible(true);
+$type = \Shopware\Core\Checkout\Cart\Delivery\DeliveryBuilder::class;
+$own = $methods->invoke(null, ['methods' => ['buildByUsingShippingMethod']], $type);
+$inherited = $methods->invoke(null, ['methods' => ['buildByUsingShippingMethod'], 'inherits' => true], $type);
+check('decorator: only what it declares, where it does not extend', $own === ['buildByUsingShippingMethod']);
+check('decorator: every public method, where it extends what it decorates', \in_array('build', $inherited, true) && \in_array('buildByUsingShippingMethod', $inherited, true));
+// a request the bus makes to answer a host is plumbing: no app hears its kernel events
+$plumbing = new \ReflectionMethod(\Zx\Bus\Hooks\EventHook::class, 'plumbing');
+$plumbing->setAccessible(true);
+$own = \Symfony\Component\HttpFoundation\Request::create('/api/_action/system-config');
+$own->attributes->set(\Zx\Bus\Channel::OWN, true);
+$kernel = new class implements \Symfony\Component\HttpKernel\HttpKernelInterface { public function handle(\Symfony\Component\HttpFoundation\Request $r, int $t = self::MAIN_REQUEST, bool $c = true): \Symfony\Component\HttpFoundation\Response { return new \Symfony\Component\HttpFoundation\Response(); } };
+$event = static fn (\Symfony\Component\HttpFoundation\Request $r) => new \Symfony\Component\HttpKernel\Event\ResponseEvent($kernel, $r, \Symfony\Component\HttpKernel\HttpKernelInterface::SUB_REQUEST, new \Symfony\Component\HttpFoundation\Response());
+check('event: a response of the bus\'s own request reaches no app', $plumbing->invoke(null, $event($own)) === true);
+check('event: a response of the shop\'s request does', $plumbing->invoke(null, $event(\Symfony\Component\HttpFoundation\Request::create('/'))) === false);
+check('event: an event without a request does', $plumbing->invoke(null, new \stdClass()) === false);
+
 array_map('unlink', glob($dir . '/standin/*.php') ?: []);
 @rmdir($dir . '/standin');
 @rmdir($dir);

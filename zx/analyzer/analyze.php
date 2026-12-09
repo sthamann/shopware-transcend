@@ -683,7 +683,7 @@ final class MethodReader
         if ($e instanceof Expr\PropertyFetch || $e instanceof Expr\NullsafePropertyFetch) {
             $name = $e->name instanceof Node\Identifier ? $e->name->toString() : null;
             if ($e->var instanceof Expr\Variable && $e->var->name === 'this') {
-                return ['kind' => 'property', 'name' => $name, 'type' => $this->properties[$name] ?? null];
+                return ['kind' => 'property', 'name' => $name, 'type' => $name !== null ? ($this->properties[$name] ?? null) : null];
             }
 
             return ['kind' => 'field', 'name' => $name, 'of' => $this->describe($e->var)];

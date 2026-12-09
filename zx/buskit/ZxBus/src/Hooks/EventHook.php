@@ -21,12 +21,32 @@ final class EventHook
 
     public function handle(object $event): void
     {
+        if (self::plumbing($event)) {
+            // an event of a request the bus made itself, to answer a host (an Admin API read): natively the
+            // plugin would have read without a request, so no plugin sees one. It also keeps a listener on
+            // every response from calling itself again through its own reads.
+            return;
+        }
         if (!self::wanted((array) ($this->registration['hook']['when'] ?? []), $event)) {
             return; // the plugin's own first lines would leave here: no call
         }
         // On failure the event goes on as if the plugin were not there; a fail-closed hook also pauses
         // orders until the app answers again (Bus::degraded, DegradedValidator).
         $this->bus->run($this->registration, ['event' => $event], [], Guard::of($this->registration, self::ALLOW));
+    }
+
+    private static function plumbing(object $event): bool
+    {
+        if (!method_exists($event, 'getRequest')) {
+            return false;
+        }
+        try {
+            $request = $event->getRequest();
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return $request instanceof \Symfony\Component\HttpFoundation\Request && $request->attributes->get(\Zx\Bus\Channel::OWN) === true;
     }
 
     /**

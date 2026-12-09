@@ -375,11 +375,11 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
     </div>
 
     <div class="stats reveal">
-      <div class="stat"><div class="v" data-count="31">0</div><div class="l">open-source plugins read, up to 198 entry points each</div></div>
-      <div class="stat"><div class="v" data-count="9">0</div><div class="l">apps side by side on one shop, measured</div></div>
-      <div class="stat"><div class="v" data-count="6">0</div><div class="l">open-source plugins running as apps, unchanged</div></div>
-      <div class="stat"><div class="v"><span data-count="93">0</span><small>/93</small></div><div class="l">order values equal on a 1,800-file plugin</div></div>
-      <div class="stat"><div class="v" data-count="8">0</div><div class="l">kinds of bus hooks cover what plugins do inside a request</div></div>
+      <div class="stat"><div class="v" data-count="0">0</div><div class="l">lines changed in the plugins that run as apps</div></div>
+      <div class="stat"><div class="v"><span data-count="170">0</span><small>/171</small></div><div class="l">public plugins installed in a live shop as apps, the storefront answering throughout</div></div>
+      <div class="stat"><div class="v"><span data-count="93">0</span><small>/93</small></div><div class="l">order values equal to the native install, on a 1,800-file plugin</div></div>
+      <div class="stat"><div class="v" data-count="12">0</div><div class="l">apps on one shop at once, each in its own host</div></div>
+      <div class="stat"><div class="v"><span data-count="880">0</span><small>+</small></div><div class="l">cart bus calls a second from one host with four workers</div></div>
     </div>
   </div>
 </header>
@@ -661,7 +661,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
   <div class="wrap">
     <div class="eyebrow reveal">Proof, not a demo</div>
     <h2 class="reveal">Tested on plugins it was not built for.</h2>
-    <p class="sub reveal">Thirty-one open-source plugins, taken from their repositories as they are: twelve of the <a href="https://github.com/FriendsOfShopware">FriendsOfShopware</a> community first, then nineteen more with payment, CMS, tax, B2B and surcharge plugins. Six built as apps and run in one shop, next to each other, compared with themselves installed natively where a native install was made.</p>
+    <p class="sub reveal">Fifty open-source plugins, taken from their repositories as they are, in three rounds: twelve of the <a href="https://github.com/FriendsOfShopware">FriendsOfShopware</a> community, nineteen with payment, CMS, tax, B2B and surcharge plugins, nineteen more of the most-starred Shopware 6 plugins on GitHub. Nine built as apps and run in one shop, next to each other, compared with themselves installed natively where a native install was made.</p>
 
     <div class="runs">
       <div class="run a reveal">
@@ -708,7 +708,34 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
           <li><span>Both switched off</span><b class="yes">carts equal, 9 of 9</b></li>
         </ul>
       </div>
-      <div class="run b reveal">
+      <div class="run c reveal">
+        <div class="head"><h3>MinimumOrderValue</h3><span class="badge">EQUAL TO NATIVE</span></div>
+        <p>A cart processor that makes its surcharge with <code>new LineItem($id, 'minimumOrderValue')</code> and labels it with <code>trans()</code>: the type is the plugin's own, the label is translated in the host.</p>
+        <ul class="checks">
+          <li><span>Cart of 19.99, minimum 50</span><b class="yes">+30.01, total 60.85</b></li>
+          <li><span>Cart of 494.99</span><b class="yes">no surcharge, 481.09</b></li>
+          <li><span>Label</span><b class="yes">Minimum Order Surcharge</b></li>
+        </ul>
+      </div>
+      <div class="run d reveal">
+        <div class="head"><h3>BetterDeliveryTime</h3><span class="badge">EQUAL TO NATIVE</span></div>
+        <p>A decorator that extends Shopware's <code>DeliveryBuilder</code> and overrides one method. Shopware calls the inherited one, which reaches the override: every public method now goes to the host.</p>
+        <ul class="checks">
+          <li><span>Without the plugin</span><b>Dec 10 to Dec 12</b></li>
+          <li><span>Native, weekends excluded</span><b class="yes">Dec 10 to Dec 14</b></li>
+          <li><span>As an app</span><b class="yes">Dec 10 to Dec 14</b></li>
+        </ul>
+      </div>
+      <div class="run a reveal">
+        <div class="head"><h3>AccessProtection</h3><span class="badge">GUARDS THE SHOP</span></div>
+        <p>A listener on every response that replaces it with a 401. It needs the storefront's own <code>RequestTransformer</code>, which now runs in the shop, and an IP list, now a textarea in the app.</p>
+        <ul class="checks">
+          <li><span>Protection on</span><b class="no">401, Basic realm</b></li>
+          <li><span>Visitor's IP range allowed</span><b class="yes">200</b></li>
+          <li><span>Only another IP allowed</span><b class="no">401</b></li>
+        </ul>
+      </div>
+      <div class="run b reveal" style="grid-column: 1 / -1">
         <div class="head"><h3>Mollie · PayPal · Adyen</h3><span class="badge">READ, PLACED</span></div>
         <p>The three big payment plugins: payment handlers, flow actions, rule conditions, a cart collector, decorators, hundreds of routes. Every entry point placed; their payment flows were not run.</p>
         <ul class="checks">
@@ -791,8 +818,8 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
 <section id="perf">
   <div class="wrap">
     <div class="eyebrow reveal">Many apps on one shop</div>
-    <h2 class="reveal">Nine apps, nine hosts, one shop. What it costs.</h2>
-    <p class="sub reveal">The six open-source apps, the closed-source plugin and two fixtures, on one Shopware 6.7 shop in development mode on Docker Desktop: absolute times are high, the difference is what counts. Median of 25 requests after warm-up, <code>tools/bus_latency.py</code>.</p>
+    <h2 class="reveal">Twelve apps, twelve hosts, one shop. What it costs.</h2>
+    <p class="sub reveal">The nine open-source apps, the closed-source plugin and two fixtures, on one Shopware 6.7 shop in development mode on Docker Desktop, Symfony's profiler not collecting. Median of 15 requests after warm-up, two rounds alternating no app, the nine apps of the first measurement and all twelve, the rounds within 3 % of each other; <code>tools/bus_latency.py</code>.</p>
     <div class="perf">
       <div class="chart reveal" id="lat">
         <h3>Response time by request</h3>
@@ -804,16 +831,16 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       </div>
       <div class="chart reveal" id="dlt">
         <h3>Each app alone, against no app</h3>
-        <div class="cap">added median, milliseconds</div>
+        <div class="cap">added median, milliseconds; first measurement, profiler collecting</div>
         <div class="delta head"><span>App</span><span>Product page</span><span>Add to cart</span></div>
         <div id="dltRows"></div>
       </div>
     </div>
     <div class="insights">
-      <div class="card reveal"><h3>The cost is per call</h3><p>2 to 20 ms per bus call here. A page asks a handful; a listing of 24 products no more than one product: hooks run once per event, not per item.</p></div>
-      <div class="card reveal"><h3>Apps add up</h3><p>The product page with eight apps is close to the base plus each app alone. One large app alone costs 30 to 60 ms on a request.</p></div>
-      <div class="card reveal"><h3>The cart multiplies</h3><p>Shopware calculates a cart up to eight times per request, and every cart hook runs each time. A fixture that changes the kept cart forces all eight: 64 bus calls instead of 20.</p></div>
-      <div class="card reveal"><h3>Plugins' code is the small part</h3><p>On a cart, 30 of 771 ms are the plugins' own code. The rest is trees, dry runs and round trips: one call per pass for all of an app's hooks is the next step.</p></div>
+      <div class="card reveal"><h3>The cost is per call</h3><p>2 to 20 ms per bus call, under 2 ms of it in the host. A page asks a handful; a listing of 24 products no more than one product: hooks run once per event, not per item.</p></div>
+      <div class="card reveal"><h3>The cart multiplies</h3><p>Shopware calculates a cart up to eight times per request, and every cart hook runs each time: 82 bus calls to add one product with twelve apps, 155 ms of them in the hosts.</p></div>
+      <div class="card reveal"><h3>A cheaper wire</h3><p>Per class once instead of per object: rebuilding a cart −55 %, diffing it −38 %, sending it −30 % CPU, and one rebuild less per dry run. Adding to a cart with the nine apps, measured the same way before and after: 1,142 to 875 ms.</p></div>
+      <div class="card reveal"><h3>Wider, not Rust</h3><p>The host's time is building the shop's objects for the plugin's PHP, which has to be PHP. Forked workers on one socket: 135 cart calls a second with one, 880 to 1,070 with four.</p></div>
     </div>
     <details class="tbl reveal">
       <summary>Show the numbers as a table</summary>
@@ -887,8 +914,8 @@ bin/console app:install --activate Plugin</pre>
       <li><b>SQL that writes to tables of Shopware</b> is refused with its text; a plugin's own tables are written through, by id.</li>
       <li><b>A kernel listener without a guard</b> runs in the host only, and is named as such.</li>
       <li><b>One shop, one version tested:</b> Shopware 6.7.16 in development mode; no 6.6 shop, no production cluster.</li>
-      <li><b>Of 31 open-source plugins, six ran in the shop.</b> The others, the payment plugins among them, were read and built, not called.</li>
-      <li><b>A cart is as fast as the shop calculates it often:</b> every cart hook runs in every pass; with nine apps adding a product took 1.1 s against 0.13 s without apps, in a development shop.</li>
+      <li><b>Of 50 open-source plugins, nine ran in the shop.</b> The others, the payment plugins among them, were read and built, not called.</li>
+      <li><b>A cart is as fast as the shop calculates it often:</b> every cart hook runs in every pass; with twelve apps adding a product took 0.72 s against 0.10 s without apps, in a development shop.</li>
       <li><b>The administration acts as the app,</b> not as the person who opened it.</li>
       <li><b>A template that calls a method</b> on a plugin's object fails: the object arrives as its JSON.</li>
     </ul>
@@ -937,7 +964,7 @@ bin/console app:install --activate Plugin</pre>
     function step(t) {
       t0 = t0 || t;
       var p = Math.min(1, (t - t0) / 1200), e = 1 - Math.pow(1 - p, 3);
-      el.textContent = Math.round(to * e);
+      el.textContent = Math.round(to * e).toLocaleString('en');
       if (p < 1) requestAnimationFrame(step);
     }
     requestAnimationFrame(step);
@@ -946,14 +973,13 @@ bin/console app:install --activate Plugin</pre>
   // performance charts
   var REQ = ['Home page', 'Product page', 'Store API product', 'Store API listing (24)', 'Store API: add to cart', 'Storefront cart page'];
   var CFG = [
-    { name: 'No app', color: '#2c6b5f', v: [260, 342, 138, 138, 134, 319] },
-    { name: 'Closed-source app alone', color: '#36a18a', v: [302, 391, 169, 166, 197, 373] },
-    { name: '8 apps', color: '#50e3c2', v: [455, 860, 293, 257, 452, 741] },
-    { name: 'All 9', color: '#bff7ea', v: [471, 977, 298, 261, 1142, 1436] }
+    { name: 'No app', color: '#2c6b5f', v: [149, 188, 106, 107, 99, 177] },
+    { name: 'The nine apps', color: '#50e3c2', v: [298, 404, 181, 174, 614, 747] },
+    { name: 'All 12', color: '#bff7ea', v: [320, 441, 194, 190, 721, 864] }
   ];
-  var MAX = 1500, tip = document.getElementById('tip'), lat = document.getElementById('lat');
+  var MAX = 1000, tip = document.getElementById('tip'), lat = document.getElementById('lat');
   document.getElementById('latLegend').innerHTML = CFG.map(function (c) { return '<span><i style="background:' + c.color + '"></i>' + c.name + '</span>'; }).join('');
-  document.getElementById('latAxis').innerHTML = [0, 500, 1000, 1500].map(function (t) { return '<span>' + t + '</span>'; }).join('');
+  document.getElementById('latAxis').innerHTML = [0, 250, 500, 750, 1000].map(function (t) { return '<span>' + t + '</span>'; }).join('');
   document.getElementById('latBars').innerHTML = REQ.map(function (r, i) {
     return '<div class="grp"><div class="lab">' + r + '</div><div class="bars">' + CFG.map(function (c, k) {
       var label = (k === 0 || k === CFG.length - 1) ? '<span class="val">' + c.v[i].toLocaleString('en') + '</span>' : '';

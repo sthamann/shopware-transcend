@@ -3176,5 +3176,120 @@ class WideCorpus(unittest.TestCase):
         self.assertIn("global", [p for p in plan if p["kind"] == "i18n.snippets" and p["verdict"] == "partial"][0]["why"])
 
 
+class ThirdRoundOfPlugins(unittest.TestCase):
+    """What the third round of open-source plugins asked for (minimum order value, delivery dates,
+    storefront access protection, a translated custom entity)."""
+
+    def test_a_repository_that_keeps_the_plugin_one_folder_down(self):
+        from zx import source
+        root = tempfile.mkdtemp()
+        try:
+            inner = os.path.join(root, "AcmeMin")
+            os.makedirs(os.path.join(inner, "src"))
+            with open(os.path.join(inner, "composer.json"), "w") as fh:
+                json.dump({"type": "shopware-platform-plugin", "autoload": {"psr-4": {"Acme\\Min\\": "src/"}}}, fh)
+            with open(os.path.join(inner, "src", "Min.php"), "w") as fh:
+                fh.write("<?php\n")
+            with open(os.path.join(root, "README.md"), "w") as fh:
+                fh.write("readme")
+            os.environ["ZX_QUIET"] = "1"
+            name, files, _ = source.load(root)
+            self.assertEqual(name, "AcmeMin")
+            self.assertEqual(sorted(files), ["composer.json", "src/Min.php"])
+        finally:
+            shutil.rmtree(root)
+
+    def test_the_line_item_type_written_where_the_line_item_is_made(self):
+        analysis = {"classes": {"Acme\\X\\Processor": {"kind": "class", "constants": {"T": "acme-const"}, "methods": {"process": {"new": [
+            {"class": "Shopware\\Core\\Checkout\\Cart\\LineItem\\LineItem", "args": [{"kind": "value", "value": "id"}, {"kind": "value", "value": "minimumOrderValue"}]},
+            {"class": "Shopware\\Core\\Checkout\\Cart\\LineItem\\LineItem", "args": [{"kind": "value", "value": "id"}, {"kind": "value", "value": {"const": "Acme\\X\\Processor::T"}}]},
+            {"class": "Shopware\\Core\\Checkout\\Cart\\LineItem\\LineItem", "args": [{"kind": "value", "value": "id"}, {"kind": "value", "value": "product"}]},
+        ]}}}}}
+        self.assertEqual(logic._own_line_item_types(analysis, logic._constants(analysis)), ["acme-const", "minimumOrderValue"])
+
+    def test_a_decorator_that_extends_what_it_decorates_inherits_its_methods(self):
+        analysis = {"classes": {
+            "Acme\\X\\DeliveryBuilder": {"kind": "class", "extends": "Shopware\\Core\\Checkout\\Cart\\Delivery\\DeliveryBuilder"},
+            "Acme\\X\\Wrapper": {"kind": "class", "implements": ["Shopware\\Core\\Checkout\\Cart\\Delivery\\DeliveryBuilderInterface"]}}}
+        self.assertEqual(logic._parents("Acme\\X\\DeliveryBuilder", analysis), ["Shopware\\Core\\Checkout\\Cart\\Delivery\\DeliveryBuilder"])
+        self.assertEqual(logic._parents("Acme\\X\\Wrapper", analysis), [])
+
+    def test_an_autowired_service_names_the_shop_services_of_its_constructor(self):
+        files = {"src/Resources/config/services.xml": b'<container><services><defaults autowire="true" autoconfigure="true"/>'
+                                                      b'<prototype namespace="Acme\\X\\" resource="../../"/></services></container>'}
+        analysis = {"classes": {"Acme\\X\\Subscriber": {"kind": "class", "methods": {"__construct": {"params": {
+            "transformer": "Shopware\\Core\\Framework\\Routing\\RequestTransformerInterface",
+            "repo": "Shopware\\Core\\Framework\\DataAbstractionLayer\\EntityRepository",
+            "context": "Shopware\\Core\\System\\SalesChannel\\SalesChannelContext",
+            "config": "Shopware\\Core\\System\\SystemConfig\\SystemConfigService"}}}}}}
+        self.assertEqual(logic._shop_services({}, analysis, files), ["Shopware\\Core\\Framework\\Routing\\RequestTransformerInterface"])
+
+    def test_a_tagged_field_becomes_a_textarea_of_one_word_per_line(self):
+        from zx.cloud import app_config
+        out = app_config(b'<config><card><title>A</title><component name="sw-tagged-field"><name>allowedIps</name><label>IPs</label>'
+                         b'<defaultValue>[]</defaultValue></component><component name="sw-tagged-field"><name>roles</name>'
+                         b'<defaultValue>["a", "b"]</defaultValue></component></card></config>', set(), ())[0].decode()
+        self.assertIn('<input-field type="textarea"><name>allowedIps</name><label>IPs</label></input-field>', out)
+        self.assertIn("<defaultValue>a\nb</defaultValue>", out)
+        self.assertNotIn("sw-tagged-field", out)
+
+    def test_a_translated_custom_entity_keeps_its_translations(self):
+        g, files = graph(PLUGIN)
+        path = PluginAsShopwareApp.DEFINITION
+        text = files[path].decode("utf-8").replace(
+            "(new StringField('name', 'name'))->addFlags(new Required(), new ApiAware()),",
+            "(new TranslatedField('name'))->addFlags(new ApiAware()),\n"
+            "            new TranslationsAssociationField(BundleTranslationDefinition::class, 'swag_bundle_id'),").replace(
+            "use Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\StringField;",
+            "use Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\StringField;\n"
+            "use Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\TranslatedField;\n"
+            "use Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\TranslationsAssociationField;")
+        translation = """<?php declare(strict_types=1);
+
+namespace Swag\\ExamplePlugin\\Core\\Content\\Bundle;
+
+use Shopware\\Core\\Framework\\DataAbstractionLayer\\EntityTranslationDefinition;
+use Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\Flag\\ApiAware;
+use Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\StringField;
+use Shopware\\Core\\Framework\\DataAbstractionLayer\\FieldCollection;
+
+class BundleTranslationDefinition extends EntityTranslationDefinition
+{
+    public const ENTITY_NAME = 'swag_bundle_translation';
+
+    public function getEntityName(): string
+    {
+        return self::ENTITY_NAME;
+    }
+
+    protected function getParentDefinitionClass(): string
+    {
+        return BundleDefinition::class;
+    }
+
+    protected function defineFields(): FieldCollection
+    {
+        return new FieldCollection([
+            (new StringField('name', 'name'))->addFlags(new ApiAware()),
+        ]);
+    }
+}
+"""
+        services = "src/Resources/config/services.xml"
+        registered = files[services].decode("utf-8").replace(
+            '<tag name="shopware.entity.definition" entity="swag_bundle"/>\n        </service>',
+            '<tag name="shopware.entity.definition" entity="swag_bundle"/>\n        </service>\n'
+            '        <service id="Swag\\ExamplePlugin\\Core\\Content\\Bundle\\BundleTranslationDefinition">\n'
+            '            <tag name="shopware.entity.definition" entity="swag_bundle_translation"/>\n        </service>')
+        self.assertIn("BundleTranslationDefinition", registered)
+        files = dict(files, **{path: text.encode("utf-8"), services: registered.encode("utf-8"),
+                               path.replace("BundleDefinition", "BundleTranslationDefinition"): translation.encode("utf-8")})
+        app, plan, _ = project(decompile(files, "SwagExamplePlugin"), "https://b.example.com")
+        entities = compile_graph(app)["Resources/entities.xml"].decode("utf-8")
+        self.assertRegex(entities, r'<string name="name"[^>]*translatable="true"')
+        self.assertNotIn("swag_bundle_translation", entities)
+        self.assertIn("folded into it as translatable", " ".join(p["why"] for p in plan))
+
+
 if __name__ == "__main__":
     unittest.main()

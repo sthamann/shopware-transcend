@@ -61,6 +61,30 @@ final class Shopware
         return self::$scratch = $scratch;
     }
 
+    /** @var array<string, true>|null */
+    private static ?array $decorated = null;
+
+    /**
+     * Whether a definition of Shopware decorates the service with one that changes what it does. Its
+     * caches (`CachedRuleLoader`, `CachedSalesChannelContextFactory`, ...) give what the inner service
+     * gives: a copy without them is the same service.
+     */
+    public static function decorated(string $id): bool
+    {
+        if (self::$decorated === null) {
+            self::$decorated = [];
+            foreach (self::definitions()->getDefinitions() as $name => $definition) {
+                $inner = $definition->getDecoratedService();
+                $class = (string) ($definition->getClass() ?: $name);
+                if ($inner !== null && !str_starts_with(substr($class, (int) strrpos('\\' . $class, '\\')), 'Cached')) {
+                    self::$decorated[$inner[0]] = true;
+                }
+            }
+        }
+
+        return isset(self::$decorated[$id]);
+    }
+
     /**
      * Shopware's definition of a service together with everything it is built from, if all of that can
      * be answered in `$into` without a trap. The definitions are added to `$into`.
@@ -81,7 +105,10 @@ final class Shopware
         while ($scratch->hasAlias($target)) {
             $target = (string) $scratch->getAlias($target);
         }
-        if (!$scratch->hasDefinition($target)) {
+        if (!$scratch->hasDefinition($target) || self::decorated($id) || self::decorated($target)) {
+            // a service another part of Shopware decorates (the storefront's RequestTransformer, which
+            // finds the sales channel by its domain): a copy of the inner one is not the service the
+            // plugin gets in the shop. The shop runs it (ShopServices).
             return false;
         }
         if ($target !== $id && $into->has($target)) {

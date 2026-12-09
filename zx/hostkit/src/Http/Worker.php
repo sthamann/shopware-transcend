@@ -12,23 +12,77 @@ use Zx\Host\Host;
  *   php runtime/bin/zx serve [address]      default 0.0.0.0:8000
  *
  * HTTP/1.1 with keep-alive, one request at a time per process; idle connections do not block others.
- * Start several processes on the same address: the port is opened with SO_REUSEPORT, and the kernel
- * shares the connections among them. After each request every service that keeps per-request state is
+ * `--workers=N` (or ZX_WORKERS) forks N of them on one socket; several hosts on the same address work
+ * too: the port is opened with SO_REUSEPORT, and the kernel shares the connections among them. After each request every service that keeps per-request state is
  * reset (Host::leave).
  */
 final class Worker
 {
     private const MAX_BODY = 16 * 1024 * 1024;
 
-    public static function serve(string $address): int
+    public static function serve(string $address, int $workers = 1): int
     {
-        $context = stream_context_create(['socket' => ['so_reuseport' => true, 'backlog' => 128]]);
+        $context = stream_context_create(['socket' => ['so_reuseport' => true, 'backlog' => 512]]);
         $server = @stream_socket_server('tcp://' . $address, $errno, $error, \STREAM_SERVER_BIND | \STREAM_SERVER_LISTEN, $context);
         if ($server === false) {
             fwrite(\STDERR, "cannot listen on $address: $error\n");
 
             return 1;
         }
+        if ($workers > 1 && \function_exists('pcntl_fork')) {
+            return self::supervise($server, $address, $workers);
+        }
+
+        return self::loop($server, $address);
+    }
+
+    /**
+     * Several worker processes on one socket, each a host of its own: the supervisor forks them before
+     * anything is linked, so that no connection (database, shop) is shared between processes, and starts
+     * a worker again when one ends. Each keeps its own trees; a worker that lacks one the shop sent to
+     * another asks for it once (`missing`), and has it from then on.
+     *
+     * @param resource $server
+     */
+    private static function supervise($server, string $address, int $workers): int
+    {
+        $children = [];
+        $start = static function () use ($server, $address, &$children): void {
+            $pid = pcntl_fork();
+            if ($pid === 0) {
+                pcntl_signal(\SIGTERM, \SIG_DFL);
+                exit(self::loop($server, $address));
+            }
+            if ($pid > 0) {
+                $children[$pid] = true;
+            }
+        };
+        pcntl_signal(\SIGTERM, static function () use (&$children): void {
+            foreach (array_keys($children) as $pid) {
+                posix_kill($pid, \SIGTERM);
+            }
+            exit(0);
+        });
+        for ($i = 0; $i < $workers; ++$i) {
+            $start();
+        }
+        fwrite(\STDERR, sprintf("zx host %s: %d workers on %s (supervisor pid %d)\n", Host::$config['app'] ?? '?', $workers, $address, getmypid()));
+        while (true) {
+            pcntl_signal_dispatch();
+            $pid = pcntl_wait($status, \WNOHANG);
+            if ($pid > 0) {
+                unset($children[$pid]);
+                fwrite(\STDERR, "zx host: worker $pid ended; a new one is started\n");
+                $start();
+                continue;
+            }
+            usleep(200000);
+        }
+    }
+
+    /** @param resource $server */
+    private static function loop($server, string $address): int
+    {
         $linked = hrtime(true);
         Host::linker();
         fwrite(\STDERR, sprintf("zx host %s: linked in %.0f ms, serving on %s (pid %d)\n", Host::$config['app'] ?? '?', (hrtime(true) - $linked) / 1e6, $address, getmypid()));

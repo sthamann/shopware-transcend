@@ -70,7 +70,8 @@ final class Tree
         if (\is_array($value)) {
             $out = [];
             foreach ($value as $k => $v) {
-                $out[$k] = $this->node($v, [...$path, $k]);
+                // a scalar needs no path of its own: only objects remember where they were met
+                $out[$k] = \is_int($v) || \is_bool($v) || $v === null || (\is_string($v) && $this->count < self::LIMIT) ? $this->leaf($v) : $this->node($v, [...$path, $k]);
             }
 
             return array_is_list($value) ? ['l' => $out] : ['a' => $out];
@@ -91,6 +92,15 @@ final class Tree
         $id = $this->ids[$oid] = $this->next++;
         $this->paths[$oid] = $path;
         $this->hold[] = $value;
+        // most objects are plain data: what kind a class is, is worked out once
+        if (self::$kindsOf !== Opaque::version()) {
+            self::$kinds = [];
+            self::$kindsOf = Opaque::version();
+        }
+        $kind = self::$kinds[$value::class] ??= self::kind($value);
+        if ($kind === 0) {
+            return $this->plain($value, $value::class, $path, $id);
+        }
         if ($value instanceof \DateTimeInterface) {
             return ['t' => $value::class, 'v' => $value->format('Y-m-d\TH:i:s.uP'), 'z' => $value->getTimezone()->getName(), 'id' => $id];
         }
@@ -121,19 +131,57 @@ final class Tree
 
             return ['o' => $value->zxClass(), 'p' => $props, 'id' => $id, 's' => $types];
         }
-        $props = [];
-        foreach (Classes::carried($value) as $key => $p) {
-            if ($p->isInitialized($value)) {
-                $props[$key] = $this->node($p->getValue($value), [...$path, $key]);
-            }
-        }
-        $node = ['o' => Classes::name($value), 'p' => $props, 'id' => $id];
+        $node = $this->plain($value, Classes::name($value), $path, $id);
         if ($this->foreign !== null && $value instanceof \JsonSerializable && ($this->foreign)($value)) {
             $node['j'] = json_decode((string) json_encode($value, \JSON_PRESERVE_ZERO_FRACTION | \JSON_PARTIAL_OUTPUT_ON_ERROR), true);
             $node['s'] = array_values(array_merge(class_parents($value), class_implements($value)));
         }
 
         return $node;
+    }
+
+    /** @var array<class-string, int> 0: plain data, nothing else to look at; 1: see node() */
+    private static array $kinds = [];
+
+    private static int $kindsOf = 0;
+
+    private static function kind(object $value): int
+    {
+        return $value instanceof \DateTimeInterface || $value instanceof EntityDefinition || $value instanceof Request
+            || $value instanceof \Symfony\Component\HttpFoundation\Response || $value instanceof Foreign || $value instanceof \JsonSerializable
+            || $value instanceof \Symfony\Component\VarExporter\LazyObjectInterface || Opaque::is($value) ? 1 : 0;
+    }
+
+    /**
+     * An object as its properties: all initialized ones in one call; the map says which are carried and by which key.
+     *
+     * @param list<int|string> $path
+     *
+     * @return array<string, mixed>
+     */
+    private function plain(object $value, string $class, array $path, int $id): array
+    {
+        $props = [];
+        $map = Classes::mangled($class, $value instanceof \Throwable);
+        foreach (get_mangled_object_vars($value) as $mangled => $v) {
+            if (isset($map[$mangled])) {
+                $key = $map[$mangled];
+                $props[$key] = \is_int($v) || \is_bool($v) || $v === null || (\is_string($v) && $this->count < self::LIMIT) ? $this->leaf($v) : $this->node($v, [...$path, $key]);
+            }
+        }
+
+        return ['o' => $class, 'p' => $props, 'id' => $id];
+    }
+
+    /** A scalar the node() above would give as it is (or a string as base64), without a path. */
+    private function leaf(mixed $value): mixed
+    {
+        ++$this->count;
+        if (\is_string($value) && !mb_check_encoding($value, 'UTF-8')) {
+            return ['b' => base64_encode($value)];
+        }
+
+        return $value;
     }
 
     /** @param list<int|string> $path */

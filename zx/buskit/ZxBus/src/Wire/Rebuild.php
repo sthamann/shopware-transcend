@@ -40,6 +40,10 @@ final class Rebuild
         if (\array_key_exists('l', $node) || \array_key_exists('a', $node)) {
             $out = [];
             foreach ((array) ($node['l'] ?? $node['a']) as $k => $v) {
+                if (!\is_array($v)) {
+                    $out[$k] = $v;
+                    continue;
+                }
                 $value = $this->value($v, [...$path, $k]);
                 $out[$k] = $value instanceof Missing ? null : $value;
             }
@@ -49,6 +53,13 @@ final class Rebuild
         if (isset($node['r'])) {
             $id = (int) $node['r'];
             if (!isset($this->objects[$id])) {
+                if (!isset($this->index[$id]) && !$this->indexed) {
+                    // rare (a view moved an object's definition behind a reference to it): the trees are indexed once
+                    $this->indexed = true;
+                    foreach ($this->roots as $name => $root) {
+                        $this->indexDefinitions($root, [$name]);
+                    }
+                }
                 if (!isset($this->index[$id])) {
                     throw WireError::at($path, 'reference to an object not yet seen: ' . $id);
                 }
@@ -125,29 +136,47 @@ final class Rebuild
     {
         $named = (string) $node['o'];
         $class = $this->policy->build($named, (array) ($node['s'] ?? []), $path);
-        $object = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+        $object = Classes::blank($class);
         $this->keep($node, $object, $path);
-        $own = Classes::properties($class);
+        $slots = Classes::slots($class);
+        $foreign = $object instanceof Foreign;
+        $byClass = $keys = [];
         foreach ((array) ($node['p'] ?? []) as $key => $v) {
             $key = (string) $key;
-            $value = $this->value($v, [...$path, $key]);
-            if (isset($own[$key]) && !($object instanceof Foreign && \in_array($key, Foreign::KEPT, true))) {
+            $value = \is_array($v) ? $this->value($v, [...$path, $key]) : $v;
+            if (isset($slots[$key]) && !($foreign && \in_array($key, Foreign::KEPT, true))) {
+                [$declaring, $name, $internal, $nullable] = $slots[$key];
                 if ($value instanceof Missing) {
-                    $type = $own[$key]->getType();
-                    if ($type === null || $type->allowsNull()) {
-                        Classes::assign($object, $key, null);
+                    if (!$nullable) {
+                        continue;
                     }
-                    continue;
+                    $value = null;
                 }
-                try {
-                    Classes::assign($object, $key, $value);
-                } catch (\TypeError $e) {
-                    throw WireError::at([...$path, $key], $e->getMessage());
+                if ($internal) {
+                    Classes::assign($object, $key, $value); // a closure cannot take the scope of a class of PHP itself
+                } else {
+                    $byClass[$declaring][$name] = $value;
+                    $keys[$declaring][$name] = $key;
                 }
-            } elseif ($object instanceof Foreign) {
+            } elseif ($foreign) {
                 $object->zxSet($key, $value instanceof Missing ? null : $value);
             }
             // a property the receiver's class does not have (another version): left out
+        }
+        try {
+            Classes::assignAll($object, $byClass);
+        } catch (\TypeError $e) {
+            // which one: written again one by one, for the place
+            foreach ($byClass as $declaring => $values) {
+                foreach ($values as $name => $value) {
+                    try {
+                        Classes::assign($object, $keys[$declaring][$name], $value);
+                    } catch (\TypeError $inner) {
+                        throw WireError::at([...$path, $name], $inner->getMessage());
+                    }
+                }
+            }
+            throw WireError::at($path, $e->getMessage());
         }
         if ($object instanceof Foreign) {
             $object->zxDescribe($named, $node['j'] ?? null);
@@ -197,7 +226,7 @@ final class Rebuild
     {
         $q = (array) $node['q'];
         $content = isset($q['b']) ? $this->value($q['b'], [...$path, 'content']) : null;
-        $request = Request::create((string) $q['u'], (string) $q['m'], (array) $q['p'], (array) $q['c'], [], [], \is_string($content) && $content !== '' ? $content : null);
+        $request = Request::create((string) $q['u'], (string) $q['m'], (array) $q['p'], (array) $q['c'], [], [], \is_string($content) ? $content : ''); // never null: that would read this process's own input
         $this->keep($node, $request, $path);
         $request->headers->replace((array) $q['h']);
         $request->query->replace((array) $q['g']);
@@ -225,12 +254,16 @@ final class Rebuild
         return $object;
     }
 
+    /** @var array<string, mixed> the trees roots() builds, for indexing them when a reference comes before its object */
+    private array $roots = [];
+
+    private bool $indexed = false;
+
     /** Several roots, built with one numbering. @param array<string, mixed> $roots @return array<string, mixed> */
     public function roots(array $roots): array
     {
-        foreach ($roots as $name => $node) {
-            $this->indexDefinitions($node, [$name]);
-        }
+        $this->roots = $roots;
+        $this->indexed = false;
         $out = [];
         foreach ($roots as $name => $node) {
             $out[$name] = $this->value($node, [$name]);

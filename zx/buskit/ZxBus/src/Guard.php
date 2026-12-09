@@ -85,7 +85,8 @@ final class Guard
                     return Path::show($path) . ' may not be changed by an app';
                 }
             }
-            if (!$this->money) {
+            // a criteria's associations are named like the fields they load ('prices'): a query, not money
+            if (!$this->money && !\in_array('associations', $path, true)) {
                 foreach (self::MONEY as $money) {
                     if (Path::matches($path, Path::pattern($money))) {
                         return Path::show($path) . ' is money; this hook is not registered to decide about money';

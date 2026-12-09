@@ -219,6 +219,8 @@ def app_config(data, allowed, entities):
             kind = CONFIG_FIELDS[name]
             if name == "sw-number-field" and re.search(r"<numberType>\s*float\s*</numberType>", body):
                 kind = "float"
+            if name == "sw-tagged-field":
+                body = _lines_default(body)
         elif entity and entity in entities:
             select = "sw-entity-multi-id-select" if "multi" in name else "sw-entity-single-select"
             changes[field] = (name, "<component name=\"%s\">" % select)
@@ -272,6 +274,40 @@ def app_config(data, allowed, entities):
     return out.encode("utf-8"), changes
 
 
+def _lines_default(body):
+    """A list default (`[]`, `["127.0.0.1"]`) as a textarea's text, one word per line; none for an empty list."""
+    def lines(d):
+        try:
+            words = json.loads(d.group(1))
+        except ValueError:
+            return d.group(0)
+        if not isinstance(words, list):
+            return d.group(0)
+        return "" if not words else "<defaultValue>%s</defaultValue>" % "\n".join(str(w) for w in words)
+    return re.sub(r"<defaultValue>\s*(\[.*?\])\s*</defaultValue>", lines, body, flags=re.S)
+
+
+def _is_translation(n):
+    return ("entity-translation" in (n.config.get("roles") or [])
+            or any(str(e).endswith("EntityTranslationDefinition") for e in n.config.get("extends") or []))
+
+
+def translation_fields(g):
+    """Translation definitions another entity of the plugin names in its TranslationsAssociationField.
+    A custom entity has no such definition of its own: its fields are declared translatable on the parent,
+    and Shopware makes <parent>_translation with them. -> {translation class: {"parent": name, "fields": {property: field}}}"""
+    defs = dict((n.config.get("class"), n) for n in g.by_kind("php.entity-definition") if _is_translation(n))
+    out = {}
+    for n in g.by_kind("php.entity-definition"):
+        ent = n.config.get("entity") or {}
+        for f in ent.get("fields", []):
+            ref = (f.get("refs") or [None])[0]
+            if f["type"] == "TranslationsAssociationField" and ref in defs and ent.get("name"):
+                fields = (defs[ref].config.get("entity") or {}).get("fields", [])
+                out[ref] = {"parent": ent["name"], "fields": dict((x.get("property"), x) for x in fields if x["type"] in SCALAR)}
+    return out
+
+
 def entity_renames(g):
     """Entity definitions become custom entities. -> ({old name: new name}, {definition class: new name})"""
     renamed, by_class = {}, {}
@@ -302,6 +338,9 @@ CONFIG_FIELDS = {
     "sw-textarea-field": "textarea", "sw-password-field": "password", "sw-url-field": "url",
     "sw-colorpicker": "colorpicker", "sw-datepicker": "datetime", "sw-number-field": "int",
     "sw-single-select": "single-select", "sw-multi-select": "multi-select", "sw-select-field": "single-select",
+    # a list of free words (IP addresses, roles): one per line in the app; the host hands the plugin the
+    # list it expects (Remote\\SystemConfig reads the plugin's own config.xml for which settings are lists)
+    "sw-tagged-field": "textarea",
 }
 
 def project(g, backend="https://app-backend.invalid"):
@@ -360,6 +399,7 @@ def project(g, backend="https://app-backend.invalid"):
     internal = own_events(g)
     renamed, by_class = entity_renames(g)
     unsafe = unsafe_associations(g, renamed, by_class)
+    translations = translation_fields(g)
     # Routes the templates link to that Shopware does not have: they were the plugin's controllers.
     known_routes = set(sw.symbols().get("routes") or [])
     linked_routes = set(r for t in g.by_kind("storefront.template") for r in t.config.get("links") or []
@@ -533,8 +573,15 @@ def project(g, backend="https://app-backend.invalid"):
             else:
                 verdict(n, "manual", "manifest.xml <admin>", "Module declared as an iframe. Its UI has to be "
                         "served by the app backend and use the Meteor Admin SDK.")
+        elif k == "php.entity-definition" and c.get("class") in translations:
+            name = (c.get("entity") or {}).get("name")
+            if name:
+                for op in perms:
+                    allow(op, renamed[name])
+            verdict(n, "auto", "Resources/entities.xml", "Translations of %s: folded into it as translatable "
+                    "fields, which Shopware stores in %s." % (translations[c["class"]]["parent"], renamed.get(name, name)))
         elif k == "php.entity-definition":
-            v, why = _entity(app, n, renamed, by_class, unsafe)
+            v, why = _entity(app, n, renamed, by_class, unsafe, translations)
             name = (c.get("entity") or {}).get("name")
             if name:
                 for op in perms:
@@ -688,7 +735,7 @@ def _worse(a, b):
 _FIELD_NAME = re.compile(r"^[A-Za-z0-9_]+$")
 
 
-def _entity(app, n, renamed, by_class, unsafe=None):
+def _entity(app, n, renamed, by_class, unsafe=None, translations=None):
     """Emit a custom entity for an entity definition. -> (verdict, why)."""
     ent = n.config.get("entity") or {}
     name = ent.get("name")
@@ -698,8 +745,18 @@ def _entity(app, n, renamed, by_class, unsafe=None):
     unsafe = unsafe or {}
     required_fk = set(f.get("storage") for f in ent.get("fields", [])
                       if f["type"] == "FkField" and "Required" in f.get("flags", []))
+    translated = {}
+    for f in ent.get("fields", []):
+        ref = (f.get("refs") or [None])[0]
+        if f["type"] == "TranslationsAssociationField" and ref in (translations or {}):
+            translated.update(translations[ref]["fields"])
     for f in ent.get("fields", []):
         t, flags = f["type"], f.get("flags", [])
+        translatable = False
+        if t == "TranslatedField" and f.get("property") in translated:
+            # the value lives in the translation definition: its type and column, declared translatable here
+            f, translatable = translated[f["property"]], True
+            t, flags = f["type"], f.get("flags", []) + [x for x in flags if x == "ApiAware"]
         if t in IMPLICIT:
             continue
         if f.get("storage") in ("id", "created_at", "updated_at") or (t in SCALAR and f.get("storage") in taken):
@@ -719,6 +776,8 @@ def _entity(app, n, renamed, by_class, unsafe=None):
             attrs = {"name": f["storage"], "store-api-aware": "true" if "ApiAware" in flags else "false"}
             if "Required" in flags:
                 attrs["required"] = "true"
+            if translatable:
+                attrs["translatable"] = "true"
             if SCALAR[t] == "text" and "AllowHtml" in flags:
                 # Without it Shopware strips every tag. With it the markup is kept, but always sanitized:
                 # a custom entity has no AllowHtml(false).

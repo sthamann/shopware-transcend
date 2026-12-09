@@ -79,7 +79,9 @@ final class Changes
         }
         if (isset($node['l']) || isset($node['a'])) {
             foreach ((array) ($node['l'] ?? $node['a']) as $k => $v) {
-                $this->index($v, [...$path, $k]);
+                if (\is_array($v)) {
+                    $this->index($v, [...$path, $k]);
+                }
             }
 
             return;
@@ -89,7 +91,9 @@ final class Changes
             $this->idPaths[(int) $node['id']] = $path;
         }
         foreach ((array) ($node['p'] ?? []) as $k => $v) {
-            $this->index($v, [...$path, (string) $k]);
+            if (\is_array($v)) {
+                $this->index($v, [...$path, (string) $k]);
+            }
         }
         if (isset($node['q']['a'])) {
             foreach ((array) $node['q']['a'] as $k => $v) {
@@ -123,7 +127,10 @@ final class Changes
                 return;
             }
             foreach ($value as $k => $v) {
-                $this->walk(\array_key_exists($k, $old) ? $old[$k] : self::ABSENT, $v, [...$path, $k]);
+                $o = \array_key_exists($k, $old) ? $old[$k] : self::ABSENT;
+                if (!self::same($o, $v)) {
+                    $this->walk($o, $v, [...$path, $k]);
+                }
             }
             foreach ($old as $k => $o) {
                 if (!\array_key_exists($k, $value) && !(\is_array($o) && isset($o['x']))) {
@@ -200,20 +207,26 @@ final class Changes
                 return;
             }
             $old = (array) ($before['p'] ?? []);
-            $props = $value instanceof Foreign ? $value->zxProperties() : null;
-            $seen = [];
-            foreach ($props ?? Classes::carried($value) as $key => $p) {
-                $key = (string) $key;
-                if ($props === null) {
-                    if (!$p->isInitialized($value)) {
-                        continue;
+            if ($value instanceof Foreign) {
+                $props = $value->zxProperties();
+            } else {
+                // the initialized properties in one call, as Tree reads them
+                $props = [];
+                $map = Classes::mangled($class, $value instanceof \Throwable);
+                foreach (get_mangled_object_vars($value) as $mangled => $v) {
+                    if (isset($map[$mangled])) {
+                        $props[$map[$mangled]] = $v;
                     }
-                    $v = $p->getValue($value);
-                } else {
-                    $v = $p;
                 }
+            }
+            $seen = [];
+            foreach ($props as $key => $v) {
+                $key = (string) $key;
                 $seen[$key] = true;
-                $this->walk(\array_key_exists($key, $old) ? $old[$key] : self::ABSENT, $v, [...$path, $key]);
+                $o = \array_key_exists($key, $old) ? $old[$key] : self::ABSENT;
+                if (!self::same($o, $v)) {
+                    $this->walk($o, $v, [...$path, $key]);
+                }
             }
             foreach ($old as $key => $o) {
                 if (!isset($seen[(string) $key]) && !(\is_array($o) && isset($o['x']))) {
@@ -224,6 +237,23 @@ final class Changes
             return;
         }
         $this->set($path, $value);
+    }
+
+    /**
+     * A scalar that is what the tree said, without writing it as a tree again: the common case of a diff,
+     * where nearly nothing changed. Anything else (objects, arrays, floats JSON cannot hold, bytes) is
+     * left to walk().
+     */
+    private static function same(mixed $before, mixed $value): bool
+    {
+        if ($value === null || \is_bool($value) || \is_int($value) || \is_string($value)) {
+            return $before === $value;
+        }
+        if (\is_float($value)) {
+            return is_finite($value) && $before === $value;
+        }
+
+        return false;
     }
 
     /** @param list<int|string> $path */

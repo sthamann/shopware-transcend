@@ -16,12 +16,14 @@ written, a page being loaded) and takes back the plugin's changes, checked, befo
 them. The shop runs no foreign code. The customer, the merchant and the Store API see what they see
 with the plugin installed, and the tools here prove it, cart by cart and page by page.
 
-It is not built around one plugin. Thirty-one open-source plugins, from a one-file listener to the
-payment plugins of Mollie, PayPal and Adyen with 144 to 198 entry points each, are read with every
-entry point placed and one left unserved (a Twig node visitor, which changes how the shop compiles
-templates). Six of them run in a real shop as apps, next to each other, without a line changed. An
-order surcharge plugin adds its logistic fee and cash-on-delivery fee to the shop's carts from the
-host, as its own line items. Four of the six are from the
+It is not built around one plugin. Fifty open-source plugins, from a one-file listener to the
+payment plugins of Mollie, PayPal and Adyen with 144 to 198 entry points each, are read: 1,112
+entry points, 1,110 placed, two left unserved (a Twig node visitor and Twig token parsers, which
+change how the shop compiles templates). Nine of them run in a real shop as apps, next to each
+other, without a line changed. An order surcharge plugin adds its logistic fee and cash-on-delivery
+fee to the shop's carts from the host, as its own line items; a minimum order value adds its
+surcharge and a delivery date calculator skips the weekend, both as installed natively, and an
+access protection answers the storefront with its 401. Four of the nine are from the
 [FriendsOfShopware](https://github.com/FriendsOfShopware) community:
 [HtmlMinify](#tested-on-plugins-it-was-not-built-for) minifies every page the shop renders
 (133,642 to 87,910 bytes) from a `kernel.response` listener in the host; ProductCompare's compare
@@ -363,34 +365,104 @@ What this round added, again as rules:
 - **A configuration component of the plugin's administration that only shows something** (an info
   box) is left out of the app's configuration; a card left empty goes with it.
 
+#### A third round: nineteen more, three of them as apps
+
+Nineteen more plugins, the most-starred Shopware 6 plugins on GitHub that the first two rounds did
+not have: two more payment plugins (Pay.nl, Nets), FACT-Finder's search, a tag manager, Matomo,
+an image hotspot CMS element, MoorlFoundation (the base of a family of CMS plugins), Shopware's
+agentic commerce `SwagUcp`, a minimum order value, a delivery date calculator, a storefront access
+protection, WebP images and others.
+
+| Plugin | Entry points | Bus hooks | In the host | Unserved |
+|---|---|---|---|---|
+| MoorlFoundation | 81: 36 tagged services, 18 routes, 16 listeners, 5 decorators, 3 Twig extensions, ... | 18 `route.call`, 16 `service.tagged`, 10 `event.sync`, 5 `service.decorate`, 3 `twig.call` | 3 | 0 |
+| Pay.nl | 66: 27 listeners, 20 routes, 18 tagged services, 1 cart processor | 23 `event.sync`, 20 `route.call`, 3 `service.tagged`, 1 `cart.process` | 0 | 0 |
+| Nets Checkout | 33 | 11 `route.call`, 3 `event.sync`, 3 `service.tagged` | 8 | 0 |
+| FACT-Finder | 32 | 10 `route.call`, 5 `event.sync`, 1 `service.decorate`, 1 `twig.call` | 7 | 0 |
+| WbmTagManagerEcomm | 25 | 4 `route.call`, 3 `service.tagged`, 2 `event.sync`, 1 `twig.call`, 1 `service.decorate` | 2 | 0 |
+| topi payment | 16 | 6 `event.sync`, 2 `route.call`, 1 `service.decorate` | 0 | 0 |
+| 12 more (abandoned cart, SwagUcp, Matomo, tags, bundle example, Koality, price on request, promotion to cart, WebP, ...) | 1 to 9 each | 1 to 6 each | 0 | 0 |
+| Image hotspot | 3 | 1 `service.decorate`, 1 `event.sync` | 0 | 1: Twig token parsers change how the shop compiles templates |
+
+292 entry points, 185 bus hooks, 20 in the host, one unserved. Three ran as apps, next to the nine
+already in the shop, and were compared with themselves installed natively in the same shop:
+
+| Plugin | What was checked | Result |
+|---|---|---|
+| AreanetMinimumOrderValue | a cart of 19.99 and a cart of 494.99 with a minimum order value of 50 | the small cart gets the plugin's surcharge line item of 30.01 with its label in the customer's language, the large one none; totals 60.85 and 481.09, as with the plugin installed |
+| AreanetBetterDeliveryTime | the delivery date of a cart on a Wednesday, Saturdays and Sundays excluded | 2026-12-10 to 2026-12-14 instead of Shopware's 2026-12-10 to 2026-12-12, as with the plugin installed |
+| JeboehmAccessProtection | the storefront with the protection on, with an allowed IP range, with only another IP | `401` with the plugin's `WWW-Authenticate` realm; `200`; `401` again |
+
+Each of the three needed something general:
+
+- **A decorator that extends the class it decorates** (`DeliveryBuilder extends DeliveryBuilder`,
+  overriding one method): Shopware calls the inherited `build()`, which calls the override through
+  `$this`. The proxy in the shop now sends every public method of such a decorator to the host, not
+  only the ones it declares; before, the override was never reached.
+- **A line item type written where the item is made** (`new LineItem($id, 'minimumOrderValue')`) is
+  one of the plugin's own types, which its hook may add.
+- **The plugin's own snippets are translated in the host**, in the language of the call's sales
+  channel context, so a label the plugin sets with `trans()` is text, not its key.
+- **A service Shopware decorates is not copied into the host.** The core `RequestTransformer` is a
+  pure class, but in the shop the storefront's decorator finds the sales channel by its domain; a
+  copy would have given the plugin a request without one. Such a service now runs in the shop, as
+  the app (`ShopServices`), and the services an autowired class takes in its constructor are named
+  in the app's registration, so the shop lets it.
+- **A request the bus makes itself is plumbing.** A listener on every response
+  (`BeforeSendResponseEvent`) read its configuration during its call; the shop answered that read
+  with an internal API request, whose response fired the listener again, nine levels deep, until
+  the 8 MB limit of a call stopped it (15 s for a page). Kernel events of the bus's own requests now
+  reach no app: natively the plugin reads without a request. 0.75 s again, with the protection's 401.
+- **`sw-tagged-field`** (a list of free words, here the allowed IPs) is a textarea in the app, one
+  word per line; the host gives the plugin the list it reads.
+- **A repository that keeps the plugin one folder down** (`Vendor/PluginName/composer.json`) is read
+  as that plugin; analyzer notices of a newer PHP go to stderr, not into its JSON.
+
 ### Many apps on one shop: what it costs
 
-Nine apps on one Shopware 6.7 shop: the six open-source plugins above, the closed-source plugin, and
-the two fixtures (`ZxCartRule`, a cart processor; `ZxShowcase`, three listeners and a price
-decorator). Nine hosts, one process each, in one container on the same Docker network. The shop runs
-in development mode on Docker Desktop, so absolute times are high; what matters is the difference.
-Median of 25 requests after warm-up (`tools/bus_latency.py`):
+Twelve apps on one Shopware 6.7 shop: the nine open-source plugins above, the closed-source plugin,
+and the two fixtures (`ZxCartRule`, a cart processor; `ZxShowcase`, three listeners and a price
+decorator). Twelve hosts, one process each, in one container on the same Docker network. The shop
+runs in development mode on Docker Desktop, with Symfony's profiler not collecting (it records every
+bus call, its internal requests and their payloads, and here the client waited until the profile was
+written: with it, no app was 260 ms on the home page, nine apps 582 ms). Median of 15 requests after
+warm-up, two rounds alternating no app, nine apps and twelve apps, the rounds within 3 % of each
+other (`tools/bus_latency.py`, December 2026):
 
-| Request | No app | Closed-source app alone | 8 apps (without `ZxCartRule`) | All 9 |
-|---|---|---|---|---|
-| Home page | 260 ms | 302 ms | 455 ms | 471 ms |
-| Product page | 342 ms | 391 ms | 860 ms | 977 ms |
-| Store API product | 138 ms | 169 ms | 293 ms | 298 ms |
-| Store API listing, 24 products | 138 ms | 166 ms | 257 ms | 261 ms |
-| Store API: add a product to a cart | 134 ms | 197 ms | 452 ms | 1,142 ms |
-| Storefront cart page | 319 ms | 373 ms | 741 ms | 1,436 ms |
+| Request | No app | The nine apps of before | All 12 |
+|---|---|---|---|
+| Home page | 149 ms | 298 ms | 320 ms |
+| Product page | 188 ms | 404 ms | 441 ms |
+| Store API product | 106 ms | 181 ms | 194 ms |
+| Store API listing, 24 products | 107 ms | 174 ms | 190 ms |
+| Store API: add a product to a cart | 99 ms | 614 ms | 721 ms |
+| Storefront cart page | 177 ms | 747 ms | 864 ms |
 
-Where it goes, per request with all nine (`zx:bus:stats` reads the same log):
+Against the first measurement of the nine apps, made with the profiler collecting and a baseline
+within 2 % of today's (260, 342, 138, 138, 134 and 319 ms then; 261, 336, 144, 140, 133 and 322 ms
+now): adding a product to a cart went from 1,142 to 875 ms (−23 %), the cart page from 1,436 to
+1,394 ms. The home page went from 471 to 582 ms and the product page from 977 to 1,048 ms: those
+pages do more now, because calls that failed then succeed (the learned reads of a storefront POST,
+the information bar's translated entity), and a failed call is a short one.
 
-| Request | Bus calls | Time in bus calls | Of it in the hosts | Of it in the plugins' code |
-|---|---|---|---|---|
-| Home page | 10 | 136 ms | 89 ms | 78 ms |
-| Product page | 19 | 221 ms | 114 ms | 83 ms |
-| Store API product | 9 | 64 ms | 20 ms | 3 ms |
-| Store API: add a product to a cart | 64 | 771 ms | 223 ms | 30 ms |
-| Storefront cart page | 83 | 1,087 ms | 394 ms | 186 ms |
+Where it goes, per request with all twelve (`zx:bus:stats` reads the same log). A call the shop makes
+while it answers another call's read counts in both, so the time is given in the hosts, not in total:
 
-Each app alone, against no app (median, product page / adding to a cart):
+| Request | Bus calls | In the hosts | Of it the plugins' own code |
+|---|---|---|---|
+| Home page | 13 | 90 ms | 81 ms |
+| Product page | 23 | 106 ms | 85 ms |
+| Store API product | 10 | 13 ms | 3 ms |
+| Store API listing, 24 products | 7 | 16 ms | 4 ms |
+| Store API: add a product to a cart | 82 | 155 ms | 27 ms |
+| Storefront cart page | 164 | 469 ms | 210 ms |
+
+The hosts spend most of a page's time in the plugins' own code (HtmlMinify minifying 133 KB of HTML
+three times per page); on a cart the hosts are 155 ms for 82 calls, under 2 ms a call, and the rest
+of the 620 ms the apps add is the shop: building the trees, the round trips, checking what came back.
+
+Each app alone, against no app, from the first measurement (profiler collecting; median, product
+page / adding to a cart):
 
 | App | Product page | Add to cart | What it does there |
 |---|---|---|---|
@@ -403,26 +475,90 @@ Each app alone, against no app (median, product page / adding to a cart):
 | ZxCartRule | 0 | +234 ms | one cart processor, see below |
 | Altcha, ShareBasket | 10 ms or less | 0 | listeners only where they act |
 
+The three apps of the third round together, today (twelve against nine apps, profiler not
+collecting): +37 ms on the product page, +107 ms when adding to a cart (a cart processor and the
+delivery builder, called in every pass), +22 ms on the home page (the access protection's listener on
+every response, which asks the shop for the request's sales channel: one more round).
+
 What the numbers say:
 
 - **The cost is per call, and the number of calls is what the shop asks for.** A bus call costs 2 to
-  20 ms here; a page asks a handful of them, and a listing of 24 products no more than a single
+  20 ms here, under 2 ms of it in the host; a page asks a handful of them, and a listing of 24 products no more than a single
   product (the hooks are called once per event, not per product). Apps add up about linearly: the product
   page with eight apps is close to the base plus the sum of each app alone.
 - **The cart is where it grows.** Shopware calculates a cart again until its rules and line items no
   longer change, at most eight times per request (`CartRuleLoader`), and every cart hook is called
   each time. `ZxCartRule` takes its discount out of the cart Shopware keeps, so Shopware sees a
   change in every pass and calculates eight times, installed natively as well; with it, adding a
-  product makes 64 bus calls, without it 20. A pass whose input is the same as before is answered
+  product makes 82 bus calls with the twelve apps. A pass whose input is the same as before is answered
   from memory, but these passes are not the same.
-- **Code of the plugins is the smaller part.** On a cart, 30 of 771 ms are the plugins' own code,
-  223 ms the hosts; the rest is the shop building trees, the dry run and the HTTP round trip.
-- **A host is small.** Resident memory of the nine host processes after the runs: 60 to 205 MB each,
-  515 MB for the closed-source plugin (1,800 files, 485 services linked).
+- **On a cart the plugins' code is the smaller part.** 27 ms of the hosts' 155 ms are the plugins'
+  own code; the rest of the 620 ms is the shop building trees, the dry run and the HTTP round trip.
+- **A host is small.** Resident memory of the twelve host processes after the runs: 58 to 119 MB
+  each, 239 MB for the closed-source plugin (1,800 files, 485 services linked).
 
-What would bring it down, not done yet: one call per cart pass for all hooks of an app instead of
-one per hook, memory across the passes of one calculation keyed by what the hook reads rather than
-the whole cart, and a host next to the shop instead of across a network.
+#### Making a call cheaper, and a host wider
+
+Where the time of a bus call went, on a cart with all apps (before): 867 ms of bus calls for one
+add-to-cart, of it 201 ms building trees in the shop, 310 ms in round trips to the hosts (240 ms
+of them inside the hosts) and 259 ms for the shop's checks; the plugins' own code about 0.3 ms a call. So the work was on the wire, in
+PHP, on both sides:
+
+| Step, on a real cart (514 objects, 3,383 values; context 35 KB, cart 53 KB) | Before | Now | |
+|---|---|---|---|
+| Tree: objects to the wire | 3.2 ms | 2.3 ms | −30 % |
+| Rebuild: the wire to objects | 6.3 ms | 2.8 ms | −55 % |
+| Diff: what the plugin changed | 5.4 ms | 3.4 ms | −38 % |
+
+CPU time (`getrusage`), old and new wire alternating in one process, because this machine was
+heavily loaded by other work during all runs (load average 10 to 60): wall-clock times of the shop
+moved by more than the changes did. What changed:
+
+- **Per class, once:** which kind of object it is, its properties with their mangled names and
+  types (`get_mangled_object_vars` instead of reflection per object), a blank instance to clone,
+  and one closure per declaring class that sets all its properties at once.
+- **Scalars take a fast path**, without a path array per value; strings are checked for UTF-8 once.
+- **References are indexed only when one appears.** Most trees have none.
+- **The dry run rebuilds once.** The shop rebuilt the objects for the check and again to apply;
+  now it applies the operations to the rebuilt objects and checks those.
+- **Two bugs that made calls fail, and so made earlier numbers wrong:** a read the shop answers
+  with an internal request read the body of the outer request (`Request::create` without content
+  reads `php://input`): every learned configuration read in a storefront POST failed with "The JSON
+  payload is malformed". And a criteria association named `prices` was refused as money. Before the
+  fix a cart's calls included failing ones; `ZxCartRule` now needs one round instead of two.
+
+**Cart hooks of one app that Shopware runs one after the other are one call** (`cart.bundle`): the
+host runs them in order and calculates the amount between them as Shopware would. Only neighbours
+in Shopware's own order are bundled, never across a processor of the shop or of another app, and
+not when the amount calculation is decorated. In the twelve apps here no two cart processors are
+neighbours (the surcharge processors sit between Shopware's delivery processors), so this saves
+nothing on this shop yet; it is tested in `zx/buskit/tests/bus.php`.
+
+**A host has workers.** `zx serve --workers=N` (or `ZX_WORKERS`, 4 in the generated Dockerfile)
+forks N processes after the plugin is linked, on one listening socket; a supervisor restarts one
+that dies. The Dockerfile used `php -S` before, which would have linked the plugin on every request.
+Recorded cart calls of `ActOrderSurcharges`, replayed against its host:
+
+| Workers | Clients | Calls per second | Median |
+|---|---|---|---|
+| 1 | 1 | 134 to 142 | |
+| 1 | 8 | 366 to 425 | |
+| 1 | 32 | 383 | 78 ms |
+| 4 | 8 | 530 to 618 | |
+| 4 | 32 | 882 to 1,069 | 23 to 28 ms |
+
+No call missing, no error. Behind a shop the shop is the limit: its PHP-FPM had five children here,
+and four host workers gained about 12 % end to end.
+
+**Why not Rust.** Of a host's 2 ms per call, the plugin's code is a tenth; the rest is building the
+shop's objects from the wire and diffing them afterwards, and that has to happen in PHP, because the
+plugin's PHP works on those objects. A Rust server in front would take the HTTP parsing, which is
+the small part, and add a hop. What scales a host is processes (workers, then more containers behind
+one URL); what makes a call cheaper is sending less and building less, which is what changed here.
+
+What would bring it down further, not done yet: memory across the passes of one calculation keyed by
+what the hook reads rather than the whole cart, a binary wire format instead of JSON, and a host next
+to the shop instead of across a network.
 
 ### What the shop can rely on
 
@@ -902,7 +1038,9 @@ per constructor argument:
 | `Doctrine\DBAL\Connection` | With `ZX_DATABASE_URL`: the host's own MySQL, which mirrors the tables a statement names (below). Without: a trap. |
 | `MailSender` (`AbstractMailSender`) | The shop's mail API (`_action/mail-template/send`), with the message's subject and bodies as they are. A decorator of the plugin wraps it (below). |
 | `<bundle>.filesystem.private`, `.temp` | A directory per shop under `ZX_FILES` (default `var/files`), as a Flysystem filesystem. |
-| `EventDispatcherInterface`, `MessageBusInterface`, logger, cache, clock, HTTP client, validator, translator, request stack | Local. |
+| `TranslatorInterface` | The plugin's own snippets, in the language of the call's sales channel context, else en-GB; a key the plugin does not bring is returned as the key, for the shop to translate where it shows it. |
+| A service of Shopware that another part of Shopware decorates (`RequestTransformerInterface`, which the storefront decorates) | Not copied: the shop runs it, as the app (`ShopServices`). A copy would be the undecorated one. |
+| `EventDispatcherInterface`, `MessageBusInterface`, logger, cache, clock, HTTP client, validator, request stack | Local. |
 | `http_kernel` | The plugin's routes run in the host; any other path goes to the shop's Admin API as the app. |
 | `services_resetter` | Resets the host's own request state. |
 | `shopware.filesystem.*`, `FilesystemOperator` | A local Flysystem per name in the host's `var/files/`. |
@@ -1246,7 +1384,7 @@ Docker network, each plugin compared with itself installed in the shop:
 | Host stopped | pages and API equal to the shop without the plugin, no request waits for the host; carts carry `zx-bus-degraded-…`; back to equal when it answers |
 | The closed-source plugin with `ZxCartRule` and `ZxShowcase` on one shop: orders through the Store API | placed; 17 hooks of the three apps called, none failed; p50 about 9 ms per call, order persister 4 rounds, about 160 ms |
 | ProductCompare, HtmlMinify, ShareBasket, AltchaCaptcha as apps on the same shop | see [Tested on plugins it was not built for](#tested-on-plugins-it-was-not-built-for) |
-| Nine apps on one shop, each request with all of them | [Many apps on one shop](#many-apps-on-one-shop-what-it-costs) (`tools/bus_latency.py`) |
+| Twelve apps on one shop, each request with none, nine and all of them | [Many apps on one shop](#many-apps-on-one-shop-what-it-costs) (`tools/bus_latency.py`) |
 | Wire, guard and invariants without a shop | 68 cases, `php zx/buskit/tests/bus.php <shopware>/vendor/autoload.php` |
 
 ## Commands
@@ -1318,7 +1456,7 @@ A new declarative capability is one schema entry in `zx/schemas.py`:
 python3 -m unittest discover -s tests
 ```
 
-193 tests, two of which run only where Lean 4 is installed, twelve only where PHP and the analyzer's
+199 tests, two of which run only where Lean 4 is installed, twelve only where PHP and the analyzer's
 packages are, and four only where `xmllint` is. They
 cover byte-identical round trips, editing, adding and deleting nodes, PHP role and value extraction,
 the service container readers, the cloud projection, the Lean document in both spellings, every edit
@@ -1651,8 +1789,9 @@ the view as in the screenshot above.
   sends along a read only when the same read was asked twice.
 - **Once the inner service ran, what it did stands**, also if the plugin fails afterwards; what the
   plugin changed before calling it has passed the guard.
-- **Isolation between hosts** is one process (and container) per app and the app's own secret on
-  every message; there is no per-host limit on CPU or memory in the runtime itself. On several shop
+- **Isolation between hosts** is one container per app, its workers forked from one linked
+  process, and the app's own secret on every message; there is no per-host limit on CPU or memory
+  in the runtime itself. On several shop
   nodes the bus state must be a shared pool; that setup was not run, only one node.
 - **Lean documents of published plugins** were generated and read back, but not sent through a Lean
   kernel. Only the fixtures and the synthetic plugin were.
@@ -1739,14 +1878,26 @@ the view as in the screenshot above.
 - **Of the nineteen plugins of the second round, two ran in the shop.** Mollie, PayPal, Adyen,
   OpenBlogware and the others were read and their apps and hosts built; none of their payment flows,
   blog pages or routes was called. The surcharge plugin was checked on carts with both fees, not on
-  an order, and its labels: it sets them with Shopware's translator, which in the host returns the
-  snippet key; the storefront's cart page translates the key, the Store API gives it as it is.
+  an order. Its labels, set with Shopware's translator, are now translated in the host from the
+  plugin's own snippets; a key that is not the plugin's (Shopware's own snippets) still crosses as
+  the key and is translated by the shop only where it shows it (a flash message).
+- **Of the nineteen plugins of the third round, three ran in the shop**, compared on carts,
+  delivery dates and storefront responses, not on orders. The access protection was checked with
+  IP addresses only. Its login checks an administration user's password hash with SQL on the shop's
+  `user` table; the host answers SQL on a table of Shopware from a copy made through the Admin API,
+  which does not return password hashes, so a login is not expected to pass. No credentials were tried.
+- **Five services the closed-source app's host leaves to the shop are not in its list of shop
+  services**: the cart order route, the registration route, the password recovery mail route, the
+  mail service and the sales channel context factory, constructor arguments of its own services that
+  the generator did not name. The shop would refuse those calls; none of them came up in the measured
+  storefront and cart requests (0 failed calls), which place no order, register nobody and send no mail.
 - **A cart is as fast as the shop calculates it often.** Every cart hook is called in every pass of
   Shopware's cart calculation (up to eight per request); a pass with the same input is answered
-  from memory, a changed one is asked again. With nine apps, adding a product to a cart took 1.1 s
-  against 0.13 s without apps, in a development shop (see
-  [Many apps on one shop](#many-apps-on-one-shop-what-it-costs)). Batching the hooks of an app per
-  pass is not built.
+  from memory, a changed one is asked again. With twelve apps, adding a product to a cart took
+  0.72 s against 0.10 s without apps, in a development shop (see
+  [Many apps on one shop](#many-apps-on-one-shop-what-it-costs)). Cart hooks of one app that follow
+  each other are one call per pass (`cart.bundle`), but no app here has two such neighbours, so that
+  was tested in the bus's tests, not measured in the shop.
 - **A stand-in is not the plugin's class.** It has the plugin's name, Shopware's type and the
   plugin's interfaces (written into the shop as interfaces of the same name, with the signatures the
   code gives), not the plugin's parent classes or traits: Shopware code that checks for a class of the

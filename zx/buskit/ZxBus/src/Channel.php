@@ -37,6 +37,9 @@ class Channel
      *
      * @return array{status: int, body: mixed}
      */
+    /** The attribute that marks a request the bus makes to answer a host (Channel::answer). */
+    public const OWN = '_zx_bus';
+
     public function answer(string $app, array $call, bool $read = true): array
     {
         $key = self::key($call);
@@ -47,9 +50,13 @@ class Channel
         foreach ((array) ($call['headers'] ?? []) as $name => $value) {
             $headers['HTTP_' . strtoupper(str_replace('-', '_', (string) $name))] = (string) $value;
         }
-        $body = \array_key_exists('body', $call) && $call['body'] !== null ? (string) json_encode($call['body'], \JSON_PRESERVE_ZERO_FRACTION) : null;
+        // never null: Symfony reads a request without content from php://input, which is the outer request's body
+        // (a storefront form is no JSON: Shopware would answer 400; a Store API body would become this call's parameters)
+        $body = \array_key_exists('body', $call) && $call['body'] !== null ? (string) json_encode($call['body'], \JSON_PRESERVE_ZERO_FRACTION) : '';
         $prefix = $call['api'] === 'store' ? '/store-api' : '/api';
         $request = Request::create($prefix . $call['path'], strtoupper($call['method']), [], [], [], $headers, $body);
+        // the bus's own request: its kernel events are plumbing, not requests of the shop (EventHook)
+        $request->attributes->set(self::OWN, true);
         if ($call['api'] !== 'store') {
             $access = $this->accessKey($app);
             if ($access === null) {

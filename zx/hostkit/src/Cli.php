@@ -13,7 +13,7 @@ namespace Zx\Host;
  *   map <shop> [entity]  how the plugin's entities are laid out in that shop
  *   api <shop> <METHOD> <path> [json]   one call of the shop's Admin API, as the app
  *   call <shop> <METHOD> <path> [json]  one call of an Admin API route of the plugin, run here
- *   serve [address]      serve requests from one process that keeps the plugin linked (default 0.0.0.0:8000)
+ *   serve [address] [--workers=N]   serve requests from processes that keep the plugin linked (default 0.0.0.0:8000, 1)
  *   mails <shop>                        replay the mails the shop sent since the last time (see Mails)
  *   sql <shop> <statement> [...]        run SQL as the plugin's code would (see Remote\Replica); several run in one transaction
  */
@@ -47,7 +47,7 @@ final class Cli
                 'run' => Tasks::command($argv[2] ?? '', \array_slice($argv, 3)),
                 'map' => self::map($argv[2] ?? '', $argv[3] ?? null),
                 'api' => self::api($argv[2] ?? '', $argv[3] ?? 'GET', $argv[4] ?? '/_info/version', $argv[5] ?? null),
-                'serve' => Http\Worker::serve($argv[2] ?? '0.0.0.0:8000'),
+                'serve' => Http\Worker::serve(self::address($argv), self::workers($argv)),
                 'mails' => self::mails($argv[2] ?? ''),
                 'sql' => self::sql($argv[2] ?? '', \array_slice($argv, 3)),
                 'call' => self::call($argv[2] ?? '', $argv[3] ?? 'GET', $argv[4] ?? '/', $argv[5] ?? ''),
@@ -65,11 +65,36 @@ final class Cli
         }
     }
 
+    /** @param list<string> $argv */
+    private static function address(array $argv): string
+    {
+        foreach (\array_slice($argv, 2) as $arg) {
+            if (!str_starts_with($arg, '--')) {
+                return $arg;
+            }
+        }
+
+        return '0.0.0.0:8000';
+    }
+
+    /** @param list<string> $argv */
+    private static function workers(array $argv): int
+    {
+        foreach ($argv as $arg) {
+            if (str_starts_with($arg, '--workers=')) {
+                return max(1, (int) substr($arg, 10));
+            }
+        }
+
+        return max(1, (int) (getenv('ZX_WORKERS') ?: 1));
+    }
+
     private static function usage(): int
     {
         echo "usage: zx link [--json] | routes | shops | tasks [shop-id] | run <shop-id> <command> [arguments]\n"
             . "       zx map <shop-id> [entity] | api <shop-id> <METHOD> <path> [json] | call <shop-id> <METHOD> <path> [json]\n"
-            . "       zx mails <shop-id> | sql <shop-id> <statement> [statement ...]\n";
+            . "       zx mails <shop-id> | sql <shop-id> <statement> [statement ...]\n"
+            . "       zx serve [address] [--workers=N]\n";
 
         return 2;
     }

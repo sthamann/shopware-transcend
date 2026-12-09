@@ -6,10 +6,12 @@ use Symfony\Component\Config\Resource\DirectoryResource;
 use Symfony\Component\Config\Resource\FileResource;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
+use Symfony\Component\DependencyInjection\Compiler\PriorityTaggedServiceTrait;
 use Symfony\Component\DependencyInjection\Compiler\ServiceLocatorTagPass;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
+use Zx\Bus\Hooks\CartBundleHook;
 use Zx\Bus\Hooks\CartCollectHook;
 use Zx\Bus\Hooks\CartHook;
 use Zx\Bus\Hooks\DecoratorHook;
@@ -25,7 +27,8 @@ use Zx\Bus\Registry;
 /**
  * Puts every registered hook where the plugin's code was:
  *
- *   cart.process      a cart processor at the plugin processor's priority
+ *   cart.process      a cart processor at the plugin processor's priority; processors of one app
+ *                     that follow each other with nothing between them become one (CartBundleHook)
  *   event.sync        a listener on the event, at the listener's priority
  *   service.decorate  a decorator of the service, of the type the plugin's decorator has
  *   service.tagged    a stand-in under the plugin's class name, with the plugin service's tags
@@ -38,6 +41,8 @@ use Zx\Bus\Registry;
  */
 final class BusPass implements CompilerPassInterface
 {
+    use PriorityTaggedServiceTrait;
+
     /**
      * The class is the plugin's own, loaded here: the plugin is installed in this shop as well. A
      * stand-in from an earlier container (loaded while the cache was cleared) does not count.
@@ -177,7 +182,7 @@ final class BusPass implements CompilerPassInterface
                         $container->log($this, sprintf('ZX bus: %s cannot be decorated (%s)', $decorated, $type));
                         break;
                     }
-                    [$class, $proxy] = ProxyWriter::write($type, array_values((array) ($hook['methods'] ?? [])), $cache);
+                    [$class, $proxy] = ProxyWriter::write($type, self::decoratedMethods($hook, $type), $cache);
                     $container->setDefinition('zx_bus.hook.' . $i . '.call', new Definition(DecoratorHook::class, [$registration, new Reference('Zx\Bus\Bus')]));
                     $definition = new Definition($class, [new Reference('zx_bus.hook.' . $i . '.call'), new Reference('zx_bus.hook.' . $i . '.inner')]);
                     $definition->setFile($proxy);
@@ -186,6 +191,8 @@ final class BusPass implements CompilerPassInterface
                     break;
             }
         }
+
+        self::bundle($container);
 
         // the routes of the apps' plugins, served by the shop and run in the hosts
         if ($twig !== []) {
@@ -240,5 +247,89 @@ final class BusPass implements CompilerPassInterface
         @mkdir($cache, 0775, true);
         file_put_contents($cache . '/services.php', '<?php return ' . var_export(array_keys($classes), true) . ';');
         $container->setParameter('zx_bus.services_file', $cache . '/services.php');
+    }
+
+    /**
+     * The methods of a decorated service that go to the host: those the plugin's decorator declares, and,
+     * where it extends the class it decorates, every public method of that class too, since an inherited
+     * method runs with the plugin's object as $this and reaches its overrides (DeliveryBuilder::build
+     * calling buildByUsingShippingMethod).
+     *
+     * @param array<string, mixed> $hook
+     *
+     * @return list<string>
+     */
+    private static function decoratedMethods(array $hook, string $type): array
+    {
+        $methods = array_values((array) ($hook['methods'] ?? []));
+        if (!empty($hook['inherits']) && class_exists($type)) {
+            foreach ((new \ReflectionClass($type))->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+                if (!$method->isStatic() && !$method->isFinal() && !$method->isConstructor() && !str_starts_with($method->getName(), '__')) {
+                    $methods[] = $method->getName();
+                }
+            }
+        }
+
+        return array_values(array_unique($methods));
+    }
+
+    /**
+     * Cart processors of one app that Shopware runs one right after the other, with no processor of
+     * the shop or of another app between them, are asked for in one bus call: the host runs them in
+     * the same order and, between them, calculates the cart's amount as Shopware's Processor does.
+     * The order is the one Shopware's tagged iterator will have: Symfony's own sorting, ties included.
+     * Not where the shop's amount calculation is decorated: the host could not do it the same way.
+     */
+    public static function bundle(ContainerBuilder $container): void
+    {
+        $calculator = \Shopware\Core\Checkout\Cart\Price\AmountCalculator::class;
+        foreach ($container->getDefinitions() as $definition) {
+            if (($definition->getDecoratedService()[0] ?? null) === $calculator) {
+                $container->log(new self(), 'ZX bus: the amount calculation is decorated; cart hooks are not bundled');
+
+                return;
+            }
+        }
+        $runs = [];
+        $run = [];
+        foreach ((new self())->findAndSortTaggedServices('shopware.cart.processor', $container) as $reference) {
+            $id = (string) $reference;
+            $definition = $container->hasDefinition($id) ? $container->getDefinition($id) : null;
+            $registration = $definition !== null && $definition->getClass() === CartHook::class ? (array) $definition->getArgument(0) : null;
+            if ($registration !== null && $run !== [] && $run[0][1]['app'] === $registration['app'] && $run[0][1]['url'] === $registration['url']) {
+                $run[] = [$id, $registration];
+                continue;
+            }
+            $runs[] = $run;
+            $run = $registration !== null ? [[$id, $registration]] : [];
+        }
+        $runs[] = $run;
+        foreach ($runs as $run) {
+            if (\count($run) < 2) {
+                continue;
+            }
+            $members = array_column($run, 1);
+            $hooks = array_map(static fn (array $r): array => $r['hook'], $members);
+            $bundle = ['app' => $members[0]['app'], 'url' => $members[0]['url'], 'hook' => [
+                'hook' => 'cart.bundle',
+                'service' => implode(' + ', array_map(static fn (array $h): string => (string) ($h['service'] ?? '?'), $hooks)),
+                'hooks' => $hooks,
+                // each member keeps its own failure mode: the bundle only says how it went (CartBundleHook)
+                'failure' => 'open',
+                'money' => \in_array(true, array_map(static fn (array $h): bool => !empty($h['money']), $hooks), true),
+                'data' => \in_array(true, array_map(static fn (array $h): bool => !empty($h['data']), $hooks), true),
+                'allow' => array_values(array_unique(array_merge(...array_map(static fn (array $h): array => array_values((array) ($h['allow'] ?? [])), $hooks)))),
+                'types' => array_values(array_unique(array_merge(...array_map(static fn (array $h): array => array_values((array) ($h['types'] ?? [])), $hooks)))),
+                'budgetMs' => array_sum(array_map(static fn (array $h): int => (int) ($h['budgetMs'] ?? 250), $hooks)),
+                'priority' => $hooks[0]['priority'] ?? 0,
+            ]];
+            // the first member's definition, in its place: equal priorities keep their order
+            $container->getDefinition($run[0][0])->setClass(CartBundleHook::class)->setArguments([
+                $bundle, $members, new Reference('Zx\Bus\Bus'), new Reference('Zx\Bus\Cart\CartInvariants'), new Reference($calculator),
+            ]);
+            foreach (\array_slice($run, 1) as [$id]) {
+                $container->removeDefinition($id);
+            }
+        }
     }
 }

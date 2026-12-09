@@ -100,9 +100,26 @@ def package_roots(path, notes=None):
     return roots
 
 
+def _is_plugin_dir(path):
+    try:
+        with open(os.path.join(path, "composer.json"), "rb") as fh:
+            composer = json.loads(fh.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(composer, dict) and composer.get("type") == "shopware-platform-plugin"
+
+
 def load(path):
     """-> (name, {relative posix path: bytes}, archive root). Reads only; never executes."""
     path = path.rstrip("/")
+    if os.path.isdir(path) and not os.path.isfile(os.path.join(path, "composer.json")):
+        # a repository that keeps the plugin one folder down (Vendor/PluginName/composer.json)
+        inner = [d for d in sorted(os.listdir(path)) if d not in _SKIP_DIRS and _is_plugin_dir(os.path.join(path, d))]
+        if len(inner) == 1:
+            if os.environ.get("ZX_QUIET") is None:
+                import sys
+                print("zx: %s keeps its plugin in %s/; read as the plugin" % (os.path.basename(os.path.abspath(path)), inner[0]), file=sys.stderr)
+            return load(os.path.join(path, inner[0]))
     if os.path.isdir(path):
         files = {}
         notes = []

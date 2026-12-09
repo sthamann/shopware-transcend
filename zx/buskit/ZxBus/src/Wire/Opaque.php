@@ -32,6 +32,8 @@ final class Opaque
         foreach ($classes as $class) {
             self::$services[ltrim($class, '\\')] = true;
         }
+        self::$byClass = [];
+        ++self::$version;
     }
 
     /** @var array<string, bool> */
@@ -54,20 +56,19 @@ final class Opaque
 
     public static function is(object $value): bool
     {
-        if (isset(self::$services[$value::class])) {
-            return true;
-        }
-        // An object with a destructor holds something (a lock, a file, a connection) that it gives back
-        // when it goes: a copy on the other side would give back what it never had.
-        if (self::$destructs[$value::class] ??= method_exists($value, '__destruct')) {
-            return true;
-        }
-        foreach (self::TYPES as $type) {
-            if ($value instanceof $type) {
-                return true;
-            }
-        }
+        // by its class alone, so once per class: an object with a destructor holds something (a lock, a
+        // file, a connection) that it gives back when it goes, and a copy would give back what it never had
+        return self::$byClass[$value::class] ??= self::classIs($value::class);
+    }
 
-        return false;
+    /** @var array<string, bool> */
+    private static array $byClass = [];
+
+    private static int $version = 0;
+
+    /** Changes when services() does: what was worked out from is() before is to be worked out again. */
+    public static function version(): int
+    {
+        return self::$version;
     }
 }

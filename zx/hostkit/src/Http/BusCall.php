@@ -5,6 +5,10 @@ namespace Zx\Host\Http;
 use Shopware\Core\Checkout\Cart\CartDataCollectorInterface;
 use Shopware\Core\Checkout\Cart\CartProcessorInterface;
 use Shopware\Core\Checkout\Cart\LineItem\CartDataCollection;
+use Shopware\Core\Checkout\Cart\Price\AmountCalculator;
+use Shopware\Core\Checkout\Cart\Price\CashRounding;
+use Shopware\Core\Checkout\Cart\Tax\PercentageTaxRuleBuilder;
+use Shopware\Core\Checkout\Cart\Tax\TaxCalculator;
 use Shopware\Core\Framework\Struct\Struct;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Zx\Bus\Wire\Changes;
@@ -30,6 +34,7 @@ use Zx\Host\ShopClient;
  * the shop for is answered differently.
  *
  *   cart.process      the plugin's collector (when it is one) and processor
+ *   cart.bundle       several of its processors that follow each other in the shop, in one call
  *   event.sync        the plugin's listener
  *   service.decorate  the plugin's decorator; its inner service is a Relay
  */
@@ -121,6 +126,7 @@ final class BusCall
             }
         }
 
+        self::locale($objects);
         $foreign = static fn (object $o): bool => !self::shopHas(Classes::name($o));
         $channel = new BusChannel((array) ($payload['supplied'] ?? []), array_intersect_key($trees, array_flip($rootNames)),
             array_diff_key($trees, array_flip($rootNames)), $rebuild, $foreign, $trusted);
@@ -178,12 +184,51 @@ final class BusCall
         ];
     }
 
+    /**
+     * The language of the customer the call is for, for the plugin's own snippets (Remote\Translator):
+     * from the sales channel context it was given, if there is one and it says.
+     *
+     * @param array<string, mixed> $objects
+     */
+    private static function locale(array $objects): void
+    {
+        $linker = Host::linker();
+        if (!$linker->has('translator')) {
+            return;
+        }
+        foreach ($objects as $object) {
+            $context = $object instanceof SalesChannelContext ? $object : (\is_object($object) && method_exists($object, 'getSalesChannelContext') ? self::quiet(static fn () => $object->getSalesChannelContext()) : null);
+            if ($context instanceof SalesChannelContext) {
+                $code = self::quiet(static fn () => $context->getLanguageInfo()->localeCode);
+                $translator = $linker->get('translator');
+                if (\is_string($code) && $code !== '' && $translator instanceof \Symfony\Contracts\Translation\LocaleAwareInterface) {
+                    $translator->setLocale($code);
+                }
+
+                return;
+            }
+        }
+    }
+
+    /** What a getter gives, or null where it reads a part not sent (a ghost) or is not there. */
+    private static function quiet(\Closure $read): mixed
+    {
+        try {
+            return $read();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
     /** @param array<string, mixed> $given */
     private static function run(array $hook, BusChannel $channel, array $given): mixed
     {
         $linker = Host::linker();
         if (($hook['hook'] ?? null) === 'rule.match') {
             return self::rule($hook, $given);
+        }
+        if (($hook['hook'] ?? null) === 'cart.bundle') {
+            return self::bundle($hook, $channel, $given);
         }
         $service = (string) ($hook['service'] ?? '');
         if ($service === '' || !$linker->has($service)) {
@@ -255,6 +300,35 @@ final class BusCall
                 return RouteRun::run($hook, $given['request'], $given['context'] ?? null);
         }
         throw new Refused(422, 'The host does not run hooks of kind ' . ($hook['hook'] ?? '?') . '.');
+    }
+
+    /**
+     * Cart processors of the plugin that the shop runs one right after the other (ZxBus: BusPass::bundle):
+     * each in its order, with the cart's amount calculated between them as Shopware's Processor does.
+     * The amount the last one leaves is put back: the shop calculates it after the hook itself, and an
+     * app does not hand the shop a price.
+     *
+     * @param array<string, mixed> $hook
+     * @param array<string, mixed> $given
+     */
+    private static function bundle(array $hook, BusChannel $channel, array $given): mixed
+    {
+        $given['data'] ??= new CartDataCollection();
+        $cart = $channel->roots['toCalculate'];
+        $price = $cart->getPrice();
+        $amount = new AmountCalculator(new CashRounding(), new PercentageTaxRuleBuilder(), new TaxCalculator());
+        foreach (array_values((array) ($hook['hooks'] ?? [])) as $i => $member) {
+            if (($member['hook'] ?? null) !== 'cart.process') {
+                throw new Refused(422, 'A cart bundle holds cart processors only.');
+            }
+            if ($i > 0) {
+                $cart->setPrice($amount->calculate($cart->getLineItems()->getPrices(), $cart->getDeliveries()->getShippingCosts(), $given['context']));
+            }
+            self::run((array) $member, $channel, $given);
+        }
+        $cart->setPrice($price);
+
+        return null;
     }
 
     /**
