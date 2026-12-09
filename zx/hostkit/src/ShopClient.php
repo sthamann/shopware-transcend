@@ -93,6 +93,11 @@ final class ShopClient
     private function send(string $method, string $path, ?array $body, array $headers): array
     {
         $started = microtime(true);
+        if ($this->url() !== $this->publicUrl() && ($public = parse_url($this->publicUrl())) && isset($public['host'])) {
+            // reached at another address in development: the shop still sees its own name, and the
+            // URLs it makes (media, links) are the ones its customers use
+            $headers[] = 'Host: ' . $public['host'] . (isset($public['port']) ? ':' . $public['port'] : '');
+        }
         $curl = curl_init($this->url() . $path);
         curl_setopt_array($curl, [
             \CURLOPT_CUSTOMREQUEST => $method, \CURLOPT_RETURNTRANSFER => true, \CURLOPT_HTTPHEADER => $headers,

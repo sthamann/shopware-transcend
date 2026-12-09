@@ -131,6 +131,7 @@ function read_class(Stmt\ClassLike $class, string $file): array
         'methods' => new stdClass(),
     ];
     if ($class instanceof Stmt\Class_) {
+        $info['abstract'] = $class->isAbstract();
         $info['extends'] = $class->extends?->toString();
         $info['implements'] = array_map(static fn ($n) => $n->toString(), $class->implements);
     } elseif ($class instanceof Stmt\Interface_) {
@@ -255,6 +256,31 @@ function literal(Node $e): mixed
 
         return ['array' => $items];
     }
+    // a callable of the object itself, written as [$this, 'm'] (the array above), $this->m(...), or
+    // fn ($a, $b) => $this->m($a, $b) / function ($a) { return $this->m($a); }: the same [this, 'm']
+    if ($e instanceof Expr\MethodCall && $e->var instanceof Expr\Variable && $e->var->name === 'this'
+        && $e->name instanceof Node\Identifier && $e->isFirstClassCallable()) {
+        return ['array' => [null, $e->name->toString()]];
+    }
+    if ($e instanceof Expr\ArrowFunction || $e instanceof Expr\Closure) {
+        $body = $e instanceof Expr\ArrowFunction ? $e->expr
+            : (count($e->stmts) === 1 && $e->stmts[0] instanceof Stmt\Return_ ? $e->stmts[0]->expr : null);
+        if ($body instanceof Expr\MethodCall && $body->var instanceof Expr\Variable && $body->var->name === 'this'
+            && $body->name instanceof Node\Identifier && !$body->isFirstClassCallable()) {
+            $params = array_map(static fn ($p) => $p->var instanceof Expr\Variable ? $p->var->name : null, $e->params);
+            $args = array_map(static fn ($a) => $a instanceof Node\Arg && !$a->unpack && $a->name === null
+                && $a->value instanceof Expr\Variable ? $a->value->name : false, $body->args);
+            if ($args === $params) {
+                return ['array' => [null, $body->name->toString()]];
+            }
+        }
+
+        return null;
+    }
+    if ($e instanceof Expr\StaticCall && $e->class instanceof Node\Name && strtolower(ltrim($e->class->toString(), '\\')) === 'closure'
+        && $e->name instanceof Node\Identifier && $e->name->toString() === 'fromCallable' && isset($e->args[0]) && $e->args[0] instanceof Node\Arg) {
+        return literal($e->args[0]->value);
+    }
     if ($e instanceof Expr\BinaryOp\Concat) {
         $l = literal($e->left);
         $r = literal($e->right);
@@ -357,9 +383,14 @@ final class MethodReader
     private static function guards(Stmt\ClassMethod $method): array
     {
         $out = [];
+        self::$assigned = [];
         foreach ($method->stmts ?? [] as $stmt) {
             if ($stmt instanceof Stmt\Expression && $stmt->expr instanceof Expr\Assign) {
-                continue;               // $request = $event->getRequest(); before the guard
+                // $request = $event->getRequest(); before or between the guards: read through it
+                if ($stmt->expr->var instanceof Expr\Variable && \is_string($stmt->expr->var->name)) {
+                    self::$assigned[$stmt->expr->var->name] = $stmt->expr->expr;
+                }
+                continue;
             }
             if (!$stmt instanceof Stmt\If_ || $stmt->elseifs !== [] || $stmt->else !== null || !self::leaves($stmt->stmts)) {
                 break;
@@ -373,6 +404,20 @@ final class MethodReader
         }
 
         return array_values(array_unique($out, SORT_REGULAR));
+    }
+
+    /** @var array<string, Expr> the variables assigned before a guard, by name */
+    private static array $assigned = [];
+
+    /** A variable assigned before the guard, as what was assigned to it. */
+    private static function through(?Node $e): ?Node
+    {
+        $seen = 0;
+        while ($e instanceof Expr\Variable && \is_string($e->name) && isset(self::$assigned[$e->name]) && $seen++ < 8) {
+            $e = self::$assigned[$e->name];
+        }
+
+        return $e;
     }
 
     /** @param list<Node\Stmt> $stmts */
@@ -416,6 +461,7 @@ final class MethodReader
             if ($value === null) {
                 return null;
             }
+            $other = self::through($other);
             if (self::reads($other, 'getPathInfo')) {
                 return ['kind' => 'path', 'value' => $value];
             }
@@ -433,6 +479,17 @@ final class MethodReader
         if ($term instanceof Expr\MethodCall && $term->name instanceof Node\Identifier && $term->name->toString() === 'isMainRequest') {
             return ['kind' => 'main'];
         }
+        // str_contains($response->headers->get('Content-Type'), 'text/html'): responses of that type only
+        if ($term instanceof Expr\FuncCall && $term->name instanceof Node\Name && \in_array($term->name->toString(), ['str_contains', 'str_starts_with'], true)
+            && isset($term->args[0], $term->args[1]) && $term->args[0] instanceof Node\Arg && $term->args[1] instanceof Node\Arg
+            && $term->args[1]->value instanceof Node\Scalar\String_) {
+            $subject = self::through($term->args[0]->value);
+            if ($subject instanceof Expr\MethodCall && $subject->name instanceof Node\Identifier && $subject->name->toString() === 'get'
+                && isset($subject->args[0]) && $subject->args[0] instanceof Node\Arg && $subject->args[0]->value instanceof Node\Scalar\String_
+                && strtolower($subject->args[0]->value->value) === 'content-type') {
+                return ['kind' => 'contentType', 'value' => $term->args[1]->value->value];
+            }
+        }
         if ($term instanceof Expr\FuncCall && $term->name instanceof Node\Name && in_array($term->name->toString(), ['str_starts_with', 'strpos'], true)
             && isset($term->args[0], $term->args[1]) && $term->args[1] instanceof Node\Arg && $term->args[1]->value instanceof Node\Scalar\String_
             && $term->args[0] instanceof Node\Arg && self::reads($term->args[0]->value, 'getPathInfo') && $term->name->toString() === 'str_starts_with') {
@@ -444,6 +501,7 @@ final class MethodReader
 
     private static function reads(?Node $e, string $method): bool
     {
+        $e = self::through($e);
         while ($e instanceof Expr\MethodCall || $e instanceof Expr\NullsafeMethodCall || $e instanceof Expr\FuncCall) {
             if (!$e instanceof Expr\FuncCall && $e->name instanceof Node\Identifier && $e->name->toString() === $method) {
                 return true;
@@ -453,6 +511,7 @@ final class MethodReader
             } else {
                 $e = $e->var;
             }
+            $e = self::through($e);
         }
 
         return false;

@@ -60,6 +60,11 @@
             <argument type="service" id="assets.packages" on-invalid="null"/>
             <tag name="kernel.event_subscriber"/>
         </service>
+        <!-- links to the apps' script endpoints of plugin routes, written as the routes the bus serves -->
+        <service id="Zx\Bus\Routing\ScriptRoutes" decorates="router" decoration-priority="-100">
+            <argument type="service" id="Zx\Bus\Routing\ScriptRoutes.inner"/>
+            <argument>%zx_bus.routes%</argument>
+        </service>
         <service id="Zx\Bus\Routing\RouteLoader">
             <argument>%zx_bus.routes%</argument>
             <tag name="routing.loader"/>

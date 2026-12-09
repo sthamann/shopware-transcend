@@ -22,6 +22,10 @@ final class StorefrontRouteController extends StorefrontController
     {
         $answer = $this->hook->call($request);
         if (\is_array($answer)) {
+            if (\is_string($controller = $request->attributes->get('_zxController'))) {
+                // the page says which controller it comes from (<body class="is-ctl-... is-act-...">): the plugin's
+                $request->attributes->set('_controller', $controller);
+            }
             $response = $this->renderStorefront((string) $answer['zxRender'], (array) ($answer['parameters'] ?? []));
             $response->setStatusCode((int) ($answer['status'] ?? 200));
             foreach ((array) ($answer['flashes'] ?? []) as $flash) {

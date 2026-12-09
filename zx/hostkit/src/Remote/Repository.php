@@ -122,8 +122,14 @@ class Repository extends EntityRepository
     {
         foreach (array_keys($body['associations'] ?? []) as $name) {
             $field = $definition->getFields()->get((string) $name);
-            if (!$field instanceof AssociationField) {
+            if ($field !== null && !$field instanceof AssociationField) {
+                // a field that is no association ('language.translationCode.code'): Shopware's reader
+                // passes over it, its API refuses the criteria
+                unset($body['associations'][$name]);
                 continue;
+            }
+            if (!$field instanceof AssociationField) {
+                continue;   // not known here: an association another extension adds in the shop
             }
             $join = SchemaLink::get()->valueJoin($definition, $field);
             if ($join !== null) {

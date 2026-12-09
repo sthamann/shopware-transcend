@@ -23,7 +23,9 @@ use Zx\Host\Unlinked;
  *
  *   INSERT [IGNORE] INTO table (columns) VALUES (...), (...)   rows, upserted; IGNORE skips ids the shop has
  *   REPLACE INTO table ...                                      rows, upserted
- *   UPDATE table SET column = value, ... WHERE id = ...         the rows the WHERE names by id or by equal columns
+ *   UPDATE table SET column = value, ... WHERE id = ...         the rows the WHERE names by id or by equal columns;
+ *                                                               a value MySQL computes (JSON_MERGE_PATCH(...)) is
+ *                                                               read back from the host's copy, where it ran too
  *   ALTER TABLE table ADD COLUMN ... | ADD INDEX ... | ADD CONSTRAINT ... FOREIGN KEY ...
  *                                                               made in the shop's table for the app (ZX bus)
  *
@@ -34,8 +36,16 @@ use Zx\Host\Unlinked;
  */
 final class MigrationReplay
 {
-    /** @var list<array{entity: string, rows: list<array<string, mixed>>, ignore: bool}|array{schema: string}> what is to be written, in order */
+    /** @var list<array{entity: string, rows: list<array<string, mixed>>, ignore: bool}|array{schema: string}|array{computed: string, columns: list<string>, where: array<string, mixed>}> what is to be written, in order */
     private array $ops = [];
+
+    /**
+     * @param (\Closure(string, list<mixed>): list<array<string, mixed>>)|null $local reads the host's copy of
+     *        a table of Shopware, after the migration's statement ran on it
+     */
+    public function __construct(private readonly ?\Closure $local = null)
+    {
+    }
 
     /**
      * A statement of the migration, read now (so that one that cannot be carried fails where it is
@@ -70,6 +80,12 @@ final class MigrationReplay
                     ++$written;
                 }
                 continue;
+            }
+            if (isset($op['computed'])) {
+                $op = $this->computed($op);
+                if ($op === null) {
+                    continue;
+                }
             }
             if (!isset($merged[$op['entity']])) {
                 $merged[$op['entity']] = $op;
@@ -160,10 +176,27 @@ final class MigrationReplay
                 throw new Unlinked('a migration updates ' . $table . ' in a way that is not read: ' . self::short($sql));
             }
             $set = [];
+            $computed = [];
             do {
                 $column = $p->name();
                 $p->expect('=');
-                $set[$column] = $p->value();
+                $mark = $p->mark();
+                try {
+                    $set[$column] = $p->value();
+                    if (!\in_array(strtoupper($p->peek()), [',', 'WHERE', ';', ''], true)) {
+                        throw new Unlinked('an expression');
+                    }
+                } catch (Unlinked $e) {
+                    // an expression (JSON_MERGE_PATCH(configuration_value, ?), CONCAT(...)): MySQL works it out
+                    // on the host's copy, where the statement runs as well; the rows are read back from there
+                    if ($this->local === null) {
+                        throw $e;
+                    }
+                    $p->reset($mark);
+                    $p->skip();
+                    unset($set[$column]);
+                    $computed[] = $column;
+                }
             } while ($p->accept(','));
             $where = [];
             if (strtoupper($p->peek()) === 'WHERE') {
@@ -176,6 +209,11 @@ final class MigrationReplay
             }
             if (!$p->done()) {
                 throw new Unlinked('a migration updates ' . $table . ' with a condition that is not read: ' . self::short($sql));
+            }
+            if ($computed !== []) {
+                $this->ops[] = ['computed' => $table, 'columns' => array_merge(array_keys($set), $computed), 'where' => $where];
+
+                return 1;
             }
 
             return $this->update($table, $set, $where);
@@ -248,6 +286,32 @@ final class MigrationReplay
         return \count($payload);
     }
 
+    /**
+     * An UPDATE whose values MySQL computed: the rows it changed, read from the host's copy of the table.
+     *
+     * @param array{computed: string, columns: list<string>, where: array<string, mixed>} $op
+     *
+     * @return array{entity: string, rows: list<array<string, mixed>>, ignore: bool}|null
+     */
+    private function computed(array $op): ?array
+    {
+        $table = $op['computed'];
+        $definition = Registry::instance()->getByEntityName($table);
+        $conditions = [];
+        $values = [];
+        foreach ($op['where'] as $column => $value) {
+            $conditions[] = '`' . str_replace('`', '', (string) $column) . '` = ?';
+            $values[] = \is_array($value) && isset($value['unhex']) ? (string) hex2bin((string) $value['unhex']) : $value;
+        }
+        $columns = implode(', ', array_map(static fn (string $c): string => '`' . str_replace('`', '', $c) . '`', array_unique(['id', ...$op['columns']])));
+        $rows = ($this->local)('SELECT ' . $columns . ' FROM `' . $table . '`' . ($conditions !== [] ? ' WHERE ' . implode(' AND ', $conditions) : ''), $values);
+        if ($rows === []) {
+            return null;
+        }
+
+        return ['entity' => $table, 'rows' => array_map(fn (array $row): array => $this->payload($definition, $row), $rows), 'ignore' => false];
+    }
+
     /** @param list<array<string, mixed>> $payload */
     private function sync(string $entity, array $payload, bool $ignore): int
     {
@@ -307,7 +371,12 @@ final class MigrationReplay
             return self::hex($value);
         }
         if ($field instanceof JsonField && \is_string($value)) {
-            return json_decode($value, true) ?? $value;
+            $decoded = json_decode($value, true) ?? $value;
+            if ($field instanceof \Shopware\Core\Framework\DataAbstractionLayer\Field\ConfigJsonField && \is_array($decoded) && \array_key_exists('_value', $decoded)) {
+                return $decoded['_value'];   // stored as {"_value": ...}; the field wraps what it is given
+            }
+
+            return $decoded;
         }
         if ($field instanceof DateTimeField && $value instanceof \DateTimeInterface) {
             return $value->format(\DateTimeInterface::ATOM);
@@ -380,6 +449,35 @@ final class Cursor
     public function done(): bool
     {
         return $this->at >= \count($this->tokens) || $this->peek() === ';';
+    }
+
+    /** @return array{0: int, 1: int} */
+    public function mark(): array
+    {
+        return [$this->at, $this->positional];
+    }
+
+    /** @param array{0: int, 1: int} $mark */
+    public function reset(array $mark): void
+    {
+        [$this->at, $this->positional] = $mark;
+    }
+
+    /** Past one expression: to the next ',' or WHERE outside of parentheses, counting its '?'. */
+    public function skip(): void
+    {
+        $depth = 0;
+        while (!$this->done()) {
+            $t = $this->peek();
+            if ($depth === 0 && ($t === ',' || strtoupper($t) === 'WHERE')) {
+                return;
+            }
+            $depth += $t === '(' ? 1 : ($t === ')' ? -1 : 0);
+            if ($t === '?') {
+                ++$this->positional;
+            }
+            ++$this->at;
+        }
     }
 
     public function accept(string $token): bool

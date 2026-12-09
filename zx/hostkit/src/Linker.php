@@ -235,6 +235,28 @@ final class Linker
                 }
             }
         }
+        // Symfony's cache pools a plugin asks for by id (#[Autowire(service: 'cache.app')]): kept in the host's
+        // var, so that what a plugin remembers (a used captcha, a token) outlives a restart of the host
+        foreach (['cache.app', 'cache.system', 'cache.app.taggable', 'cache.rate_limiter'] as $pool) {
+            if (!$c->has($pool)) {
+                $c->register($pool, $pool === 'cache.app.taggable' ? \Symfony\Component\Cache\Adapter\FilesystemTagAwareAdapter::class : \Symfony\Component\Cache\Adapter\FilesystemAdapter::class)
+                    ->setArguments([str_replace('.', '_', $pool), 0, Host::var('pools')])->setPublic(true);
+                $this->answers[$pool] = 'remote';
+            }
+        }
+        // locks: across the processes of one host, by files in its var
+        if (!$c->has('lock.factory')) {
+            @mkdir(Host::var('locks'), 0700, true);
+            $c->register('lock.factory', \Symfony\Component\Lock\LockFactory::class)
+                ->setArguments([(new Definition(\Symfony\Component\Lock\Store\FlockStore::class))->setArguments([Host::var('locks')])])->setPublic(true);
+            $this->answers['lock.factory'] = 'remote';
+            foreach ([\Symfony\Component\Lock\LockFactory::class, 'lock.default.factory'] as $alias) {
+                if (!$c->has($alias)) {
+                    $c->setAlias($alias, 'lock.factory')->setPublic(true);
+                    $this->answers[$alias] = 'remote';
+                }
+            }
+        }
         if (Remote\Replica::configured() && !$c->has(\Doctrine\DBAL\Connection::class)) {
             // SQL of the plugin runs on the host's own database, which mirrors the tables it names
             $c->register(\Doctrine\DBAL\Connection::class, Remote\Replica::class)->setFactory([Remote\Replica::class, 'open'])->setPublic(true);
@@ -342,6 +364,8 @@ final class Linker
                 }
             }
         }
+
+        $this->rateLimits($c, $plugin);
 
         $config = $c->getCompilerPassConfig();
         $tolerant = static fn (array $passes): array => array_values(array_filter($passes, static fn (object $pass): bool => !\in_array($pass::class, [
@@ -513,6 +537,43 @@ final class Linker
         }
 
         return false;
+    }
+
+    /**
+     * Shopware's rate limiter, with the limits the plugin configures (Resources/config/packages/*.yaml:
+     * shopware.api.rate_limiter) besides Shopware's own: what RateLimiterCompilerPass does in the shop.
+     * The count is kept in this process (an array cache and an in-memory lock): one host, one count.
+     */
+    private function rateLimits(ContainerBuilder $c, string $plugin): void
+    {
+        $limiter = \Shopware\Core\Framework\RateLimiter\RateLimiter::class;
+        if (!$c->hasDefinition($limiter) || !class_exists(\Symfony\Component\Yaml\Yaml::class)) {
+            return;
+        }
+        $limits = $c->hasParameter('shopware.api.rate_limiter') ? (array) $c->getParameter('shopware.api.rate_limiter') : [];
+        $resources = $plugin . '/' . trim((string) (Host::$config['plugin']['resources'] ?? 'src/Resources'), '/');
+        foreach (glob($resources . '/config/packages/*.{yaml,yml}', \GLOB_BRACE) ?: [] as $file) {
+            try {
+                $yaml = \Symfony\Component\Yaml\Yaml::parseFile($file);
+            } catch (\Throwable) {
+                continue;
+            }
+            foreach ((array) ($yaml['shopware']['api']['rate_limiter'] ?? []) as $name => $limit) {
+                $limits[$name] = (array) $limit;
+            }
+        }
+        $definition = $c->getDefinition($limiter);
+        foreach ($limits as $name => $limit) {
+            $limit = (array) $limit + ['enabled' => true];
+            unset($limit['cache_pool'], $limit['lock_factory']);
+            $definition->addMethodCall('registerLimiterFactory', [(string) $name, (new Definition(\Shopware\Core\Framework\RateLimiter\RateLimiterFactory::class))->setArguments([
+                $limit + ['id' => (string) $name],
+                (new Definition(\Symfony\Component\RateLimiter\Storage\CacheStorage::class))->setArguments([new Definition(\Symfony\Component\Cache\Adapter\ArrayAdapter::class)]),
+                new Reference(SystemConfigService::class),
+                new Definition(\Symfony\Component\Clock\NativeClock::class),
+                (new Definition(\Symfony\Component\Lock\LockFactory::class))->setArguments([new Definition(\Symfony\Component\Lock\Store\InMemoryStore::class)]),
+            ])]);
+        }
     }
 
     /** @param list<string> $bundles aliases of the shop's bundles that have a stand-in */

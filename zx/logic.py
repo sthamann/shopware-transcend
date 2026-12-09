@@ -259,6 +259,10 @@ def _criteria(desc, calls, news, consts):
     return sorted(fields), sorted(assocs)
 
 
+def _shop_entities():
+    return set(sw.symbols().get("entities") or [])
+
+
 class Reader(object):
     """Facts of one method, followed through the plugin's own code."""
 
@@ -284,10 +288,17 @@ class Reader(object):
         for sid in svc.get("bind", {}).get(prop, []) if isinstance(svc.get("bind"), dict) else []:
             if sid.endswith(".repository"):
                 return sid[:-len(".repository")]
-        # a parameter named after its entity: $productRepository
+        # a parameter named after its entity: $productRepository. Without an argument of its own the
+        # container autowires it, and Shopware names an alias for each entity's repository so:
+        # `EntityRepository $salesChannelDomainRepository` is sales_channel_domain.repository.
         m = re.match(r"^([a-z][A-Za-z0-9]*)Repository$", prop or "")
         if m:
-            return re.sub(r"(?<!^)(?=[A-Z])", "_", m.group(1)).lower() + "?"
+            ent = re.sub(r"(?<!^)(?=[A-Z])", "_", m.group(1)).lower()
+            explicit = prop in params and params.index(prop) < len(args) and args[params.index(prop)] is not None
+            own = set(v for k, v in (self.consts or {}).items() if str(k).endswith("::ENTITY_NAME") and isinstance(v, str))
+            if not explicit and (ent in _shop_entities() or ent in own):
+                return ent
+            return ent + "?"
         return None
 
     def facts(self, cls, method, seen=None, at=None):
@@ -479,6 +490,88 @@ def _services(graph):
         out[cls] = {"id": svc.get("id") or di.get("id") or cls, "args": args, "tags": tags, "node": n.id,
                     "decorates": n.config.get("decorates")}
     return out
+
+
+# Types Shopware and Symfony tag by themselves when a service is autoconfigured (Shopware's
+# AutoconfigureCompilerPass, Symfony's FrameworkBundle). Tags of what lives in the plugin alone
+# (entity definitions, indexers, scheduled tasks) are left out: they are no place where the shop calls it.
+AUTOCONFIGURE = {
+    "Shopware\\Core\\Framework\\Routing\\AbstractRouteScope": "shopware.route_scope",
+    "Shopware\\Core\\Checkout\\Cart\\CartProcessorInterface": "shopware.cart.processor",
+    "Shopware\\Core\\Checkout\\Cart\\CartDataCollectorInterface": "shopware.cart.collector",
+    "Shopware\\Core\\Checkout\\Cart\\CartValidatorInterface": "shopware.cart.validator",
+    "Shopware\\Core\\Checkout\\Cart\\LineItemFactoryHandler\\LineItemFactoryInterface": "shopware.cart.line_item.factory",
+    "Shopware\\Core\\Checkout\\Cart\\LineItem\\Group\\LineItemGroupPackagerInterface": "lineitem.group.packager",
+    "Shopware\\Core\\Checkout\\Cart\\LineItem\\Group\\LineItemGroupSorterInterface": "lineitem.group.sorter",
+    "Shopware\\Core\\Checkout\\Customer\\Password\\LegacyEncoder\\LegacyEncoderInterface": "shopware.legacy_encoder",
+    "Shopware\\Core\\Checkout\\Document\\Renderer\\AbstractDocumentRenderer": "document.renderer",
+    "Shopware\\Core\\Checkout\\Payment\\Cart\\PaymentHandler\\AbstractPaymentHandler": "shopware.payment.method",
+    "Shopware\\Core\\Checkout\\Promotion\\Cart\\Discount\\Filter\\FilterSorterInterface": "promotion.filter.sorter",
+    "Shopware\\Core\\Checkout\\Promotion\\Cart\\Discount\\Filter\\FilterPickerInterface": "promotion.filter.picker",
+    "Shopware\\Core\\Framework\\Rule\\Rule": "shopware.rule.definition",
+    "Shopware\\Core\\Checkout\\Cart\\TaxProvider\\AbstractTaxProvider": "shopware.tax.provider",
+    "Shopware\\Core\\Content\\Cms\\DataResolver\\Element\\CmsElementResolverInterface": "shopware.cms.data_resolver",
+    "Shopware\\Core\\Content\\Flow\\Dispatching\\Storer\\FlowStorer": "flow.storer",
+    "Shopware\\Core\\Content\\Sitemap\\Provider\\AbstractUrlProvider": "shopware.sitemap_url_provider",
+    "Shopware\\Core\\System\\NumberRange\\ValueGenerator\\Pattern\\AbstractValueGenerator": "shopware.value_generator_pattern",
+    "Shopware\\Core\\System\\Tax\\TaxRuleType\\TaxRuleTypeFilterInterface": "tax.rule_type_filter",
+    "Shopware\\Core\\Content\\Seo\\SeoUrlRoute\\SeoUrlRouteInterface": "shopware.seo_url.route",
+    "Shopware\\Core\\Content\\Product\\SalesChannel\\Listing\\Processor\\AbstractListingProcessor": "shopware.listing.processor",
+    "Shopware\\Core\\Content\\Product\\SalesChannel\\Listing\\Filter\\AbstractListingFilterHandler": "shopware.listing.filter.handler",
+    "Shopware\\Core\\Content\\Flow\\Dispatching\\Action\\FlowAction": "flow.action",
+    "Symfony\\Component\\EventDispatcher\\EventSubscriberInterface": "kernel.event_subscriber",
+    "Symfony\\Component\\Console\\Command\\Command": "console.command",
+    "Twig\\Extension\\ExtensionInterface": "twig.extension",
+    "Twig\\Extension\\AbstractExtension": "twig.extension",
+}
+_PROTOTYPE_XML = re.compile(r"<prototype\b[^>]*\bnamespace=\"([^\"]+)\"")
+_PROTOTYPE_PHP = re.compile(r"->load\(\s*['\"]([^'\"]+)['\"]")
+
+
+def _ancestors(cls, analysis):
+    classes = analysis.get("classes") or {}
+    out, todo = [], [cls]
+    while todo:
+        c = todo.pop(0)
+        if c in out:
+            continue
+        out.append(c)
+        info = classes.get(c) or {}
+        todo += [t for t in [info.get("extends")] + list(info.get("implements") or []) if t]
+    return out[1:]
+
+
+def _autoconfigured(services, analysis, files):
+    """Services that Symfony registers by a prototype (`<prototype namespace="X\\" resource="../../"/>`,
+    `$services->load('X\\', '../../')`) and tags by autoconfiguration: by the type they extend or
+    implement, and by `#[AutoconfigureTag]`. A service declared by itself gets the tags of its type too
+    when the plugin autoconfigures."""
+    texts = [b.decode("utf-8", "replace") for p, b in files.items() if "/Resources/config/" in p and p.endswith((".xml", ".php", ".yaml", ".yml"))]
+    if not any("autoconfigure" in t for t in texts):
+        return services
+    prefixes = [m.group(1).replace("\\\\", "\\").rstrip("\\") + "\\" for t in texts for rx in (_PROTOTYPE_XML, _PROTOTYPE_PHP) for m in rx.finditer(t)]
+    for cls, info in (analysis.get("classes") or {}).items():
+        if info.get("kind") != "class" or info.get("abstract"):
+            continue
+        if cls not in services and not any(cls.startswith(p) for p in prefixes):
+            continue
+        tags = [AUTOCONFIGURE[t] for t in _ancestors(cls, analysis) if t in AUTOCONFIGURE]
+        for attr in info.get("attributes") or []:
+            if str(attr.get("name", "")).split("\\")[-1] == "AutoconfigureTag":
+                args = attr.get("args") or {}
+                args = dict(enumerate(args)) if isinstance(args, list) else args
+                name = args.get("name", args.get("0", args.get(0)))
+                if isinstance(name, str):
+                    tags.append(name)
+        if not tags and cls not in services:
+            continue
+        svc = services.setdefault(cls, {"id": cls, "args": [], "tags": [], "node": None, "decorates": None, "autoconfigured": True})
+        have = set(t["name"] for t in svc["tags"])
+        for tag in tags:
+            if tag not in have:
+                svc["tags"].append({"name": tag, "priority": 0, "attrs": {}})
+                have.add(tag)
+    return services
 
 
 # --- entry points ----------------------------------------------------------------------------------
@@ -866,6 +959,11 @@ def _kernel_placement(ep, analysis, routes, paths):
             return "host", "acts only on the plugin's paths %s*, which the host serves" % v, guards
     if picks:
         return "bus", "acts on the shop's requests where %s" % ", ".join("%s %s" % (g["kind"], g.get("value", "")) for g in picks), guards
+    # A response listener that reads the response's type (`str_contains($type, 'text/html')`) changes
+    # the shop's pages: the shop asks for those responses, the others go out without a call.
+    types = [g for g in guards if g["kind"] == "contentType"]
+    if types and ep.get("event") == "kernel.response":
+        return "bus", "changes the shop's responses of type %s" % ", ".join(g.get("value", "") for g in types), guards
     return "host", "acts on requests it cannot be told apart by: runs around the plugin's own routes in the host", guards
 
 
@@ -911,7 +1009,7 @@ def build(graph, files, analysis=None):
     """L1 graph and package files -> the logic graph (a dict, written as <name>.logic.json)."""
     analysis = analysis if analysis is not None else analyze(files)
     consts = _constants(analysis)
-    services = _services(graph)
+    services = _autoconfigured(_services(graph), analysis, files)
     reader = Reader(analysis, services, consts)
     handlers, hooks, unserved, findings, host_local = [], [], [], [], []
     eps = entry_points(graph, analysis, services)

@@ -168,6 +168,39 @@ def own_events(g):
     return found
 
 
+# Administration components a plugin's configuration may use and an app's may not, each with the
+# input field of an app that the administration renders the same way, and stores the same value for.
+CONFIG_FIELDS = {
+    "sw-switch-field": "bool", "sw-checkbox-field": "checkbox", "sw-text-field": "text",
+    "sw-textarea-field": "textarea", "sw-password-field": "password", "sw-url-field": "url",
+    "sw-colorpicker": "colorpicker", "sw-datepicker": "datetime", "sw-number-field": "int",
+    "sw-single-select": "single-select", "sw-multi-select": "multi-select", "sw-select-field": "single-select",
+}
+_COMPONENT = re.compile(r'<component\b([^>]*?)\bname="(sw-[a-z-]+)"([^>]*)>(.*?)</component>', re.S)
+
+
+def app_config(data):
+    """A plugin's config.xml as an app may have it: a component that only plugins may use becomes the
+    input field of the same kind (`<component name="sw-switch-field">` -> `<input-field type="bool">`).
+    The setting keeps its name, label, default and options; the rest of the file stays as it is."""
+    text = data.decode("utf-8")
+    allowed = set(sw.symbols()["configComponents"])
+
+    def swap(m):
+        comp = m.group(2)
+        kind = CONFIG_FIELDS.get(comp)
+        if comp in allowed or kind is None:
+            return m.group(0)
+        body = re.sub(r"\s*<bordered>[^<]*</bordered>", "", m.group(4))
+        if comp == "sw-number-field" and re.search(r"<numberType>\s*float\s*</numberType>", body):
+            kind = "float"
+        body = re.sub(r"\s*<numberType>[^<]*</numberType>", "", body)
+        return '<input-field%s type="%s"%s>%s</input-field>' % (m.group(1).rstrip(), kind, m.group(3), body)
+
+    out = _COMPONENT.sub(swap, text)
+    return out.encode("utf-8") if out != text else data
+
+
 def project(g, backend="https://app-backend.invalid"):
     """-> (app graph, plan, backend contract)."""
     backend = backend.rstrip("/")
@@ -277,20 +310,24 @@ def project(g, backend="https://app-backend.invalid"):
             if src and not config_done:
                 config_done = True
                 dst = "Resources/config/config.xml"
+                data = app_config(compiled[src])
                 try:
-                    entry = liftxml.lift(app, dst, compiled[src], schemas.CONFIG)
-                    entry["blob"] = app.put_blob(compiled[src])
+                    entry = liftxml.lift(app, dst, data, schemas.CONFIG)
+                    entry["blob"] = app.put_blob(data)
                     app.files[dst] = entry
                 except XmlUnsupported:
                     holder = app.add("residual", "declarative", "config", {})
-                    app.files[dst] = {"blob": app.put_blob(compiled[src]), "mode": "carried", "node": holder.id}
-            foreign = sorted(set(
-                comp.get("component") for comp in aslist(c.get("component"))
-                if isinstance(comp, dict) and comp.get("component") not in sw.symbols()["configComponents"]))
+                    app.files[dst] = {"blob": app.put_blob(data), "mode": "carried", "node": holder.id}
+            used = set(comp.get("component") for comp in aslist(c.get("component")) if isinstance(comp, dict))
+            foreign = sorted(x for x in used if x not in sw.symbols()["configComponents"] and x not in CONFIG_FIELDS)
+            swapped = sorted(x for x in used if x in CONFIG_FIELDS and x not in sw.symbols()["configComponents"])
             if k == "config.card" and foreign:
                 verdict(n, "manual", "Resources/config/config.xml", "Uses %s. Apps may only use %s; replace "
                         "the component or Shopware refuses the app." % (
                             ", ".join(foreign), ", ".join(sw.symbols()["configComponents"])))
+            elif swapped:
+                verdict(n, "auto", "Resources/config/config.xml", "Same file format; %s written as the input "
+                        "field of the same kind, which apps may use." % ", ".join(swapped))
             else:
                 verdict(n, "auto", "Resources/config/config.xml", "Same file format in apps and plugins.")
         elif k == "asset.data":

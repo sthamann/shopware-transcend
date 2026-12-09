@@ -83,6 +83,9 @@ final class Host
 
     private static ?BusChannel $bus = null;
 
+    /** Inside a call of the shop's bus (any hook, a route's too): the shop has the bus and serves the plugin's paths. */
+    public static bool $byBus = false;
+
     /** The shop as a synchronous hook sees it, while one runs. */
     public static function busChannel(): ?BusChannel
     {

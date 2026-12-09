@@ -218,6 +218,46 @@ try {
     check('reading a ghost asks for it', $touched === [(int) $bigNode['id']], $e->getMessage());
 }
 
+// a response a listener changes (kernel.response: a minifier, a header): the change comes back and is made
+// in the response the shop has, which stays the same object
+$page = new \Symfony\Component\HttpFoundation\Response('<p>  x  </p>', 200, ['Content-Type' => 'text/html']);
+$event = new ArrayStruct(['response' => $page]);
+$trees = ['event' => json_decode((string) json_encode((new Tree())->node($event, ['event']), JSON_PRESERVE_ZERO_FRACTION), true)];
+$rebuild = new Rebuild($trusted);
+$there = $rebuild->roots($trees);
+$ops = Changes::diff($trees, $there, $rebuild->paths);
+check('a response nobody changed is no operation', $ops === [], json_encode($ops));
+$rebuild = new Rebuild($trusted);
+$there = $rebuild->roots($trees);
+$there['event']['response']->setContent('<p>x</p>');
+$there['event']['response']->headers->set('X-Zx', 'min');
+$ops = json_decode((string) json_encode(Changes::diff($trees, $there, $rebuild->paths), JSON_PRESERVE_ZERO_FRACTION), true);
+$live = ['event' => $event];
+Changes::apply($live, $ops, $trusted);
+check('a changed response is one operation', count($ops) === 1, json_encode(array_column($ops, 'p')));
+check('the change is made in the shop\'s response', $live['event']['response'] === $page && $page->getContent() === '<p>x</p>' && $page->headers->get('X-Zx') === 'min', (string) $page->getContent());
+
+// links to the app script endpoint of a plugin's storefront route are written as the route
+$routes = new \Symfony\Component\Routing\RouteCollection();
+$routes->add('frontend.compare.page', new \Symfony\Component\Routing\Route('/compare'));
+$routes->add('frontend.script_endpoint', new \Symfony\Component\Routing\Route('/storefront/script/{hook}', [], ['hook' => '.+']));
+$router = new \Zx\Bus\Routing\ScriptRoutes(
+    new class($routes) implements \Symfony\Component\Routing\RouterInterface {
+        public function __construct(private \Symfony\Component\Routing\RouteCollection $routes) {}
+        public function generate(string $name, array $parameters = [], int $referenceType = self::ABSOLUTE_PATH): string
+        {
+            return (new \Symfony\Component\Routing\Generator\UrlGenerator($this->routes, new \Symfony\Component\Routing\RequestContext()))->generate($name, $parameters, $referenceType);
+        }
+        public function setContext(\Symfony\Component\Routing\RequestContext $context): void {}
+        public function getContext(): \Symfony\Component\Routing\RequestContext { return new \Symfony\Component\Routing\RequestContext(); }
+        public function getRouteCollection(): \Symfony\Component\Routing\RouteCollection { return $this->routes; }
+        public function match(string $pathinfo): array { return []; }
+    },
+    ['frontend.compare.page' => ['hook' => ['scope' => ['storefront']]], 'api.zx.thing' => ['hook' => ['scope' => ['api']]]]
+);
+check('a script endpoint link of a storefront route is the route', $router->generate('frontend.script_endpoint', ['hook' => 'compare-page', 'x' => 1]) === '/compare?x=1');
+check('another script endpoint link stays as it is', $router->generate('frontend.script_endpoint', ['hook' => 'other']) === '/storefront/script/other');
+
 // 2. the guard: where a hook may change
 $cartGuard = new Guard(['*/lineItems/**', '*/errors/**', '*/extensions/**', '*/data/**'], true);
 $eventGuard = new Guard(['event/**'], false);

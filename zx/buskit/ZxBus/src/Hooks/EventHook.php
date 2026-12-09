@@ -31,7 +31,7 @@ final class EventHook
 
     /**
      * The requirements the logic graph read from the listener's leading `if (...) return;` (main
-     * request, route name, path, path prefix), checked here, so that a listener on every request of
+     * request, route name, path, path prefix, the response's content type), checked here, so that a listener on every request of
      * the shop costs a call only where it does something.
      *
      * @param list<array{kind: string, value?: string}> $when
@@ -51,6 +51,8 @@ final class EventHook
                 'route' => $request->attributes->get('_route') === ($need['value'] ?? null),
                 'path' => $request->getPathInfo() === ($need['value'] ?? null),
                 'pathPrefix' => str_starts_with($request->getPathInfo(), (string) ($need['value'] ?? '')),
+                'contentType' => method_exists($event, 'getResponse') && $event->getResponse() instanceof \Symfony\Component\HttpFoundation\Response
+                    && str_contains((string) $event->getResponse()->headers->get('Content-Type'), (string) ($need['value'] ?? '')),
                 default => true,
             };
             if (!$ok) {

@@ -170,6 +170,16 @@ final class Changes
             if (Classes::untouched($value)) {
                 return; // a ghost nobody read: as it came
             }
+            if ($value instanceof \Symfony\Component\HttpFoundation\Response && \is_array($before) && isset($before['h'])) {
+                // a response crosses as what it says (status, headers, cookies, content): compared with
+                // what it said when it was rebuilt here, and sent whole when that changed
+                $now = self::said($value, $path);
+                if ($now !== (self::$responses[$value] ?? $now)) {
+                    $this->ops[] = ['p' => $path, 's' => (new Tree($this->foreign))->node($value, $path)];
+                }
+
+                return;
+            }
             if ($value instanceof Request || $value instanceof EntityDefinition || Opaque::is($value)) {
                 return; // not compared: changes to these do not cross
             }
@@ -220,6 +230,26 @@ final class Changes
     private function set(array $path, mixed $value): void
     {
         $this->ops[] = ['p' => $path, 's' => (new Tree($this->foreign, $this->known))->node($value, $path)];
+    }
+
+    /** @var \WeakMap<\Symfony\Component\HttpFoundation\Response, string>|null what each rebuilt response said */
+    private static ?\WeakMap $responses = null;
+
+    /** A response as it was rebuilt from the wire, before the plugin had it. @param list<int|string> $path */
+    public static function rebuilt(\Symfony\Component\HttpFoundation\Response $response, array $path): void
+    {
+        self::$responses ??= new \WeakMap();
+        self::$responses[$response] = self::said($response, $path);
+    }
+
+    /** @param list<int|string> $path */
+    private static function said(\Symfony\Component\HttpFoundation\Response $response, array $path): string
+    {
+        self::$responses ??= new \WeakMap();
+        $h = (new Tree())->node($response, $path)['h'] ?? [];
+        ksort($h);
+
+        return md5(serialize($h));
     }
 
     /**
@@ -275,6 +305,33 @@ final class Changes
         return $at;
     }
 
+    /**
+     * The response the shop made, changed by the plugin: changed where it is, so that it stays of its class
+     * and keeps what does not cross (its charset, the protocol version, ...). False when the two are not
+     * that (a redirect replaces; a streamed or file response is not changed in place).
+     */
+    private static function merge(mixed $old, mixed $value): bool
+    {
+        if (!$value instanceof \Symfony\Component\HttpFoundation\Response || !$old instanceof \Symfony\Component\HttpFoundation\Response || $old === $value
+            || $value instanceof \Symfony\Component\HttpFoundation\RedirectResponse
+            || $old instanceof \Symfony\Component\HttpFoundation\StreamedResponse || $old instanceof \Symfony\Component\HttpFoundation\BinaryFileResponse) {
+            return false;
+        }
+        $old->setStatusCode($value->getStatusCode());
+        $old->headers->replace($value->headers->allPreserveCaseWithoutCookies());
+        foreach ($old->headers->getCookies() as $cookie) {
+            $old->headers->removeCookie($cookie->getName(), $cookie->getPath(), $cookie->getDomain());
+        }
+        foreach ($value->headers->getCookies() as $cookie) {
+            $old->headers->setCookie($cookie);
+        }
+        if (!$old instanceof \Shopware\Core\System\SalesChannel\StoreApiResponse) {
+            $old->setContent($value->getContent());
+        }
+
+        return true;
+    }
+
     /** @param list<int|string> $steps @param list<int|string> $full */
     private static function put(mixed &$at, array $steps, bool $unset, mixed $value, array $full): void
     {
@@ -284,7 +341,7 @@ final class Changes
             if ($last) {
                 if ($unset) {
                     unset($at[$step]);
-                } else {
+                } elseif (!self::merge($at[$step] ?? null, $value)) {
                     $at[$step] = $value;
                 }
 
@@ -312,6 +369,9 @@ final class Changes
             self::put($inner, $steps, $unset, $value, $full);
             $at->zxSet($key, $inner);
 
+            return;
+        }
+        if ($last && !$unset && ($p = Classes::property($at, $key)) !== null && $p->isInitialized($at) && self::merge($p->getValue($at), $value)) {
             return;
         }
         if ($last) {

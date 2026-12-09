@@ -664,6 +664,30 @@ def _lift_plugin(ctx):
         for k, v in cls.consts.items():
             if isinstance(v, str):
                 consts[fq + "::" + k] = v
+    # constants joined of others (`'core.captchas.' . self::NAME . '.config'`), as far as they resolve
+    for _ in range(4):
+        grew = False
+        for fq, (_, cls, pf) in index.items():
+            for k, v in cls.consts.items():
+                if fq + "::" + k in consts or not (isinstance(v, dict) and "$concat" in v):
+                    continue
+                out = []
+                for part in v["$concat"]:
+                    if isinstance(part, (str, int)):
+                        out.append(str(part))
+                        continue
+                    c = const_name(part) or ""
+                    holder, _, member = c.rpartition("::")
+                    ref = (fq if holder.lower() in ("self", "static") else pf.resolve(holder)) + "::" + member
+                    if ref not in consts:
+                        out = None
+                        break
+                    out.append(consts[ref])
+                if out is not None:
+                    consts[fq + "::" + k] = "".join(out)
+                    grew = True
+        if not grew:
+            break
     ctx.own_entities = set(v for k, v in consts.items() if k.endswith("::ENTITY_NAME"))
     ctx.constants = consts
     # Service definitions written in PHP or YAML: read first, they decide roles.
@@ -853,7 +877,7 @@ def _php_node(ctx, path, pf, index, consts, plugin_class):
         node.kind = "php.service"
 
     if "subscriber" in roles:
-        cfg["events"] = _events(cls, pf, consts)
+        cfg["events"] = ([] if cls.abstract else _events(cls, pf, consts, index)) + _listener_tags(cfg, cls)
         for e in cfg["events"]:
             node.effect("event:subscribe:" + e["event"])
     if routes:
@@ -911,13 +935,44 @@ def _php_node(ctx, path, pf, index, consts, plugin_class):
     return node
 
 
-def _events(cls, pf, consts):
+def _listener_tags(cfg, cls):
+    """Events a service listens to by its tags in services.xml (`kernel.event_listener` with `event`,
+    `method` and `priority`): Symfony calls `method`, else `on` + the event's name in camel case, else
+    `__invoke`."""
+    svc = cfg.get("service") or {}
+    tags = svc.get("tag") if isinstance(svc.get("tag"), list) else [svc.get("tag")] if svc.get("tag") else []
     out = []
-    method = cls.methods.get("getSubscribedEvents")
+    for t in tags:
+        if not isinstance(t, dict) or t.get("@name") != "kernel.event_listener" or not t.get("@event"):
+            continue
+        event = str(t["@event"])
+        method = t.get("@method")
+        if not method:
+            camel = "on" + "".join(p[:1].upper() + p[1:] for p in re.split(r"[._]", event.split("\\")[-1]) if p)
+            method = camel if camel in cls.methods else "__invoke"
+        prio = t.get("@priority")
+        prio = int(prio) if isinstance(prio, str) and re.match(r"^-?\d+$", prio) else (prio if isinstance(prio, int) else 0)
+        out.append({"event": event, "method": str(method), "priority": prio, "via": "tag"})
+    return out
+
+
+def _events(cls, pf, consts, index=None):
+    out = []
+    # getSubscribedEvents may be the parent's (an abstract subscriber with `static::ENTITY . '.written'`):
+    # read where it is written, `static::` as this class, `self::` as the class that wrote it
+    owner, owner_pf, method = cls, pf, cls.methods.get("getSubscribedEvents")
+    seen = set()
+    while method is None and index and owner.extends and owner.extends[0] not in seen:
+        parent = owner.extends[0].lstrip("\\")    # resolved by the scanner
+        seen.add(owner.extends[0])
+        if parent not in index:
+            break
+        _, owner, owner_pf = index[parent]
+        method = owner.methods.get("getSubscribedEvents")
     val = phpscan.returned_value(method) if method else None
     if isinstance(val, Arr):
         for key, v in val:
-            name, via = _event_name(key, cls, pf, consts)
+            name, via = _event_name(key, cls, owner_pf, consts, owner)
             handlers = []
             if isinstance(v, str):
                 handlers = [(v, 0)]
@@ -948,15 +1003,31 @@ def _events(cls, pf, consts):
     return out
 
 
-def _event_name(key, cls, pf, consts):
-    """-> (event name, how it was established)."""
+def _event_name(key, cls, pf, consts, owner=None):
+    """-> (event name, how it was established). `static::` is `cls`, `self::` the class that wrote the
+    expression (`owner`, a parent of `cls` or `cls` itself)."""
+    owner = owner or cls
     if isinstance(key, str):
         return key, "literal"
+    if isinstance(key, dict) and "$concat" in key:
+        # `Definition::ENTITY_NAME . '.written'`: each part a literal or a constant that resolves to one
+        out = []
+        for part in key["$concat"]:
+            if isinstance(part, (str, int)):
+                out.append(str(part))
+                continue
+            name, via = _event_name(part, cls, pf, consts, owner)
+            if via not in ("literal", "constant", "known-constant", "shopware-constant", "inferred-constant") or name.startswith(("class:", "const:")) or name == "?":
+                name = _entity_constant(part, cls, pf)
+                if name is None:
+                    return "?", "dynamic"
+            out.append(name)
+        return "".join(out), "concatenated"
     c = const_name(key)
     if not c or "::" not in c:
         return "?", "dynamic"
-    owner, member = c.rsplit("::", 1)
-    fq = cls.fqcn if owner.lower() in ("self", "static") else pf.resolve(owner)
+    holder, member = c.rsplit("::", 1)
+    fq = cls.fqcn if holder.lower() == "static" else owner.fqcn if holder.lower() == "self" else pf.resolve(holder)
     short = fq.split("\\")[-1]
     if member == "class":
         if short in EVENT_CLASSES:
@@ -964,6 +1035,9 @@ def _event_name(key, cls, pf, consts):
         return "class:" + fq, "class"
     if fq + "::" + member in consts:
         return consts[fq + "::" + member], "constant"
+    known = (sw.symbols().get("eventConstants") or {}).get(fq + "::" + member)
+    if isinstance(known, str):
+        return known, "shopware-constant"
     if short == "KernelEvents":
         return "kernel." + member.lower(), "known-constant"
     if member == "EVENT_NAME" and short in EVENT_CLASSES:
@@ -974,6 +1048,19 @@ def _event_name(key, cls, pf, consts):
             if base.endswith(suffix):
                 return base[:-len(suffix)] + suffix.replace("_", "."), "inferred-constant"
     return "const:%s::%s" % (fq, member), "symbolic"
+
+
+def _entity_constant(part, cls, pf):
+    """`XDefinition::ENTITY_NAME` of a definition of Shopware, whose value is not in the plugin: the
+    entity's name from Shopware's table of entities, else from the definition's class name."""
+    c = const_name(part)
+    if not c or not c.endswith("::ENTITY_NAME"):
+        return None
+    owner = c.rsplit("::", 1)[0]
+    fq = cls.fqcn if owner.lower() in ("self", "static") else pf.resolve(owner)
+    if not fq.split("\\")[-1].endswith("Definition"):
+        return None
+    return _entity_guess(fq)
 
 
 def _entity_guess(fqcn):

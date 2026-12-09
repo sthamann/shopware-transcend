@@ -177,6 +177,7 @@ final class Rebuild
         foreach ((array) ($h['ck'] ?? []) as $cookie) {
             $response->headers->setCookie(\Symfony\Component\HttpFoundation\Cookie::fromString((string) $cookie));
         }
+        Changes::rebuilt($response, $path);
 
         return $response;
     }

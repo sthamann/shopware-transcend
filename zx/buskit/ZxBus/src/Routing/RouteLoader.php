@@ -32,6 +32,9 @@ final class RouteLoader extends Loader
                 '_routeScope' => $scope,
                 '_zxRoute' => $name,
             ];
+            if (\is_string($hook['class'] ?? null) && \is_string($hook['action'] ?? null)) {
+                $defaults['_zxController'] = $hook['class'] . '::' . $hook['action'];   // the plugin's controller, as the page names it
+            }
             foreach ((array) ($hook['defaults'] ?? []) as $key => $value) {
                 $plain = \is_scalar($value) || (\is_array($value) && array_is_list($value) && array_filter($value, 'is_scalar') === $value);
                 if (\is_string($key) && !str_starts_with($key, '_controller') && $key !== '_routeScope' && $plain) {

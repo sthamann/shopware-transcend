@@ -89,7 +89,10 @@ class Router implements RouterInterface
 
     public function generate(string $name, array $parameters = [], int $referenceType = self::ABSOLUTE_PATH): string
     {
-        if ($this->storefront($name)) {
+        if ($this->storefront($name) && Host::$byBus && ($own = $this->plugin()->get($name)) !== null) {
+            // asked by the shop's bus: the shop serves the plugin's routes at their own paths
+            $path = (new UrlGenerator($this->plugin(), new RequestContext()))->generate($name, $parameters, UrlGenerator::ABSOLUTE_PATH);
+        } elseif ($this->storefront($name)) {
             $path = '/storefront/script/' . self::hook($name) . ($parameters ? '?' . http_build_query($parameters) : '');
         } elseif ($this->shop()->get($name) !== null) {
             $path = (new UrlGenerator($this->shop(), new RequestContext()))->generate($name, $parameters, UrlGenerator::ABSOLUTE_PATH);

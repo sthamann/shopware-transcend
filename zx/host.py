@@ -128,6 +128,48 @@ def reads(g, files):
     return sorted("%s:read" % renamed.get(e, e) for e in found if e not in mine)
 
 
+_CTOR = re.compile(r"function\s+__construct\s*\((.*?)\)\s*\{", re.S)
+_USE = re.compile(r"^use\s+([\w\\]+)(?:\s+as\s+(\w+))?;", re.M)
+_DI_ARG = re.compile(r"""<argument\b[^>]*\btype="service"[^>]*\bid="([^"]+)"|service\(\s*['"]?([\w\\.]+?)(?:::class)?['"]?\s*\)""")
+
+
+# Services of Shopware the host does not run as they are: it has its own in their place (the cart through
+# the Store API, the configuration from its copy, writes through the Admin API; hostkit/src/Linker.php).
+# What Shopware's own class would read does not count for them.
+HOST_REPLACES = frozenset((
+    "Shopware\\Core\\Checkout\\Cart\\SalesChannel\\CartService",
+    "Shopware\\Core\\System\\SystemConfig\\SystemConfigService",
+    "Shopware\\Core\\Framework\\DataAbstractionLayer\\Write\\EntityWriter",
+    "Shopware\\Core\\Framework\\DataAbstractionLayer\\Write\\EntityWriterInterface",
+    "Shopware\\Core\\System\\StateMachine\\StateMachineRegistry",
+    "Shopware\\Core\\Content\\Mail\\Service\\MailSender",
+    "Shopware\\Core\\Content\\Mail\\Service\\AbstractMailSender",
+))
+
+
+def service_reads(files):
+    """Shopware's services the plugin is built with (its constructors' parameter types, the services
+    its container files name) -> the read privileges those services need. The host runs Shopware's own
+    class (ProductReviewLoader) with the app's rights; what it reads is in Shopware's table, by version."""
+    table = sw.symbols().get("serviceReads") or {}
+    used = set()
+    for path, data in files.items():
+        text = data.decode("utf-8", "replace")
+        if path.endswith(".php"):
+            uses = dict((m.group(2) or m.group(1).split("\\")[-1], m.group(1)) for m in _USE.finditer(text))
+            for ctor in _CTOR.finditer(text):
+                for typ in re.findall(r"([\\\w]+)\s+\$\w+", ctor.group(1)):
+                    name = typ.lstrip("\\")
+                    used.add(uses.get(name, name))
+        if path.endswith((".xml", ".php")) and ("/config/" in path or "DependencyInjection" in path):
+            for m in _DI_ARG.finditer(text):
+                used.add((m.group(1) or m.group(2) or "").lstrip("\\"))
+    found = set()
+    for sid in used - HOST_REPLACES:
+        found.update(table.get(sid) or [])
+    return sorted("%s:read" % e for e in found)
+
+
 def by_class_plain(g, by_class):
     """Definition class -> the plugin's own entity name (entity_renames maps to the custom entity)."""
     renamed, _ = entity_renames(g)
@@ -832,7 +874,7 @@ def build(g, host, secret=None, grants=(), admin=None):
     files.update(bridge)
     source = compile_graph(g)
     res = (g.meta.get("resources") or "src/Resources/").rstrip("/")
-    inferred = (reads(g, source) + mapping_grants(files.get("Resources/entities.xml")) + admin_reads(source, res) + sql_reads(source)
+    inferred = (reads(g, source) + service_reads(source) + mapping_grants(files.get("Resources/entities.xml")) + admin_reads(source, res) + sql_reads(source)
                 + migration_writes(source) + route_acl(g))
     mails, webhooks = mail_part(source), []
     if mails["replay"]:

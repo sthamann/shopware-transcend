@@ -80,6 +80,7 @@ final class Revive
             return self::collection($class, $data, $definition);
         }
         $object = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+        self::defaults($object);
         if ($definition === null && $object instanceof Entity) {
             $definition = Registry::instance()->byEntityClass($class);
         }
@@ -105,8 +106,72 @@ final class Revive
         if ($object instanceof Entity && isset($data['id']) && \is_string($data['id'])) {
             $object->setUniqueIdentifier($data['_uniqueIdentifier'] ?? $data['id']);
         }
+        self::derive($object, $data);
 
         return $object;
+    }
+
+    /**
+     * What the shop works out when it loads an entity and its API does not send: a product's variation
+     * (Shopware's ProductSubscriber builds it from the options), the units of a ConvertedUnitSet (sent as
+     * its jsonSerialize, a map of value and unit). Made here the way Shopware makes it.
+     *
+     * @param array<mixed> $data
+     */
+    private static function derive(object $object, array $data): void
+    {
+        if ($object instanceof \Shopware\Core\Content\Product\ProductEntity && class_exists(\Shopware\Core\Content\Product\ProductVariationBuilder::class)) {
+            try {
+                (new \Shopware\Core\Content\Product\ProductVariationBuilder())->build($object);
+            } catch (\Throwable) {
+                // options of another shape: the variation stays as it came
+            }
+        }
+        if (class_exists(\Shopware\Core\Content\MeasurementSystem\Unit\ConvertedUnitSet::class)
+            && $object instanceof \Shopware\Core\Content\MeasurementSystem\Unit\ConvertedUnitSet) {
+            foreach ($data as $name => $unit) {
+                if (\is_array($unit) && isset($unit['value'], $unit['unit']) && is_numeric($unit['value'])) {
+                    $object->addUnit((string) $name, new \Shopware\Core\Content\MeasurementSystem\Unit\ConvertedUnit((float) $unit['value'], (string) $unit['unit']));
+                }
+            }
+        }
+    }
+
+    /** @var array<class-string, array<string, mixed>> promoted constructor parameters with a default, by class */
+    private static array $defaults = [];
+
+    /**
+     * A class whose properties are its constructor's parameters (`__construct(private array $units = [])`)
+     * has their defaults only when the constructor runs. Made without it, from what the API sent, a
+     * property the JSON does not name (a struct that serializes otherwise) gets that default, as it would
+     * have in the shop, instead of staying uninitialized.
+     */
+    private static function defaults(object $object): void
+    {
+        $class = $object::class;
+        if (!isset(self::$defaults[$class])) {
+            self::$defaults[$class] = [];
+            for ($c = new \ReflectionClass($class); $c !== false; $c = $c->getParentClass()) {
+                $ctor = $c->getConstructor();
+                if ($ctor === null || $ctor->getDeclaringClass()->getName() !== $c->getName()) {
+                    continue;
+                }
+                foreach ($ctor->getParameters() as $param) {
+                    if ($param->isPromoted() && $param->isDefaultValueAvailable() && !isset(self::$defaults[$class][$param->getName()])) {
+                        try {
+                            self::$defaults[$class][$param->getName()] = [$c->getName(), $param->getDefaultValue()];
+                        } catch (\ReflectionException) {
+                        }
+                    }
+                }
+            }
+        }
+        foreach (self::$defaults[$class] as $name => [$declaring, $value]) {
+            $property = new \ReflectionProperty($declaring, $name);
+            if (!$property->isInitialized($object) && !$property->isReadOnly()) {
+                $property->setValue($object, $value);
+            }
+        }
     }
 
     private static function untyped(\ReflectionProperty $property): bool

@@ -18,9 +18,62 @@ RISKS = {
 _ENTITY_EVENT = re.compile(r"^([a-z0-9_]+)\.(written|deleted)$")
 
 
+def _version(text):
+    parts = [int(x) for x in re.findall(r"\d+", text)[:4]]
+    return tuple(parts + [0] * (4 - len(parts)))
+
+
+def _one(term, have):
+    """One Composer constraint without `||`: `~6.7.0`, `^6.6`, `>=6.5 <6.8`, `6.7.*`, `*`."""
+    for part in term.replace(",", " ").split():
+        m = re.match(r"^(>=|<=|>|<|==|=|!=|~|\^)?v?([\d.*x]+)(?:-[\w.]+)?(?:@\w+)?$", part)
+        if part in ("*", "") or not m:
+            continue
+        op, raw = m.group(1) or "", m.group(2)
+        if "*" in raw or "x" in raw:
+            fixed = [x for x in raw.split(".") if x not in ("*", "x")]
+            if list(have[:len(fixed)]) != [int(x) for x in fixed]:
+                return False
+            continue
+        v, n = _version(raw), len(raw.split("."))
+        if op == "~":
+            upper = list(v[:max(n - 1, 1)])
+            upper[-1] += 1
+            if not (have >= v and have < tuple(upper + [0] * (4 - len(upper)))):
+                return False
+        elif op == "^":
+            lead = next((i for i, x in enumerate(v) if x), 3)
+            upper = list(v[:lead + 1])
+            upper[-1] += 1
+            if not (have >= v and have < tuple(upper + [0] * (4 - len(upper)))):
+                return False
+        elif not {">=": have >= v, "<=": have <= v, ">": have > v, "<": have < v, "!=": have != v}.get(op, have[:n] == v[:n]):
+            return False
+    return True
+
+
+def allows(constraint, version):
+    """Whether a Composer version constraint admits the version (6.7.17.0)."""
+    have = _version(version)
+    return any(_one(term.strip(), have) for term in str(constraint).split("||"))
+
+
+def _requirement(g):
+    """A plugin that its composer.json keeps from the Shopware version it is checked against: Shopware
+    refuses to install it there, as a plugin, whatever ZX makes of it."""
+    meta = g.first("plugin.meta")
+    need = ((meta.config.get("require") or {}) if meta else {}).get("shopware/core")
+    version = (sw.symbols().get("source") or {}).get("version") or ""
+    if isinstance(need, str) and re.match(r"^\d", version) and not allows(need, version):
+        g.diag("warning", "SHOPWARE_VERSION_EXCLUDED",
+               "composer.json requires shopware/core %s, which excludes %s: as a plugin it does not install "
+               "there. The app has no such check; test it on that version." % (need, version), node=meta.id)
+
+
 def validate(g):
     setup = g.first("app.setup")
     _shopware(g)
+    _requirement(g)
 
     if g.meta.get("origin") == "shopware-app":
         # An MCP URL that starts with "/" is answered by the shop itself, not by a backend.
@@ -93,6 +146,12 @@ def _shopware(g):
     sym = sw.symbols()
     perms = g.first("app.permissions")
     own = set(n.config.get("name") for n in g.by_kind("app.custom-entity"))
+    # a many-to-many field gets a mapping entity of its own, <entity>_<field> (custom_entity_basket_customers)
+    for n in g.by_kind("app.custom-entity"):
+        fields = n.config.get("fields") if isinstance(n.config.get("fields"), dict) else {}
+        for item in aslist(fields.get("many-to-many")):
+            if isinstance(item, dict) and item.get("@name") and n.config.get("name"):
+                own.add("%s_%s" % (n.config["name"], item["@name"]))
     # Shopware gives an app all four privileges on the custom entities it defines; only what belongs to
     # the shop or to others has to be asked for. (Seen in the role a 6.7 shop creates for the app.)
     held = list(sw.granted(perms.config if perms else {})) + [

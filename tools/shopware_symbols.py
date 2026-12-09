@@ -5,7 +5,7 @@
 
 Copies the XSD files of the app system and writes symbols.json: entities,
 webhook events with the privileges they need, script hooks, flow "aware"
-names, storefront templates with their blocks. Nothing of the checkout is
+names, constants that name events, the entities Shopware's services read, storefront templates with their blocks. Nothing of the checkout is
 executed; PHP and Twig are read as text.
 
 The result goes to zx/shopware/versions/<name>/. Without a name, the
@@ -283,6 +283,134 @@ def route_paths(index):
     return dict(sorted(out.items()))
 
 
+def event_constants(index):
+    """String constants that name events or extension points (`FlowExecutorExtension::NAME`,
+    `CheckoutOrderPlacedEvent::EVENT_NAME`, `ProductEvents::PRODUCT_WRITTEN_EVENT`), and the entity
+    names of definitions: a plugin subscribes by them, often joined with a suffix
+    (`Definition::ENTITY_NAME . '.written'`)."""
+    out = {}
+    for fqcn, php in index.items():
+        for name, value in php.consts.items():
+            if not isinstance(value, str) or not re.match(r"^[A-Za-z0-9_.\-]+$", value):
+                continue
+            if name in ("NAME", "EVENT_NAME", "ENTITY_NAME") or name.endswith("_EVENT"):
+                out[fqcn + "::" + name] = value
+    return dict(sorted(out.items()))
+
+
+_SERVICE = re.compile(r"<service\b([^>]*?)(/>|>(.*?)</service>)", re.S)
+_ARG_SERVICE = re.compile(r"<argument\b[^>]*\btype=\"service\"[^>]*\bid=\"([^\"]+)\"")
+_CRITERIA_CALL = re.compile(r"(?:addAssociations?|getAssociation|Filter|FieldSorting|Aggregation|addFields|addGroupField)\s*\(")
+_CRITERIA_PATH = re.compile(r"""['"]([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*)['"]""")
+
+
+def _di_services(root):
+    """{service id: (class, [ids of the services it is built with])} from Shopware's container
+    configuration: the XML files of older versions and the PHP files (`$services->set(X::class)
+    ->args([service('a.repository'), service(Y::class)])`) of newer ones."""
+    services = {}
+    for base, dirs, names in os.walk(os.path.join(root, "src")):
+        dirs[:] = [d for d in dirs if d not in ("node_modules", "Test", "test")]
+        if "DependencyInjection" not in base and "/config/services" not in base:
+            continue
+        for name in names:
+            with open(os.path.join(base, name), encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+            if name.endswith(".xml"):
+                for m in _SERVICE.finditer(text):
+                    attrs = dict(re.findall(r'(\w[\w-]*)="([^"]*)"', m.group(1)))
+                    if attrs.get("id"):
+                        services[attrs["id"]] = (attrs.get("class") or attrs["id"], _ARG_SERVICE.findall(m.group(3) or ""))
+            elif name.endswith(".php"):
+                uses = dict((m.group(2) or m.group(1).split("\\")[-1], m.group(1))
+                            for m in re.finditer(r"^use\s+([\w\\]+)(?:\s+as\s+(\w+))?;", text, re.M))
+
+                def ref(tok):
+                    tok = tok.strip()
+                    if tok.endswith("::class"):
+                        n = tok[:-len("::class")].lstrip("\\")
+                        return uses.get(n, n)
+                    return tok.strip("'\"")
+
+                chunks = re.split(r"->set\(", text)[1:]
+                for chunk in chunks:
+                    head = re.match(r"\s*([\w\\]+::class|'[^']+'|\"[^\"]+\")\s*(?:,\s*([\w\\]+::class|'[^']+'))?", chunk)
+                    if not head:
+                        continue
+                    sid = ref(head.group(1))
+                    cls = ref(head.group(2)) if head.group(2) else sid
+                    body = chunk.split("$services->")[0]
+                    args = [ref(a) for a in re.findall(r"service\(\s*([\w\\]+::class|'[^']+'|\"[^\"]+\")\s*\)", body)]
+                    services[sid] = (cls, args)
+    return services
+
+
+def service_reads(root, index, assoc):
+    """Entities each of Shopware's services reads: the repositories it is built with and those of the
+    services it is built with (three steps deep), and the association paths its criteria name, walked
+    from those entities. A plugin that uses one of them (ProductReviewLoader) needs, as an app, the
+    right to read these: the host runs Shopware's class with the app's rights."""
+    services = _di_services(root)
+
+    def repos(args):
+        out = set()
+        for a in args:
+            if a.endswith(".repository"):
+                e = a[:-len(".repository")]
+                out.add(e[len("sales_channel."):] if e.startswith("sales_channel.") else e)
+        return out
+
+    memo = {}
+
+    def reads(sid, depth):
+        if (sid, depth) in memo:
+            return memo[(sid, depth)]
+        memo[(sid, depth)] = set()
+        cls, args = services.get(sid, (sid, []))
+        ents = repos(args)
+        if depth:
+            for a in args:
+                if a in services and not a.endswith(".repository"):
+                    ents |= reads(a, depth - 1)
+        php = index.get(cls)
+        if php is not None and ents:
+            for call in _CRITERIA_CALL.finditer(php.text):
+                for literal in _CRITERIA_PATH.findall(php.text[call.end():call.end() + 400].split(";")[0]):
+                    for start in list(ents):
+                        at = start
+                        for step in literal.split("."):
+                            at = assoc.get(at, {}).get(step)
+                            if at is None:
+                                break
+                            ents.add(at)
+        memo[(sid, depth)] = ents
+        return ents
+
+    out = {}
+    for sid in services:
+        if "\\" not in sid:
+            continue
+        found = reads(sid, 3)
+        if found:
+            out[sid] = sorted(found)
+    return dict(sorted(out.items()))
+
+
+def write(path, doc):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("{\n")
+        keys = list(doc)
+        for i, key in enumerate(keys):
+            value = doc[key]
+            if key in ("templates", "events", "routePaths", "associations", "eventConstants", "serviceReads"):   # one entry per line keeps version diffs readable
+                rows = ["  %s: %s" % (json.dumps(k), json.dumps(value[k])) for k in value]
+                text = "{\n" + ",\n".join(rows) + "\n }"
+            else:
+                text = json.dumps(value)
+            fh.write(" %s: %s%s\n" % (json.dumps(key), text, "," if i < len(keys) - 1 else ""))
+        fh.write("}\n")
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__)
@@ -352,23 +480,14 @@ def main(argv):
         "appViewDirs": re.findall(r"'([^']+)'", view_dirs.group(1)) if view_dirs else [],
         # labels in theme.json are deprecated where Shopware converts them into administration snippets
         "themeSnippets": os.path.exists(os.path.join(root, "src/Storefront/Theme/Snippet/ThemeSnippetFileWriter.php")),
+        "eventConstants": event_constants(index),
+        "serviceReads": service_reads(root, index, associations(index, by_class)),
         "routes": routes(index),
         "routePaths": route_paths(index),
         "templateExtends": templates(root)[1],
         "templates": templates(root)[0],
     }
-    with open(os.path.join(dest, "symbols.json"), "w", encoding="utf-8") as fh:
-        fh.write("{\n")
-        keys = list(doc)
-        for i, key in enumerate(keys):
-            value = doc[key]
-            if key in ("templates", "events", "routePaths", "associations"):       # one entry per line keeps version diffs readable
-                rows = ["  %s: %s" % (json.dumps(k), json.dumps(value[k])) for k in value]
-                text = "{\n" + ",\n".join(rows) + "\n }"
-            else:
-                text = json.dumps(value)
-            fh.write(" %s: %s%s\n" % (json.dumps(key), text, "," if i < len(keys) - 1 else ""))
-        fh.write("}\n")
+    write(os.path.join(dest, "symbols.json"), doc)
     print("%s: schemas %d, entities %d, hookable %d, events %d (+%d dynamic), script hooks %d, aware %d, "
           "templates %d, blocks %d"
           % (version, len(schemas), len(doc["entities"]), len(doc["hookableEntities"]), len(doc["events"]), len(dynamic),

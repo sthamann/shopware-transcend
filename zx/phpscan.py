@@ -171,7 +171,7 @@ def parse_array(toks, i, close, named=False):
 
 def parse_value(toks, i, close=None):
     """-> (value, next index). Values: str, int, float, bool, None, Arr,
-    {"$const": "A::B"}, {"$new": "Class", "args": Arr}, {"$expr": "..."}."""
+    {"$const": "A::B"}, {"$new": "Class", "args": Arr}, {"$concat": [parts]}, {"$expr": "..."}."""
     n, start = len(toks), i
     if i >= n:
         return None, i
@@ -214,6 +214,20 @@ def parse_value(toks, i, close=None):
     stops = (",", ";", "=>", ")", "]", "}")
     if simple and (i >= n or (toks[i][0] == "op" and toks[i][1] in stops)):
         return val, i
+    # A concatenation of literals and constants (`Definition::ENTITY_NAME . '.written'`): its parts.
+    if simple and i < n and _is(toks[i], "op", ".") and (isinstance(val, str) or (isinstance(val, dict) and "$const" in val)):
+        parts, j = [val], i
+        while j < n and _is(toks[j], "op", "."):
+            part, j = parse_value(toks, j + 1, close)
+            if isinstance(part, dict) and "$concat" in part:
+                parts += part["$concat"]
+                continue
+            if not (isinstance(part, (str, int)) or (isinstance(part, dict) and "$const" in part)):
+                parts = None
+                break
+            parts.append(part)
+        if parts is not None and (j >= n or (toks[j][0] == "op" and toks[j][1] in stops)):
+            return {"$concat": parts}, j
     # Not a plain literal: keep the source text, skip to the end of the expression.
     depth = 0
     while i < n:

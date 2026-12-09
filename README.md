@@ -16,15 +16,18 @@ written, a page being loaded) and takes back the plugin's changes, checked, befo
 them. The shop runs no foreign code. The customer, the merchant and the Store API see what they see
 with the plugin installed, and the tools here prove it, cart by cart and page by page.
 
-The plugin it was built against is not a demo. [PickGhost](#a-real-plugin-pickghost), a warehouse,
-POS and operations suite of about 1,800 files, 704 entry points and 71 migrations, decorates the
-shop's order persister and stock storage, collects and processes carts, listens to 33 events inside
-requests, adds four rule conditions, a tax provider, two flow actions, two document types with their
-renderers, Twig filters for its invoices and 568 routes. All of it runs as an app, without a line
-changed: its routes are the shop's own routes again, its rules are in the rule builder, its filters
-render the shop's invoices. The same three orders placed with the app and with the plugin installed
-natively in the same shop leave the same totals, line items, states, custom fields and stock: 93 of
-93 values equal.
+It is not built around one plugin. Twelve open-source plugins of the
+[FriendsOfShopware](https://github.com/FriendsOfShopware) community, from a one-file listener to
+FroshTools with 205 classes and 88 entry points, are read with every entry point placed and none left
+unserved. Four of them run in a real shop as apps, without a line changed:
+[HtmlMinify](#tested-on-plugins-it-was-not-built-for) minifies every page the shop renders
+(133,642 to 87,910 bytes) from a `kernel.response` listener in the host; ProductCompare's compare
+pages are byte for byte what the plugin installed renders; ShareBasket saves a cart and restores it
+in another session; Altcha's captcha guards the registration form: no solution or a forged one is
+refused, a solved one passes once and its replay is refused. A large closed-source plugin of about
+1,800 files, 704 entry points and 71 migrations runs the same way: three orders placed with the app
+and with the plugin installed natively in the same shop leave the same totals, line items, states,
+custom fields and stock, 93 of 93 values equal.
 
 Around that runtime sits a model of the extension itself:
 
@@ -96,58 +99,92 @@ python3 -m zx host  path/to/Plugin -o out --url https://host.example
 
 | In the plugin | How it runs | Shown with |
 |---|---|---|
-| Cart processors and collectors | bus hook `cart.process`, at the plugin's priority; a collector that is no processor: `cart.collect` | `ZxCartRule`: 9 of 9 carts equal to the plugin installed; PickGhost's stock collector |
+| Cart processors and collectors | bus hook `cart.process`, at the plugin's priority; a collector that is no processor: `cart.collect` | `ZxCartRule`: 9 of 9 carts equal to the plugin installed |
 | Listeners on events inside the request: entities loaded, pages loaded, listing criteria, any other | bus hook `event.sync`, at the listener's priority | `ZxShowcase`: Store API and storefront equal, 8 of 8 |
-| Decorators of Shopware services, also on the cart's path and on writing an order | bus hook `service.decorate`; the decorated service answers through the shop; its return value may be a value class of Shopware (`StockDataCollection`) | `ZxShowcase` with `ZxCartRule`: prices on pages and in carts equal; PickGhost's order persister and stock storage: orders placed, stock taken off once |
-| Decorators of the plugin's own services | in the host, as Symfony decorates them | PickGhost: 27 |
-| Listeners on the HTTP kernel (`kernel.request`, `kernel.response`, ...) | where their own guard says: on the plugin's routes or paths in the host; on routes or paths of the shop a bus hook the shop calls only for those requests | [Where an entry point runs](#where-an-entry-point-runs) |
-| Listeners on console and Messenger worker events | in the host, around the plugin's commands and jobs | PickGhost: 5 |
+| Decorators of Shopware services, also on the cart's path and on writing an order | bus hook `service.decorate`; the decorated service answers through the shop; its return value may be a value class of Shopware (`StockDataCollection`) | `ZxShowcase` with `ZxCartRule`: prices on pages and in carts equal; a large closed-source plugin's order persister and stock storage: orders placed, stock taken off once |
+| Decorators of the plugin's own services | in the host, as Symfony decorates them | 27 in the closed-source plugin |
+| Listeners on the HTTP kernel (`kernel.request`, `kernel.response`, ...) | where their own guard says: on the plugin's routes or paths in the host; on routes or paths of the shop a bus hook the shop calls only for those requests | HtmlMinify: its `kernel.response` listener, guarded by the response's content type, minifies every HTML page of the shop; the changed response comes back and is changed in place in the shop. [Where an entry point runs](#where-an-entry-point-runs) |
+| Listeners on console and Messenger worker events | in the host, around the plugin's commands and jobs | 5 in the closed-source plugin |
 | Services of Shopware the plugin is built with (cart calculator, document generator, mail service, number ranges, sales channel context factory, ...) | run in the shop for the app, by name, if the registration lists them and the shop's policy allows them; arguments are data, the context is the app's | [Services of the shop](#services-of-the-shop) |
 | Structs of the plugin's own classes added to pages or entities | arrive in the shop as stand-ins that keep the getters and the JSON the class writes; templates read them as they would | `ZxShowcase` product page |
 | Repository reads and searches, system configuration, the cart service, state machines | linked to the Admin and Store API, as the app and with its rights; inside a bus hook answered in-process by the shop | [PHP host](#php-host) |
-| Routes of every scope: Admin API, Store API, storefront | bus hook `route.call`: the shop registers each route at the plugin's path, name, methods, requirements and defaults (`_acl`, `_httpCache`, `XmlHttpRequest`, `csrf_protected`, ...), checks the caller as for any route of that scope, and sends the request with its body and context; the controller runs in the host with the kernel's request, controller and response events; its response comes back with status, headers and cookies; a storefront page it renders is rendered by the shop, with the theme | PickGhost: 568 routes in the shop's router; dashboards and reports through `/api`, its delivery promise and 3PL portal through the storefront |
-| Rule conditions (`Rule` subclasses) | bus hook `rule.match`: a stand-in of the plugin's own class name in the shop's rule registry; `match` is asked in the host with the condition's values and the scope; constraints and the rule builder's fields come from the plugin's class once and are cached; the stand-in implements the plugin's own interfaces, and their methods are asked in the host too | PickGhost's 4 conditions: in `/api/_info/rule-config`, evaluated per cart, invalid values refused on save; with a product its warehouse manages, "managed" and "stock ≥ 1" answer true and their opposites false. The fixture's rule is `instanceof` its plugin's interface in the shop, and `describe('kg')` comes back from the host |
-| Twig filters, functions and tests | bus hook `twig.call`: an extension in the shop's Twig, for storefront, mails and documents; each call is asked in the host, the same call once per request | PickGhost's invoice template renders with its 4 filters |
-| Any other service the shop finds by tag: tax providers, flow actions, document renderers, cart validators, payment handlers, CMS resolvers, route scopes, ... | bus hook `service.tagged`: a stand-in of the plugin's own class (some registries key by class) with the plugin's tags and attributes; methods that return a literal (`getName`, `getType`, `getId`, `requirements`) are answered in the shop, the others in the host. The stand-in implements the plugin's own interfaces and the other interfaces of Shopware its class has; a property of Shopware's type that the plugin sets by its default (a route scope's `allowedPaths`) has that default; its hook is made only when the host is asked, so the shop's container may build it while it compiles | PickGhost: its tax provider on an order, its flow action writing an order's custom fields, its cart validator on every cart. `tests/fixtures/ZxExtensions` as an app: its payment handler pays an order through `/store-api/handle-payment` and writes the transaction's custom field; its CMS resolver fills a slot of a page from `/store-api/cms/{id}`; its own route scope `zx_note` answers 412 without its header and 200 with it, `isAllowed` asked in the host |
-| Administration modules and overrides | the plugin's built bundle is loaded by the shop's own administration, as a plugin's is: its module, menu entry, component overrides and rule builder conditions are there natively; the iframe module of the app stays | `/api/_info/config` lists PickGhost's bundle |
-| Entity definitions and migrations | custom entities in the shop; names mapped in both directions; the plugin's migrations run in the host's database, each once, when the app is activated or updated (webhooks `app.activated`, `app.updated`) or at its first use; rows they write into tables of Shopware (document types, mail templates, flows, custom field sets, number ranges, tax providers, payment methods) are made in the shop through the Admin API, as the app; a column, index or foreign key they add to a table of Shopware (`ALTER TABLE product ADD COLUMN ...`) is added by the bus for the app, only what adds, recorded per app and taken away when the app is removed without its data | PickGhost: 71 of 71 migrations, 12 of them with rows in the shop. The fixture: its payment method and document type made, `product.zx_note` and `idx.zx_note` added, both gone after `app:uninstall` |
+| Routes of every scope: Admin API, Store API, storefront | bus hook `route.call`: the shop registers each route at the plugin's path, name, methods, requirements and defaults (`_acl`, `_httpCache`, `XmlHttpRequest`, `csrf_protected`, ...), checks the caller as for any route of that scope, and sends the request with its body and context; the controller runs in the host with the kernel's request, controller and response events; its response comes back with status, headers and cookies; a storefront page it renders is rendered by the shop, with the theme | ProductCompare: `/compare`, `/compare/content`, `/compare/offcanvas` equal to the plugin installed; ShareBasket: save and restore a cart; Altcha: `/altcha/challenge`, rate-limited as the plugin configures; 568 routes of the closed-source plugin in the shop's router |
+| Rule conditions (`Rule` subclasses) | bus hook `rule.match`: a stand-in of the plugin's own class name in the shop's rule registry; `match` is asked in the host with the condition's values and the scope; constraints and the rule builder's fields come from the plugin's class once and are cached; the stand-in implements the plugin's own interfaces, and their methods are asked in the host too | 4 conditions of the closed-source plugin: in `/api/_info/rule-config`, evaluated per cart, invalid values refused on save, true and false where they should be. The fixture's rule is `instanceof` its plugin's interface in the shop, and `describe('kg')` comes back from the host |
+| Twig filters, functions and tests | bus hook `twig.call`: an extension in the shop's Twig, for storefront, mails and documents; each call is asked in the host, the same call once per request | the closed-source plugin's invoice template renders with its 4 filters |
+| Any other service the shop finds by tag: tax providers, flow actions, document renderers, cart validators, payment handlers, CMS resolvers, route scopes, ... | bus hook `service.tagged`: a stand-in of the plugin's own class (some registries key by class) with the plugin's tags and attributes; methods that return a literal (`getName`, `getType`, `getId`, `requirements`) are answered in the shop, the others in the host. The stand-in implements the plugin's own interfaces and the other interfaces of Shopware its class has; a property of Shopware's type that the plugin sets by its default (a route scope's `allowedPaths`) has that default; its hook is made only when the host is asked, so the shop's container may build it while it compiles | Altcha: its captcha in the shop's captcha registry (`shopware.storefront.captcha`), asked in the host on every registration. A tax provider on an order, a flow action writing an order's custom fields, a cart validator on every cart (closed-source plugin). `tests/fixtures/ZxExtensions` as an app: its payment handler pays an order through `/store-api/handle-payment` and writes the transaction's custom field; its CMS resolver fills a slot of a page from `/store-api/cms/{id}`; its own route scope `zx_note` answers 412 without its header and 200 with it, `isAllowed` asked in the host |
+| Administration modules and overrides | the plugin's built bundle is loaded by the shop's own administration, as a plugin's is: its module, menu entry, component overrides and rule builder conditions are there natively; the iframe module of the app stays | `/api/_info/config` lists the plugin's bundle |
+| Entity definitions and migrations | custom entities in the shop; names mapped in both directions; the plugin's migrations run in the host's database, each once, when the app is activated or updated (webhooks `app.activated`, `app.updated`) or at its first use; rows they write into tables of Shopware (document types, mail templates, flows, custom field sets, number ranges, tax providers, payment methods) are made in the shop through the Admin API, as the app; a column, index or foreign key they add to a table of Shopware (`ALTER TABLE product ADD COLUMN ...`) is added by the bus for the app, only what adds, recorded per app and taken away when the app is removed without its data | Altcha: its three migrations add and merge its entry into the shop's captcha configuration (`JSON_MERGE_PATCH`, computed by MySQL on the host's copy and written back as the app). The closed-source plugin: 71 of 71 migrations, 12 of them with rows in the shop. The fixture: its payment method and document type made, `product.zx_note` and `idx.zx_note` added, both gone after `app:uninstall` |
 | Raw SQL | runs as written on a MySQL of the host that mirrors the tables it names; what a bus hook writes there is one transaction per round | [PHP host](#php-host) |
 | Privileges the plugin checks (`$source->isAllowed('commerce_operations:read')`) | the host's context is the app as the shop knows it: Shopware's privileges as the app's role has them, the plugin's own as granted | [PHP host](#php-host) |
 | Subscribers to entity written / deleted and business events | webhooks | [PHP host](#php-host) |
 | Scheduled tasks, console commands | `php runtime/bin/zx tasks`, `zx run` | [PHP host](#php-host) |
-| Templates, snippets, configuration, storefront JS and CSS | carried by the app; JS built with Shopware's own build | [Cloud projection](#cloud-projection) |
+| Templates, snippets, configuration, storefront JS and CSS | carried by the app; JS built with Shopware's own build; a configuration component only plugins may use becomes the input field of the same kind (`sw-switch-field` to `bool`); a PHP constant a template reads is written in, also one put together from others | [Cloud projection](#cloud-projection) |
+| Services registered by a prototype and tagged by autoconfiguration (`<prototype namespace="X\" resource="../../"/>`, `#[AutoconfigureTag]`) | tagged as Symfony would, by the type they extend or implement, and placed like any other service | Altcha's captcha (`#[AutoconfigureTag]` under a prototype), ShareBasket, TemplateMail |
+| Shopware services the plugin is built with that read entities themselves (`ProductReviewLoader`, ...) | run in the host as Shopware's own class; the app is granted what they read, from Shopware's own code, by version | ProductCompare's review loader: `product_review`, `language`, `locale` |
+| Rate limiters, cache pools and locks (`shopware.api.rate_limiter` in the plugin's `packages/*.yaml`, `cache.app`, `LockFactory`) | in the host, per host, with the plugin's limits; pools and locks in the host's own storage, so a used captcha stays used over a restart | Altcha |
+| Links to its own storefront routes through the app script endpoint | written by the shop as the plugin's own path (`/compare`, not `/storefront/script/compare-page`) | ProductCompare's offcanvas link |
 
-### A real plugin: PickGhost
+### Tested on plugins it was not built for
 
-PickGhost (CommerceOperations) is a warehouse, point-of-sale and operations suite for Shopware 6.7,
-mounted as a plugin from a repository that is also a product: documentation, videos, a cloud
-service, demo apps, node modules. It was taken as it is.
+To check that the rules are general, twelve plugins of the
+[FriendsOfShopware](https://github.com/FriendsOfShopware) community were taken from their
+repositories as they are and read; four were built as apps, installed in the same Shopware 6.7 shop
+next to the bus and compared with themselves installed natively.
 
 ```bash
-python3 -m zx logic ~/pickghost -o out      # 704 entry points, 618 bus hooks, 38 in the host
-python3 -m zx host  ~/pickghost -o out --url http://host:8002
+python3 -m zx logic path/to/FroshProductCompare -o out
+python3 -m zx host  path/to/FroshProductCompare -o out --url http://host:8004
 ```
 
-| | |
-|---|---|
-| What is the plugin | composer.json, `src/`, small files and folders beside it: 2,061 files, 154 MB. Not read: `node_modules/`, `var/` (build output), `private-site/`, `public/` (its `.gitignore`), and `apps/`, `cloud/`, `dev/`, `docs/`, `tests/`, each more than 500 files beside the code. The first run, before this rule, read 124,000 files into a 7 GB host. |
-| Entry points | 704: 565 Admin API and 3 storefront routes, 50 event listeners, 35 decorators, 15 commands, 12 jobs, 6 services the shop calls by tag, 4 rules, one cart processor, one cart collector, one Twig extension |
-| On the bus | 618 hooks: 568 `route.call`, 33 `event.sync` (order placed, state transitions, written entities, mails, documents, page loads), 6 `service.tagged` (tax provider, 2 flow actions, 2 document renderers, cart validator), 4 `service.decorate` (order persister, stock storage, ...), 4 `rule.match`, `twig.call`, `cart.process`, `cart.collect`. One listener stays unserved: its event name is computed |
-| In the host | 38: 27 decorators of the plugin's own services, 5 kernel listeners without a guard that sets them apart, 1 on the plugin's own paths, 5 on console and worker events |
-| Services of the shop it is built with | 30, listed in the registration: cart calculator, recalculation, document generator, mail service, media, number ranges, sales channel context factory, state machine registry, ... |
-| Linked in the host | 485 of 485 services, about 440 ms |
-| Its own database in the host | 45 tables made by its migrations; 71 of 71 migrations ran. The 12 that write rows into tables of Shopware made them in the shop: 2 document types, 2 mail templates with their flows, a number range, 6 custom field sets, product sortings, the tax provider |
-| Orders through the Store API with the app active | placed; every hook answered: order persister 4 rounds, order placed subscriber 4 rounds (it mirrors orders, deliveries and line items into its database inside the call), the others one or two; p50 about 9 ms per call |
-| Stock | taken off once per order through its stock storage decorator, as with the plugin installed |
-| Routes of the plugin | in the shop's router, answered by the host through the bus: dashboards, operations reports, inventory mode. The shop checks each route's `_acl` as declared; the app's role holds the 20 privileges of the plugin's own that its routes require (`commerce_operations:read`, ...), from the routes themselves. Storefront: delivery promise, 3PL portal page and its data |
-| Rules, Twig, tax, flows, documents | its 4 conditions in the rule builder's config, evaluated on every cart, invalid values refused on save; an invoice rendered with its template and 4 filters; its tax provider asked on an order; its flow action wrote the picking note of an order |
-| Compared with itself installed | three orders (one, two and three lines) placed through the Store API, once with the app and host, once with the plugin installed natively in the same shop from the same snapshot: totals, line items, order state, custom fields, the stock of every product, the cart's extensions and the storefront routes equal, 93 of 93 values |
-| The other apps on the same shop | `ZxCartRule` carts 9 of 9, `ZxShowcase` pages 8 of 8, equal to the plugins installed, with PickGhost active |
+| Plugin | Entry points | Where they run | Unserved |
+|---|---|---|---|
+| FroshTools | 88: 57 routes, 18 listeners, 12 commands, 1 job | 57 `route.call`, 1 `event.sync`, 1 in the host, the rest webhooks and host commands | 0 |
+| MailArchive | 14: 5 routes, 6 listeners, 2 jobs, 1 command | 5 `route.call`, 6 `event.sync` | 0 |
+| ShareBasket | 9: 5 routes, 2 listeners, 1 job, 1 command | 5 `route.call`, 2 `event.sync` | 0 |
+| TemplateMail | 7: 3 tagged services, 3 listeners, 1 command | 1 `service.tagged`, 3 `event.sync` | 0 |
+| ThumbnailProcessor | 7: 2 decorators, 4 listeners, 1 route | 2 `service.decorate`, 2 `event.sync`, 1 `route.call` | 0 |
+| ProductCompare | 7: 3 storefront routes, 4 listeners | 3 `route.call`, 4 `event.sync` | 0 |
+| AltchaCaptcha | 3: 1 route, 2 tagged services | 1 `route.call`, 1 `service.tagged` (the captcha) | 0 |
+| FlowBuilderInsights | 3: 2 listeners, 1 job | 2 `event.sync` | 0 |
+| RobotsTxt | 2: 1 route, 1 Twig extension | 1 `route.call`, 1 `twig.call` | 0 |
+| HtmlMinify | 1 `kernel.response` listener | 1 `event.sync`, only for HTML responses | 0 |
+| LazySizes, FilterSearch | templates and storefront JS only | carried by the app | 0 |
 
-What it took was not a list of special cases for one plugin, but rules that every large plugin
-needs: what of a repository is the plugin, where each kind of entry point may run, how a service of
-the shop is used from outside it, what a privilege means for an app, and that a round which stops to
-ask the shop must not write twice.
+What ran in the shop, as apps:
+
+| Plugin | What was checked | Result |
+|---|---|---|
+| ProductCompare | add products, the offcanvas, `/compare/content`, the `/compare` page, compared tag by tag with the plugin installed | `/compare/content` and `/compare/offcanvas` byte for byte equal after ids and timestamps are normalized; `/compare` differs only in the debug toolbar |
+| HtmlMinify | every storefront page | minified in the shop's response: the home page 133,642 to 87,910 bytes. The host runs in production mode; the plugin installed in a shop in development mode does nothing, as it says |
+| ShareBasket | save a cart, open the link in a new session | the new session has the cart, quantities included |
+| AltchaCaptcha | a challenge, the registration form without, with a forged and with a solved captcha, the solved one again | challenge signed by the host with the plugin's secret; refused, refused, customer created, replay refused. Its migrations merged its entry into the shop's captcha configuration, the other captchas kept |
+
+Each plugin needed something no earlier plugin had, and each became a rule, not a case:
+
+- **Event names put together from constants** (`ProductDefinition::ENTITY_NAME . '.written'`, a
+  constant of the plugin made of two others): resolved, with Shopware's own constants read from its
+  source by version.
+- **Services registered by a prototype and tagged by autoconfiguration**: tagged by their type or
+  `#[AutoconfigureTag]`, as Symfony does.
+- **A kernel listener guarded by the response's content type** is a bus hook on the shop's HTML
+  responses, and **a response a listener changes comes back** and is changed in place.
+- **Shopware services that read on their own** get the app the rights they need, from a table of what
+  each service of Shopware reads, made from Shopware's code.
+- **Configuration components only plugins may use** become the input field of the same kind.
+- **Rate limiters, cache pools and locks** of the plugin work in the host.
+- **A migration whose value MySQL computes** (`JSON_MERGE_PATCH`) is computed on the host's copy and
+  written back to the shop.
+- **Links to the plugin's storefront routes** are the plugin's paths again.
+- **A plugin that does not admit the shop's version** (RobotsTxt asks for `~6.7.0.0`, the shop is
+  6.7.16) is named before it is installed: `SHOPWARE_VERSION_EXCLUDED`. Shopware would refuse it
+  as a plugin too.
+
+A large closed-source plugin (about 1,800 files, 704 entry points, 71 migrations, 568 routes, an
+order persister and stock storage decorator, rule conditions, a tax provider, flow actions, document
+renderers and Twig filters) was taken the same way: 618 bus hooks, 38 entry points in the host, 485
+of 485 services linked, 71 of 71 migrations; three orders placed with the app and with the plugin
+installed natively from the same snapshot leave 93 of 93 compared values equal, with `ZxCartRule`
+and `ZxShowcase` still equal on the same shop.
 
 ### What the shop can rely on
 
@@ -936,8 +973,9 @@ Docker network, each plugin compared with itself installed in the shop:
 | Time per call, events / decorator | p50 about 18 ms / 6 ms; one round each; the decorator answers half its calls from memory |
 | Product page, showcase active | about 520 to 630 ms (was 600 to 800 ms) against about 360 ms with the plugin installed; the page event 51 KB (was 145 KB) |
 | Host stopped | pages and API equal to the shop without the plugin, no request waits for the host; carts carry `zx-bus-degraded-…`; back to equal when it answers |
-| PickGhost with `ZxCartRule` and `ZxShowcase` on one shop: orders through the Store API | placed; 17 hooks of the three apps called, none failed; p50 about 9 ms per call, order persister 4 rounds, about 160 ms |
-| Wire, guard and invariants without a shop | 37 cases, `php zx/buskit/tests/bus.php <shopware>/vendor/autoload.php` |
+| The closed-source plugin with `ZxCartRule` and `ZxShowcase` on one shop: orders through the Store API | placed; 17 hooks of the three apps called, none failed; p50 about 9 ms per call, order persister 4 rounds, about 160 ms |
+| ProductCompare, HtmlMinify, ShareBasket, AltchaCaptcha as apps on the same shop | see [Tested on plugins it was not built for](#tested-on-plugins-it-was-not-built-for) |
+| Wire, guard and invariants without a shop | 61 cases, `php zx/buskit/tests/bus.php <shopware>/vendor/autoload.php` |
 
 ## Commands
 
@@ -1324,11 +1362,20 @@ the view as in the screenshot above.
   - *Only ShareBasket and MailArchive were run.* For the other five plugins the object graph
     builds; nothing of them was called. The runtime's PHP has no tests of its own here (no PHP on this machine); the tests
     cover the generator, and the runtime was exercised in the container.
-- **PickGhost was compared with itself installed on orders and stock**, not on everything: three
-  orders, the stock of their products, the cart's extensions and its storefront routes. Its stock
-  rules were seen true only on the app: a product imported into its warehouse, a bin, five units
-  booked, its stock handed to PickGhost; the installed plugin was not given the same state. Its POS
-  flows, its administration screens and the look of its documents and mails were not compared.
+- **The closed-source plugin was compared with itself installed on orders and stock**, not on
+  everything: three orders, the stock of their products, the cart's extensions and its storefront
+  routes. Its stock rules were seen true only on the app; the installed plugin was not given the same
+  state. Its POS flows, its administration screens and the look of its documents and mails were not
+  compared.
+- **Of the twelve Frosh plugins, four ran in the shop.** FroshTools, MailArchive, TemplateMail,
+  ThumbnailProcessor and FlowBuilderInsights were read and built, not called. RobotsTxt does not
+  admit the shop's version (6.7.16) and was not installed. HtmlMinify works in the host's production
+  mode, so the shop's pages are minified where the plugin installed in a development shop does not
+  minify; that difference was not compared away. Altcha was checked through the registration form
+  only, not the contact or newsletter forms. HtmlMinify and ProductCompare change the shop's pages
+  (minified HTML, a compare button), the closed-source plugin's portal page included; the page,
+  cart and order comparisons were run with those two deactivated and were equal (8 of 8, 9 of 9,
+  93 of 93).
 - **A stand-in is not the plugin's class.** It has the plugin's name, Shopware's type and the
   plugin's interfaces (written into the shop as interfaces of the same name, with the signatures the
   code gives), not the plugin's parent classes or traits: Shopware code that checks for a class of the
@@ -1351,7 +1398,7 @@ the view as in the screenshot above.
   API and templates do not show the field.
 - **A plugin that catches every `Throwable`** also catches the host's `Pending` (the signal that a
   round has to ask the shop first). The round is still asked again with the answer, so the result
-  is right, but the plugin's own handler runs once: PickGhost logs "invoice mail address not
+  is right, but the plugin's own handler runs once: the closed-source plugin logs "invoice mail address not
   applied" in that first round.
 - **Services of the shop are named, not inferred per call.** Only services the plugin's
   `services.xml` injects are listed; a service it pulls from the container at runtime is not. A

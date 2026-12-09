@@ -235,6 +235,20 @@ class Replica extends Connection
         }
     }
 
+    /** Reads the copy here as it is, without bringing anything up to date first. */
+    private function reader(): \Closure
+    {
+        return function (string $sql, array $params): array {
+            $quiet = $this->quiet;
+            $this->quiet = true;
+            try {
+                return parent::fetchAllAssociative($sql, $params);
+            } finally {
+                $this->quiet = $quiet;
+            }
+        };
+    }
+
     /**
      * Brings the tables a statement names up to date.
      *
@@ -535,7 +549,7 @@ class Replica extends Connection
                     continue;
                 }
                 $ok = 1;
-                $this->replay = new MigrationReplay();
+                $this->replay = new MigrationReplay($this->reader());
                 try {
                     try {
                         $step->update($this);
@@ -547,7 +561,7 @@ class Replica extends Connection
                         while ($this->isTransactionActive()) {
                             $this->rollBack();
                         }
-                        $this->replay = new MigrationReplay();
+                        $this->replay = new MigrationReplay($this->reader());
                         $step->update($this);
                     }
                     $written = $this->replay->apply();
@@ -745,6 +759,14 @@ class Replica extends Connection
             $body['sort'] = [['field' => 'createdAt', 'order' => 'ASC']];
         }
         $fetched = 0;
+        // a ConfigJsonField (system_config.configuration_value) keeps its value as {"_value": ...}; the API
+        // gives the value itself. The copy keeps it as the shop's table does, for SQL that reads it so
+        $wrapped = [];
+        foreach ($stored as $property => $column) {
+            if ($definition->getFields()->get((string) $property) instanceof \Shopware\Core\Framework\DataAbstractionLayer\Field\ConfigJsonField) {
+                $wrapped[$property] = true;
+            }
+        }
         for ($page = 1; ; ++$page) {
             $reply = Host::shop()->admin('POST', '/search' . $path, $link->criteria($definition, ['page' => $page] + $body));
             ++$calls;
@@ -757,7 +779,8 @@ class Replica extends Connection
                 $values = [];
                 foreach ($stored as $property => $column) {
                     if (\array_key_exists($property, $row)) {
-                        $values[$column] = self::encode($row[$property], $columns[$column]);
+                        $values[$column] = self::encode(isset($wrapped[$property]) && $row[$property] !== null
+                            ? [\Shopware\Core\Framework\DataAbstractionLayer\Field\ConfigJsonField::STORAGE_KEY => $row[$property]] : $row[$property], $columns[$column]);
                     }
                 }
                 if ($values === []) {
@@ -797,6 +820,10 @@ class Replica extends Connection
         }
         if ($type === 'json' || $field instanceof JsonField) {
             $decoded = json_decode((string) $value, true);
+            if ($field instanceof \Shopware\Core\Framework\DataAbstractionLayer\Field\ConfigJsonField && \is_array($decoded)
+                && \array_key_exists(\Shopware\Core\Framework\DataAbstractionLayer\Field\ConfigJsonField::STORAGE_KEY, $decoded)) {
+                return $decoded[\Shopware\Core\Framework\DataAbstractionLayer\Field\ConfigJsonField::STORAGE_KEY];
+            }
 
             return $decoded === null && strtolower(trim((string) $value)) !== 'null' ? $value : $decoded;
         }

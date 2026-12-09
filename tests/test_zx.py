@@ -2790,3 +2790,84 @@ class Universality(unittest.TestCase):
     def test_a_folder_that_is_no_plugin_is_read_whole(self):
         from zx.source import package_roots
         self.assertIsNone(package_roots(os.path.join(os.path.dirname(__file__), "fixtures", "SwagExampleApp")))
+
+
+class MorePlugins(unittest.TestCase):
+    """What other plugins than the ones ZX grew up with needed (the Frosh plugins: HtmlMinify,
+    ProductCompare, ShareBasket, AltchaCaptcha, ...)."""
+
+    SUBSCRIBER = b"""<?php
+namespace Acme\\X;
+use Shopware\\Core\\Content\\Product\\ProductDefinition;
+use Symfony\\Component\\EventDispatcher\\EventSubscriberInterface;
+class S implements EventSubscriberInterface {
+    public const PREFIX = 'acme' . '.thing';
+    public static function getSubscribedEvents(): array {
+        return [ProductDefinition::ENTITY_NAME . '.written' => 'onWritten', self::PREFIX . '.done' => 'onDone'];
+    }
+    public function onWritten($e): void {}
+    public function onDone($e): void {}
+}
+"""
+
+    @staticmethod
+    def plugin(extra):
+        files = {
+            "composer.json": json.dumps({"name": "acme/x", "type": "shopware-platform-plugin", "version": "1.0.0",
+                                         "autoload": {"psr-4": {"Acme\\X\\": "src/"}},
+                                         "extra": {"shopware-plugin-class": "Acme\\X\\AcmeX", "label": {"en-GB": "X"}}}).encode(),
+            "src/AcmeX.php": b"<?php\nnamespace Acme\\X;\nuse Shopware\\Core\\Framework\\Plugin;\nclass AcmeX extends Plugin {}\n",
+        }
+        files.update(extra)
+        return files
+
+    def test_event_names_put_together_from_constants(self):
+        files = self.plugin({
+            "src/Resources/config/services.xml": b'<?xml version="1.0"?>\n<container xmlns="http://symfony.com/schema/dic/services"><services>'
+                                                 b'<service id="Acme\\X\\S"><tag name="kernel.event_subscriber"/></service></services></container>',
+            "src/S.php": self.SUBSCRIBER})
+        events = [n.config["events"] for n in decompile(files, "x").nodes.values() if n.config.get("events")][0]
+        self.assertEqual([(e["event"], e["method"]) for e in events], [("product.written", "onWritten"), ("acme.thing.done", "onDone")])
+
+    def test_services_of_a_prototype_are_tagged_by_their_type(self):
+        files = {"src/Resources/config/services.xml": b'<container><services><defaults autowire="true" autoconfigure="true"/>'
+                                                      b'<prototype namespace="Acme\\X\\" resource="../../"/></services></container>'}
+        analysis = {"classes": {
+            "Acme\\X\\Sub": {"kind": "class", "implements": ["Symfony\\Component\\EventDispatcher\\EventSubscriberInterface"]},
+            "Acme\\X\\Tagged": {"kind": "class", "attributes": [{"name": "Symfony\\Component\\DependencyInjection\\Attribute\\AutoconfigureTag",
+                                                                  "args": {"name": "acme.thing"}}]},
+            "Acme\\X\\Base": {"kind": "class", "abstract": True, "implements": ["Symfony\\Component\\EventDispatcher\\EventSubscriberInterface"]},
+            "Acme\\X\\Plain": {"kind": "class"},
+            "Other\\Sub": {"kind": "class", "implements": ["Symfony\\Component\\EventDispatcher\\EventSubscriberInterface"]},
+        }}
+        services = logic._autoconfigured({}, analysis, files)
+        self.assertEqual({k: [t["name"] for t in v["tags"]] for k, v in services.items()},
+                         {"Acme\\X\\Sub": ["kernel.event_subscriber"], "Acme\\X\\Tagged": ["acme.thing"]})
+        self.assertEqual(logic._autoconfigured({}, analysis, {"src/Resources/config/services.xml": b"<container/>"}), {})
+
+    def test_a_listener_on_the_shops_html_responses_is_a_bus_hook(self):
+        kernel = {"classes": {"P\\L": {"methods": {"on": {"guards": [{"kind": "contentType", "value": "text/html"}]}}}}}
+        where, _, _ = logic._kernel_placement({"class": "P\\L", "method": "on", "event": "kernel.response"}, kernel, set(), [])
+        self.assertEqual(where, "bus")
+
+    def test_the_shopware_versions_a_plugin_admits(self):
+        from zx.validate import allows
+        self.assertTrue(allows("~6.7.0.0", "6.7.0.5"))
+        self.assertFalse(allows("~6.7.0.0", "6.7.16.0"))
+        self.assertTrue(allows("^6.7", "6.7.16.0"))
+        self.assertTrue(allows("~6.6.0 || ~6.7.0", "6.7.3.0"))
+        self.assertFalse(allows(">=6.5 <6.7", "6.7.1.0"))
+
+    def test_a_config_component_apps_may_not_use_becomes_an_input_field(self):
+        from zx.cloud import app_config
+        out = app_config(b'<config><card><component name="sw-switch-field"><name>on</name><label>On</label>'
+                         b'<defaultValue>true</defaultValue><bordered>true</bordered></component>'
+                         b'<component name="sw-entity-single-select"><name>p</name><entity>product</entity></component></card></config>').decode()
+        self.assertIn('<input-field type="bool"><name>on</name><label>On</label><defaultValue>true</defaultValue></input-field>', out)
+        self.assertIn('<component name="sw-entity-single-select">', out)
+
+    def test_what_shopwares_services_read_is_granted(self):
+        files = {"src/Page.php": b"<?php\nnamespace Acme\\X;\nuse Shopware\\Core\\Content\\Product\\SalesChannel\\Review\\ProductReviewLoader;\n"
+                                 b"use Shopware\\Core\\System\\SystemConfig\\SystemConfigService;\n"
+                                 b"class Page { public function __construct(private ProductReviewLoader $reviews, SystemConfigService $config) {} }\n"}
+        self.assertEqual(hostgen.service_reads(files), ["language:read", "locale:read", "product:read", "product_review:read"])

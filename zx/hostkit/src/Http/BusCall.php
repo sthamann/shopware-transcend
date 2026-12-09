@@ -132,6 +132,7 @@ final class BusCall
         // writes go to the shop at once, not by rounds (a controller writes, then reads what it wrote)
         $direct = ($hook['hook'] ?? null) === 'route.call';
         Host::useBus($direct ? null : $channel);
+        Host::$byBus = true;
         $ran = hrtime(true);
         $returned = null;
         $failure = null;
@@ -149,6 +150,7 @@ final class BusCall
             $failure = $e;
         } finally {
             Host::useBus(null);
+            Host::$byBus = false;
             // what the plugin wrote to its tables stands only for the round that answers
             if (!$direct) {
                 \Zx\Host\Remote\Replica::endRound($channel->needs === [] && $failure === null);
