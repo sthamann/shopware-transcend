@@ -1,6 +1,11 @@
 # Shopware TRANSCEND: the AI app virtualizer
 
-*Any plugin, as a cloud app, unchanged.* Its command line and code are called `zx`.
+*Any plugin, as a cloud app, unchanged. Shopware's, and now WooCommerce's.* Its command line and
+code are called `zx`.
+
+TRANSCEND virtualizes an extension: it reads the code (never runs it while reading), turns it into
+one format, a capability graph with a Lean document, and runs the code itself, unchanged, in a host
+next to the shop. The shop sees an app. The extension sees the platform it was written for.
 
 **A plugin is code that runs inside the shop. TRANSCEND takes the shop out of that sentence.**
 
@@ -45,6 +50,16 @@ Around that runtime sits a model of the extension itself:
 - **Compilers from that document**: the Shopware package again (byte for byte when unmodified), a
   Shopware cloud app, an app backend, and a [Veyndo](https://github.com/veyndo/veyndo) app.
 
+**WooCommerce extensions go into the same format.** A WooCommerce extension is a WordPress plugin:
+PHP that hooks callbacks onto `woocommerce_cart_calculate_fees`, `woocommerce_check_cart_items`,
+`woocommerce_checkout_order_processed` and so on. `zx` reads it and writes the Shopware plugin that
+carries it: the extension byte for byte, a WordPress runtime for the API it calls, its settings as
+the shop's configuration, and a cart processor, a cart validator and an order subscriber that fire
+its hooks on `WC_Cart` and `WC_Order` over the shop's own cart and order. From there it is a plugin
+like any other: same host, same bus, same Lean document. An example extension runs in the shop next to the
+twelve apps: its fee is a line item of the cart, its notice blocks the order in the storefront, its
+note lands on the order ([below](#woocommerce-extensions-in-the-same-format)).
+
 ```
 app or plugin  ──decompile──▶  capability graph  ──▶  Lean document (.lean / .leanui.json)
                                      ▲                         │  edit: Studio, editor, agent
@@ -57,6 +72,7 @@ Veyndo app         ◀──convert──
 
 ```bash
 python3 -m zx host path/to/Plugin -o out --url https://host.example     # the plugin as app + host
+python3 -m zx host path/to/woo-extension -o out --url https://host.example   # a WooCommerce extension, the same
 python3 -m zx recompile path/to/Extension.zip -o zx-out --backend https://my-backend.example
 ```
 
@@ -76,8 +92,8 @@ of code the shop runs on behalf of all apps, and builds nothing but data from wh
 - **Proofs instead of hope.** Each step has a comparison against the plugin installed in the same
   shop, and the Lean document states what a finished migration has to satisfy. A migration is done
   when its obligations are closed and its comparisons are equal.
-- **Other platforms as targets.** The same graph compiles to Veyndo today. A plugin understood once
-  is a plugin that can move.
+- **Other platforms as sources and targets.** WooCommerce extensions come in today, Veyndo apps go
+  out. A plugin understood once is a plugin that can move.
 
 ## The pieces and who does what
 
@@ -248,7 +264,7 @@ answers.
 | Entity definitions and migrations | custom entities in the shop; names mapped in both directions; the plugin's migrations run in the host's database, each once, when the app is activated or updated (webhooks `app.activated`, `app.updated`) or at its first use; rows they write into tables of Shopware (document types, mail templates, flows, custom field sets, number ranges, tax providers, payment methods) are made in the shop through the Admin API, as the app; a column, index or foreign key they add to a table of Shopware (`ALTER TABLE product ADD COLUMN ...`) is added by the bus for the app, only what adds, recorded per app and taken away when the app is removed without its data | Altcha: its three migrations add and merge its entry into the shop's captcha configuration (`JSON_MERGE_PATCH`, computed by MySQL on the host's copy and written back as the app). The closed-source plugin: 71 of 71 migrations, 12 of them with rows in the shop. The fixture: its payment method and document type made, `product.zx_note` and `idx.zx_note` added, both gone after `app:uninstall` |
 | Raw SQL | runs as written on a MySQL of the host that mirrors the tables it names; what a bus hook writes there is one transaction per round | [PHP host](#php-host) |
 | Privileges the plugin checks (`$source->isAllowed('commerce_operations:read')`) | the host's context is the app as the shop knows it: Shopware's privileges as the app's role has them, the plugin's own as granted | [PHP host](#php-host) |
-| Subscribers to entity written / deleted and business events | webhooks | [PHP host](#php-host) |
+| Subscribers to entity written / deleted and business events | webhooks; entity events, a placed order and mails are rebuilt as their event objects ([not the other business events yet](#not-done)) | [PHP host](#php-host) |
 | Scheduled tasks, console commands | `php runtime/bin/zx tasks`, `zx run` | [PHP host](#php-host) |
 | Templates, snippets, configuration, storefront JS and CSS | carried by the app; JS built with Shopware's own build; a configuration component only plugins may use becomes the input field of the same kind (`sw-switch-field` to `bool`); a PHP constant a template reads is written in, also one put together from others | [Cloud projection](#cloud-projection) |
 | Services registered by a prototype and tagged by autoconfiguration (`<prototype namespace="X\" resource="../../"/>`, `#[AutoconfigureTag]`) | tagged as Symfony would, by the type they extend or implement, and placed like any other service | Altcha's captcha (`#[AutoconfigureTag]` under a prototype), ShareBasket, TemplateMail |
@@ -558,9 +574,122 @@ plugin's PHP works on those objects. A Rust server in front would take the HTTP 
 the small part, and add a hop. What scales a host is processes (workers, then more containers behind
 one URL); what makes a call cheaper is sending less and building less, which is what changed here.
 
-What would bring it down further, not done yet: memory across the passes of one calculation keyed by
-what the hook reads rather than the whole cart, a binary wire format instead of JSON, and a host next
-to the shop instead of across a network.
+#### Second round: the memory works, and a host scales out
+
+**Every pass of a calculation looked new.** The bus remembers, per request, what a hook answered for
+an input, and answers the same input from memory. On an add-to-cart it hit 21 of 246 calls. The
+parts the shop sent, dumped pass by pass, said why: from the second pass on, the carts differed in
+nothing but `uniqueIdentifier`, a random id a `LineItem` draws in its constructor. Every processor
+that adds its own line item (a fee, a discount, a surcharge) draws a new one in every pass, so no
+pass was ever the same as the one before. No plugin can depend on the value of a random id, so the
+memory's key now leaves it out. A remembered answer that passed the dry run once is not checked again.
+
+One add-to-cart, from the bus log (sums over all calls of the request; this machine ran at a load
+average of 50 to 80 during both runs, so the absolute times are higher than in the tables above, and
+the ratios are what counts):
+
+| One add-to-cart | Before | Now |
+|---|---|---|
+| Apps installed / taking part in the cart | 12 / 8 | 13 / 9 (with the [WooCommerce example](#woocommerce-extensions-in-the-same-format)) |
+| Bus calls | 82 | 102 |
+| of them sent to a host | 75 | 32 |
+| Bus time | 2,022 ms | 957 ms |
+| in the hosts | 557 ms | 130 ms |
+| the plugins' own code | 187 ms | 27 ms |
+| the shop's checks (dry run) | 188 ms | 41 ms |
+| building trees in the shop | 471 ms | 374 ms |
+| bytes sent to hosts | 1.02 MB | 0.43 MB |
+
+The same carts, the same totals: 481.09 for the cart of the earlier rounds, every delivery date as before, orders placed.
+
+**A tree sent once is good for every worker.** The shop sends a large tree once and then only its
+hash. The host kept the trees in the worker process that took them. With four workers per host the
+next request often reached another worker, which answered `missing`, and the shop sent the tree
+again in one more round: 4 to 6 such rounds per four add-to-carts. Now a host keeps the trees in a
+store all its workers share (`PartStore`): content-addressed, so nothing is ever overwritten and no
+worker locks, and each entry is sealed with an HMAC of the host's `APP_SECRET`, so a shared store
+cannot hand a worker a tree the shop never sent. Each worker still keeps the trees it used last in
+memory and asks the store on a miss only. Measured again with four workers on every host: no resend
+round in four add-to-carts.
+
+| `ZX_PARTS` | Shared by |
+|---|---|
+| unset | the workers of one host (`var/parts`) |
+| `/a/directory` | every node that mounts it |
+| `redis://host:port` | every node that reaches the Redis (entries expire after `ZX_PARTS_TTL`, default an hour) |
+| `off` | nobody: per worker, as before |
+
+**More nodes for one app.** A host's state is files under `ZX_VAR` (the shops it is registered
+with, sessions, tasks, locks) and its parts. Several containers of one host behind one address work
+when they share `APP_SECRET`, `ZX_VAR` on a volume with working file locks, and `ZX_PARTS`. The
+Redis store is written but not tested (no Redis ran here); the directory store is what the
+measurements used.
+
+What would bring it down further, not done yet: building the trees is now the largest share (374 of
+957 ms), and a tree of an unchanged object is built again for every hook that gets it; memory keyed
+by what a hook reads rather than its whole input; a changed cart sent as a diff against the one the
+host has (most of the bytes are a cart sent again with one line changed); a binary wire format
+instead of JSON; a host next to the shop instead of across a network.
+
+### WooCommerce extensions in the same format
+
+A WooCommerce extension is a WordPress plugin: a PHP file whose header names it, callbacks put on
+hooks with `add_action` and `add_filter`, and calls to WordPress and WooCommerce (`get_option`,
+`WC()->cart`, `wc_add_notice`, `$order->update_meta_data`). TRANSCEND reads it the way it reads a
+Shopware plugin, without running it, and writes the Shopware plugin that carries it, the bridge:
+
+```
+woo extension  ──zx woo──▶  bridge plugin  ──zx host──▶  host + app  ──▶  the shop, through the bus
+                             wordpress/plugin/       the extension, byte for byte
+                             wordpress/runtime/      WordPress and WooCommerce as the extension calls them (zx/wpkit)
+                             wordpress/options.json  its options, read from its settings arrays
+                             src/Bridge/             FeeProcessor, CartCheck, OrderPlaced: they fire its hooks
+                             src/Resources/config/   config.xml from its settings, services.xml
+```
+
+`zx host` takes the extension's folder directly; `zx woo` writes the bridge, to read it. From the
+bridge on, nothing is special: the same capability graph, logic graph, host, bus hooks and Lean
+document as for any plugin. Where each hook goes:
+
+| The extension hooks | In the shop | What the bridge does |
+|---|---|---|
+| `woocommerce_before_calculate_totals`, `woocommerce_cart_calculate_fees`, `woocommerce_after_calculate_totals` | a cart processor (bus: `cart.process`) | fires them on a `WC_Cart` over the cart being calculated; each `add_fee()` becomes a line item of type `wc-fee`. A taxable fee is net, as in WooCommerce, and taxed like the cart's goods, in proportion to their rates |
+| `woocommerce_check_cart_items` | a cart validator (bus: `service.tagged`) | each `wc_add_notice()` is an error of the cart: an error notice blocks the order, with the extension's own text (snippet `checkout.wc-notice`) |
+| `woocommerce_new_order`, `woocommerce_checkout_order_created`, `woocommerce_checkout_order_processed` | a subscriber of `checkout.order.placed` (webhook) | the host reads the order again through the Admin API and fires them on a `WC_Order`; meta data and notes are the order's custom fields `wc_meta` and `wc_order_notes`, written back by `save()` |
+| `plugins_loaded`, `init`, `woocommerce_init`, ... | the host, once per worker | fired when the host loads the extension |
+| `woocommerce_get_settings_*`, `woocommerce_get_sections_*` | the app's configuration | read, not run: each setting (`checkbox`, `number`, `text`, `select`, ...) becomes a field of `config.xml`, and `get_option()` answers from the shop's configuration, a checkbox as `'yes'`/`'no'` |
+| hooks the extension fires itself | the host | carried as they are |
+| anything else (mails, templates, wp-admin, product price filters, payment and shipping methods, REST) | not carried | named with its file, line and reason; a warning in the report |
+
+Every WordPress function and class the extension calls that the runtime does not define is named
+before anything runs (`WOO_RUNTIME_MISSING`, an error), from a scan of its PHP against the runtime and
+the functions of PHP itself. A call that only a string mentions does not count.
+
+**Tested end to end** with an extension written for the test in WooCommerce's own style
+(`tests/fixtures/woocommerce/wc-smart-fees`: a small-order fee below a subtotal, a quantity limit
+per product, a meta field and a note on each order that paid the fee, a settings section, and a mail
+hook that is not carried). Built with `zx host`, installed as the thirteenth app of the shop above,
+next to the twelve:
+
+| What the customer does | What the extension does, in Shopware |
+|---|---|
+| One product of 19.99 in the cart (below the threshold of 50) | the line item "Small order fee (free from €50.00)", 5.89: the fee of 4.95 plus 19 % tax, in the Store API and on the storefront's cart page |
+| Three of them (59.97) | no fee |
+| Eleven of them (limit 10) | the error "You can order at most 10 of Variant product." on the cart page, the order blocked |
+| An order with the fee | the order has the fee line, `wc_meta._wcsf_fee_paid = 4.95` and the note "Small order fee of €4.95 charged." |
+
+The twelve apps' cart is unchanged with it (481.09). The runtime's own tests run without a shop
+(`php zx/wpkit/tests/runtime.php`): hooks by priority with their argument counts, filters, options,
+prices in the request's currency, notices, escaping.
+
+What it is not yet: real extensions from wordpress.org have not been run (only read in tests). The
+runtime covers what extensions of this kind call, not WordPress. Not carried: the extension's
+translations (`__()` answers the English msgid; its `.mo` files are not read), WooCommerce's session
+beyond one request, `WC_Cart` methods that change line items (`set_quantity`, `remove_cart_item`:
+undefined, so the call fails and the shop goes on as for a host that is down), cart item hooks,
+product price filters, templates, mails, payment and shipping methods. The order hooks run after the order
+is placed (a webhook), so they cannot stop it, as `woocommerce_checkout_order_processed` cannot in
+WooCommerce either. Statics of the extension live as long as a worker, not a request.
 
 ### What the shop can rely on
 
@@ -1377,7 +1506,7 @@ repositories, the DAL writer, API controllers, system configuration; of the cach
 A method that does not exist, or one outside a service's narrowed list, is refused with its name.
 What the host answers itself is not named (the cart service, the state machine, the DAL writer, the
 mailer, the app payload helper), nor a class an autowired namespace registers that is built with data
-(an event, a struct). Arguments are rebuilt as data (`ShopPolicy`: structs and value classes
+(an event, a struct). Arguments are rebuilt as data (`ShopPolicy`: structs, value classes and cart errors
 of Shopware only), every `Context` argument is replaced by the app's own, so the DAL's write ACL
 applies to whatever the service writes, and the answer is the return value plus the changes to the
 arguments, as operations on the trees the host sent.
@@ -1478,6 +1607,7 @@ Docker network, each plugin compared with itself installed in the shop:
 | `zx lint <package\|file.zx>` | Check the app (for a plugin: the app it becomes) against Shopware's schemas and install rules. Exit code 1 on an error. |
 | `zx backend <package\|file.zx> [-o dir] [--backend url] [--dev-secret s] [--force]` | Write the app backend: server, handler stubs, self-test. With `--backend`, also the app pointed at it. |
 | `zx host <plugin> [-o dir] --url url [--admin-url url] [--dev-secret s] [--grant entity:op]` | Write the PHP host (the plugin's code and the runtime), the app with the bridge to it and, where the PHP analyzer is installed, `<Name>.logic.json` and `<Name>.bus.json`. `--admin-url` is the address a browser reaches the host at, where that is not `--url`. Exit code 2 for an app, or for a Shopware version without a context gateway. |
+| `zx woo <extension> [-o dir]` | Write the Shopware plugin that carries a WooCommerce extension, and say where each of its hooks goes, which options it has and which WordPress functions the runtime lacks (exit code 1 then). `zx host`, `zx logic` and `zx lean` read an extension directly. |
 | `zx logic <plugin\|file.zx> [-o dir] [--trace file] [--json]` | Write `<Name>.logic.json`: entry points, what each reads, writes and calls, the bus hooks, the open places. With `--trace`, the comparison with a runtime trace. |
 | `zx veyndo <package\|file.zx> [-o dir]` | Write the Veyndo package and its plan. Exit code 1 on a rule violation. |
 | `zx check <file.lean\|package\|file.zx>` | Let a local Lean 4 check the document. Exit code 3 when no Lean is installed. |
@@ -1510,9 +1640,10 @@ three fixtures:
 | `zx/veyndo.py` | Graph to Veyndo manifest; mirror of Veyndo's manifest rules |
 | `zx/backend.py` | App graph to an app backend: protocol server, handler stubs, self-test |
 | `zx/host.py` | Plugin to PHP host and bridged app: scripts, bridge, manifest, read rights |
+| `zx/woo.py`, `zx/wpkit/` | WooCommerce extension to the bridge plugin; the WordPress and WooCommerce runtime the extension runs on in the host (`Wp.php` hooks and options, `functions.php`, `classes.php` with `WC_Cart`, `WC_Order`, `WC_Product`, `WC_Customer`), its tests |
 | `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine, `AppPayload.php` for the app payload helper: the shop's URL and id, nothing signed, `Replica.php` for SQL, `MigrationReplay.php` for a migration's rows in tables of Shopware, `Mailer.php`, `Files.php`, `Kernel.php`, `Resetter.php`), `Http/` (gateway call, template variables, `BusCall.php`, `RouteRun.php` for a route of the shop, `Admin.php` and `admin.html` for the administration), `ShopServices.php` and `Relay.php` (services of the shop), `AppSource.php` (the app's privileges), `Mails.php` (replay of the shop's mails), `Shops.php` (app protocol) |
 | `zx/logic.py`, `zx/analyzer/` | Logic graph: PHP syntax facts (php-parser), entry points, reads and writes, bus hooks, trace comparison |
-| `zx/hostkit/src/Http/BusCall.php`, `BusChannel.php`, `Relay.php`, `Ghosts.php`, `Worker.php` | Bus side of the host: runs a hook of any kind, answers reads from what the shop sent, the decorated service through the shop, lazy objects for parts not sent yet, persistent worker |
+| `zx/hostkit/src/Http/BusCall.php`, `PartStore.php`, `BusChannel.php`, `Relay.php`, `Ghosts.php`, `Worker.php` | Bus side of the host: runs a hook of any kind, keeps the trees the shop sent where all workers and nodes find them, answers reads from what the shop sent, the decorated service through the shop, lazy objects for parts not sent yet, persistent worker |
 | `zx/buskit/ZxBus/` | Shopware plugin: `Bus`, `Wire/` (shared with the host; `Lazy` for the parts sent later), `Guard`, hooks per kind (`Hooks/`: cart, event, decorator, `TaggedHook`, `RuleHook` with `BusRule`, `TwigHook` gathered in `TwigHooks`, `StandInWriter` for stand-ins under the plugin's class names and its interfaces), `Routing/` (the plugin's routes in the shop's router), `Admin/AdminBundles` (the plugin's built administration), `CartInvariants`, `DegradedValidator`, `AppLifecycle` (hooks carried by apps), `Schema` (columns and indexes an app's migration adds), `ShopServices` and `ServicePolicy` with `Api/ServiceController` (services of the shop for apps, `whoami`, `schema`), `zx:bus:register`, `zx:bus:stats`, `zx:bus:selftest` |
 | `tools/cart_scenarios.py`, `tools/page_compare.py` | Compare carts, Store API answers and storefront pages of a shop with an earlier capture |
 | `zx/tracekit/ZxTrace/` | Shopware plugin for test shops: records what a plugin's handlers read and write |
@@ -1871,7 +2002,16 @@ the view as in the screenshot above.
 - **Isolation between hosts** is one container per app, its workers forked from one linked
   process, and the app's own secret on every message; there is no per-host limit on CPU or memory
   in the runtime itself. On several shop
-  nodes the bus state must be a shared pool; that setup was not run, only one node.
+  nodes the bus state must be a shared pool; that setup was not run, only one node. Several nodes
+  of one host (shared `ZX_VAR` and `ZX_PARTS`) were not run either: the measurements are four
+  workers of one container per host. The Redis part store is not tested.
+- **Business events reach a host as webhooks, and only `checkout.order.placed` is rebuilt** as its
+  event object (the order read again through the Admin API). A subscriber of another business event
+  (`state_enter.*`, `customer.register`, ...) is placed as reached by its webhook, but the host only
+  logs that it arrived; entity events (`*.written`, `*.deleted`) and mails are rebuilt.
+- **WooCommerce: one extension, written for the test.** Real extensions from wordpress.org were not
+  run. What the runtime does not carry is listed in
+  [WooCommerce extensions](#woocommerce-extensions-in-the-same-format).
 - **Lean documents of published plugins were checked with a local Lean 4.35.** The host documents
   of the nine open-source plugins, the two fixtures and the closed-source plugin, and the cheat above;
   the results in [What Lean is for](#what-lean-is-for) are its. The browser's Lean in the Studio
