@@ -33,7 +33,16 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsAnyFilter;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\IdSearchResult;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Parser\AggregationParser;
+use Shopware\Core\Framework\DataAbstractionLayer\Event\EntityDeleteEvent;
+use Shopware\Core\Framework\DataAbstractionLayer\Field\StorageAware;
 use Shopware\Core\Framework\DataAbstractionLayer\Write\CloneBehavior;
+use Shopware\Core\Framework\DataAbstractionLayer\Write\Command\DeleteCommand;
+use Shopware\Core\Framework\DataAbstractionLayer\Write\Command\InsertCommand;
+use Shopware\Core\Framework\DataAbstractionLayer\Write\Command\UpdateCommand;
+use Shopware\Core\Framework\DataAbstractionLayer\Write\Command\WriteCommand;
+use Shopware\Core\Framework\DataAbstractionLayer\Write\EntityExistence;
+use Shopware\Core\Framework\DataAbstractionLayer\Write\Validation\PreWriteValidationEvent;
+use Shopware\Core\Framework\DataAbstractionLayer\Write\WriteContext;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Zx\Host\Host;
 use Zx\Host\Revive;
@@ -47,6 +56,10 @@ use Zx\Host\Unlinked;
  *
  * Two things differ from the database, because the sync API only knows "upsert": create() does not fail
  * for a row that exists, and update() creates a row that does not.
+ *
+ * Before a write, the plugin's listeners see it as Shopware's writer would show it (PreWriteValidationEvent,
+ * EntityDeleteEvent), with the commands built from the rows, and may refuse it. That holds for writes
+ * made here; a write the shop makes itself does not pass by.
  */
 class Repository extends EntityRepository
 {
@@ -308,7 +321,8 @@ class Repository extends EntityRepository
         // Which of these rows are new? Shopware looks, because only a new row gets the definition's defaults.
         $given = array_values(array_filter(array_map(static fn ($row) => \is_array($row) ? ($row['id'] ?? null) : null, array_values($data))));
         $known = [];
-        if ($given !== [] && !$this->getDefinition() instanceof MappingEntityDefinition && $this->getDefinition()->getDefaults() !== []) {
+        if ($given !== [] && !$this->getDefinition() instanceof MappingEntityDefinition
+            && ($this->getDefinition()->getDefaults() !== [] || Host::linker()->get('event_dispatcher')->hasListeners(PreWriteValidationEvent::class))) {
             $known = $this->searchIds(new Criteria($given), $context)->getIds();
         }
 
@@ -356,7 +370,7 @@ class Repository extends EntityRepository
         $definition = $this->getDefinition();
         $link = SchemaLink::get();
         $map = $link->map($definition);
-        $rows = $results = [];
+        $rows = $results = $written = [];
         foreach (array_values($data) as $row) {
             $new = $operation === EntityWriteResult::OPERATION_INSERT && !(isset($row['id']) && \in_array($row['id'], $known, true));
             if (!$definition instanceof MappingEntityDefinition && !isset($row['id'])) {
@@ -366,6 +380,15 @@ class Repository extends EntityRepository
             $rows[] = $link->payload($definition, $row);
             $key = $definition instanceof MappingEntityDefinition ? array_intersect_key($row, $map['props'] ?? $row) : $row['id'];
             $results[] = new EntityWriteResult($key, $row, $this->entityName, $operation);
+            $written[] = [$row, $new];
+        }
+        $dispatcher = Host::linker()->get('event_dispatcher');
+        if ($rows !== [] && !$definition instanceof MappingEntityDefinition && $dispatcher->hasListeners(PreWriteValidationEvent::class)) {
+            $commands = [];
+            foreach ($written as $i => [$row, $new]) {
+                self::commands($definition, $row, $new, '/' . $i, $commands);
+            }
+            self::validate($commands, $context);
         }
         if ($rows !== []) {
             Host::shop()->admin('POST', '/_action/sync', [
@@ -374,6 +397,42 @@ class Repository extends EntityRepository
         }
 
         return EntityWrittenContainerEvent::createWithWrittenEvents([$this->entityName => $results], $context, []);
+    }
+
+    /**
+     * The rows of a write as the commands Shopware's writer would make of them: one per row, and one per
+     * row written below it. Values are as given, not as the database would hold them.
+     *
+     * @param array<string, mixed> $row
+     * @param list<WriteCommand> $commands
+     */
+    private static function commands(EntityDefinition $definition, array $row, bool $new, string $path, array &$commands): void
+    {
+        $payload = [];
+        foreach ($row as $name => $value) {
+            $field = $definition->getFields()->get((string) $name);
+            if ($field instanceof AssociationField) {
+                foreach (\is_array($value) ? (array_is_list($value) ? $value : [$value]) : [] as $i => $child) {
+                    if (\is_array($child) && !SchemaLink::target($field) instanceof MappingEntityDefinition) {
+                        self::commands(SchemaLink::target($field), $child, $new || !isset($child['id']), $path . '/' . $name . '/' . $i, $commands);
+                    }
+                }
+            } elseif ($field instanceof StorageAware && $name !== 'id') {
+                $payload[$field->getStorageName()] = $value;
+            }
+        }
+        $id = \is_string($row['id'] ?? null) && Uuid::isValid($row['id']) ? $row['id'] : Uuid::randomHex();
+        $existence = new EntityExistence($definition->getEntityName(), ['id' => $id], !$new, false, false, []);
+        $key = ['id' => Uuid::fromHexToBytes($id)];
+        $commands[] = $new ? new InsertCommand($definition, $payload + $key, $key, $existence, $path) : new UpdateCommand($definition, $payload, $key, $existence, $path);
+    }
+
+    /** @param list<WriteCommand> $commands */
+    private static function validate(array $commands, Context $context): void
+    {
+        $writeContext = WriteContext::createFromContext($context);
+        Host::linker()->get('event_dispatcher')->dispatch(new PreWriteValidationEvent($writeContext, $commands));
+        $writeContext->getExceptions()->tryToThrow();
     }
 
     public function delete(array $ids, Context $context): EntityWrittenContainerEvent
@@ -386,10 +445,32 @@ class Repository extends EntityRepository
             $rows[] = $link->payload($definition, $row);
             $results[] = new EntityWriteResult($definition instanceof MappingEntityDefinition ? $row : ($row['id'] ?? $row), [], $this->entityName, EntityWriteResult::OPERATION_DELETE);
         }
+        $dispatcher = Host::linker()->get('event_dispatcher');
+        $deleting = null;
+        if ($rows !== [] && !$definition instanceof MappingEntityDefinition
+            && ($dispatcher->hasListeners(PreWriteValidationEvent::class) || $dispatcher->hasListeners(EntityDeleteEvent::class))) {
+            $commands = [];
+            foreach (array_values($ids) as $row) {
+                $id = \is_array($row) ? ($row['id'] ?? null) : $row;
+                if (\is_string($id) && Uuid::isValid($id)) {
+                    $commands[] = new DeleteCommand($definition, ['id' => Uuid::fromHexToBytes($id)], new EntityExistence($this->entityName, ['id' => $id], true, false, false, []));
+                }
+            }
+            self::validate($commands, $context);
+            $deleting = EntityDeleteEvent::create(WriteContext::createFromContext($context), $commands);
+            $dispatcher->dispatch($deleting);
+        }
         if ($rows !== []) {
-            Host::shop()->admin('POST', '/_action/sync', [
-                ['key' => 'delete', 'action' => 'delete', 'entity' => $map['entity'] ?? $this->entityName, 'payload' => $rows],
-            ], self::headers($context) + ['fail-on-error' => 'true']);
+            try {
+                Host::shop()->admin('POST', '/_action/sync', [
+                    ['key' => 'delete', 'action' => 'delete', 'entity' => $map['entity'] ?? $this->entityName, 'payload' => $rows],
+                ], self::headers($context) + ['fail-on-error' => 'true']);
+            } catch (\Throwable $e) {
+                $deleting?->error();
+
+                throw $e;
+            }
+            $deleting?->success();
         }
 
         return EntityWrittenContainerEvent::createWithDeletedEvents([$this->entityName => $results], $context, []);

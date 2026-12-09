@@ -23,6 +23,14 @@ final class Tasks
                 continue;
             }
             Host::enter($shop);
+            try {
+                if (Mails::wanted()) {
+                    printf("%s  mails  %d replayed\n", $shop->id, Mails::replay($shop));
+                }
+            } catch (\Throwable $e) {
+                ++$failed;
+                printf("%s  mails  failed: %s\n", $shop->id, $e->getMessage());
+            }
             foreach ($linker->tagged('shopware.scheduled.task') as $id) {
                 $class = $linker->classOf($id);
                 if (!is_subclass_of($class, ScheduledTask::class)) {

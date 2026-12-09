@@ -85,6 +85,15 @@ final class Worker
                     stream_set_blocking($socket, true);
                     fwrite($socket, $head . $raw);
                     stream_set_blocking($socket, false);
+                    if (Host::$later !== []) {
+                        // what the request put off until its answer went out (the replay of a mail); this
+                        // process serves nobody else meanwhile
+                        try {
+                            Kernel::after();
+                        } finally {
+                            Host::leave();
+                        }
+                    }
                     if ($close) {
                         fclose($socket);
                         unset($clients[$id], $buffers[$id]);

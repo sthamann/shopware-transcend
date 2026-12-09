@@ -29,7 +29,39 @@ final class Kernel
         foreach ($out as $name => $value) {
             header($name . ': ' . $value);
         }
+        if (Host::$later === []) {
+            echo $raw;
+
+            return;
+        }
+        // The caller gets its answer now; what was put off runs after it.
+        ignore_user_abort(true);
+        header('Content-Length: ' . \strlen($raw));
+        header('Connection: close');
         echo $raw;
+        if (\function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        } else {
+            while (ob_get_level() > 0) {
+                ob_end_flush();
+            }
+            flush();
+        }
+        self::after();
+    }
+
+    /** What a request put off until its answer went out (Host::later). Web server and worker call it then. */
+    public static function after(): void
+    {
+        $later = Host::$later;
+        Host::$later = [];
+        foreach ($later as $work) {
+            try {
+                $work();
+            } catch (\Throwable $e) {
+                Host::log('after the answer: ' . $e::class . ': ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
+            }
+        }
     }
 
     /**

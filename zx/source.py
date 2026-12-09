@@ -172,6 +172,23 @@ def write(path, files, root=""):
             fh.write(data)
 
 
+def prune(path, files, within=None):
+    """Remove what an earlier run wrote into a generated directory and this run did not. -> removed paths.
+
+    A regenerated app that keeps a script the generator no longer writes still installs that script.
+    `within`: only below these top-level folders (the rest, like a host's var/ and vendor/, is not ours)."""
+    removed = []
+    for base, dirs, names in os.walk(path, topdown=False):
+        for name in names:
+            rel = os.path.relpath(os.path.join(base, name), path).replace(os.sep, "/")
+            if rel not in files and (within is None or rel.split("/")[0] in within):
+                os.remove(os.path.join(base, name))
+                removed.append(rel)
+        if base != path and not os.listdir(base):
+            os.rmdir(base)
+    return sorted(removed)
+
+
 # -- .zx bundles: the graph document plus its blobs -------------------------
 DOC = "app.zx.json"
 

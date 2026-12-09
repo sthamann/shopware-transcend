@@ -59,6 +59,8 @@ final class Admin
      */
     private const QUIET = [
         'GET /consents' => [],
+        // the administration reports its own errors into the shop's log; an app may not write there
+        'POST /log-entry' => null,
         'GET /_action/store/updates' => ['items' => [], 'total' => 0],
         'GET /_action/extension/installed' => [],
         'GET /_action/extension/refresh' => null,
@@ -304,7 +306,7 @@ final class Admin
         }
         [$status, $type, $raw] = $shop->pass($method, $target, $body, $passed);
         if ($status >= 400 && Host::dev()) {
-            Host::log(sprintf('administration: %s /api%s answered %d: %s', $method, $path, $status, substr($raw, 0, 300)));
+            Host::log(sprintf('administration: %s /api%s %s answered %d: %s', $method, $path, substr($body, 0, 400), $status, substr($raw, 0, 300)));
         }
 
         return [$status, $raw, null, ['Content-Type' => $type !== '' ? $type : 'application/json']];
@@ -455,9 +457,10 @@ final class Admin
                 }
                 foreach ($mine as [$definition, $operation]) {
                     $repository = Registry::instance()->getRepository($definition->getEntityName());
-                    ($operation['action'] ?? '') === 'delete'
-                        ? $repository->delete(array_values((array) ($operation['payload'] ?? [])), $context)
-                        : $repository->upsert(array_values((array) ($operation['payload'] ?? [])), $context);
+                    // the scope Shopware's API writes in: the plugin's listeners may tell it from their own writes
+                    $context->scope(Context::CRUD_API_SCOPE, static fn (Context $scoped) => ($operation['action'] ?? '') === 'delete'
+                        ? $repository->delete(array_values((array) ($operation['payload'] ?? [])), $scoped)
+                        : $repository->upsert(array_values((array) ($operation['payload'] ?? [])), $scoped));
                 }
                 if ($rest !== []) {
                     [$status, $type, $raw] = $shop->pass('POST', $target, (string) json_encode($rest), $passed);
@@ -476,12 +479,13 @@ final class Admin
                     return self::search($definition, false, $id !== null ? ['ids' => [$id]] : [], $headers, $context, $id !== null);
                 }
                 if ($method === 'DELETE' && $id !== null) {
-                    $repository->delete([['id' => $id]], $context);
+                    $context->scope(Context::CRUD_API_SCOPE, static fn (Context $scoped) => $repository->delete([['id' => $id]], $scoped));
 
                     return [204, null, null, []];
                 }
                 if ($method === 'POST' || ($method === 'PATCH' && $id !== null)) {
-                    $repository->upsert([(array) json_decode($body, true) + ($id !== null ? ['id' => $id] : [])], $context);
+                    $row = (array) json_decode($body, true) + ($id !== null ? ['id' => $id] : []);
+                    $context->scope(Context::CRUD_API_SCOPE, static fn (Context $scoped) => $repository->upsert([$row], $scoped));
 
                     return [204, null, null, []];
                 }
@@ -490,6 +494,12 @@ final class Admin
             return [$e->status >= 400 ? $e->status : 502, ['errors' => [['status' => (string) $e->status, 'code' => 'ZX_HOST__SHOP', 'title' => 'The shop refused', 'detail' => $e->getMessage()]]], null, []];
         } catch (Unlinked $e) {
             return [501, ['errors' => [['status' => '501', 'code' => 'ZX_HOST__UNLINKED', 'title' => 'Not Implemented', 'detail' => $e->getMessage()]]], null, []];
+        } catch (HttpExceptionInterface $e) {
+            // a listener of the plugin refused the write
+            $status = $e->getStatusCode();
+
+            return [$status, ['errors' => [['status' => (string) $status, 'code' => $e instanceof \Shopware\Core\Framework\ShopwareHttpException ? $e->getErrorCode() : 'ZX_HOST__' . strtoupper((new \ReflectionClass($e))->getShortName()),
+                'title' => Response::$statusTexts[$status] ?? 'Error', 'detail' => $e->getMessage()]]], null, []];
         }
 
         return null;

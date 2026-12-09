@@ -611,6 +611,8 @@ per constructor argument:
 | `Environment` (Twig) | Notes template and variables; the shop renders. |
 | `DefinitionInstanceRegistry`, entity definitions | The plugin's definitions and Shopware's 220, compiled. |
 | `Doctrine\DBAL\Connection` | With `ZX_DATABASE_URL`: the host's own MySQL, which mirrors the tables a statement names (below). Without: a trap. |
+| `MailSender` (`AbstractMailSender`) | The shop's mail API (`_action/mail-template/send`), with the message's subject and bodies as they are. A decorator of the plugin wraps it (below). |
+| `<bundle>.filesystem.private`, `.temp` | A directory per shop under `ZX_FILES` (default `var/files`), as a Flysystem filesystem. |
 | `EventDispatcherInterface`, `MessageBusInterface`, logger, cache, clock, HTTP client, validator, translator, request stack | Local. |
 | `http_kernel` | The plugin's routes run in the host; any other path goes to the shop's Admin API as the app. |
 | `services_resetter` | Resets the host's own request state. |
@@ -622,6 +624,14 @@ the shop's entity schema and maps criteria, payloads and rows in both directions
 shop cannot do for a custom entity the host does itself: it applies a definition's `getDefaults()` to
 new rows; it makes joins over a value that is not an id (line items to products by product number)
 with a second search; and it writes a plugin's mapping table through the many-to-many Shopware made.
+A fourth it does because a custom entity must not point at itself (the shop does not start with such
+an association): the key is kept as a plain field (`source_mail_id`), and the host joins on it.
+
+Writes made in the host are announced to the plugin as Shopware's writer announces them:
+`PreWriteValidationEvent` with the insert, update and delete commands, and `EntityDeleteEvent` with
+its success and error callbacks. A subscriber that refuses a write (an archive that must not be
+changed from the Admin API) refuses it here, and one that removes a file when its row is deleted
+removes it. Writes of the administration in the frame run in the scope `crud`, as in the shop.
 
 **The bridge.** An app has one synchronous, signed call from a storefront request to its server that
 carries the customer's cart and context: the context gateway. Every storefront route of the plugin
@@ -631,9 +641,13 @@ becomes a script endpoint, and a request to it takes this way:
 browser  POST /gateway/context {route, query, form, ticket}     ticket: 32 hex digits, made in the browser
 shop     POST <host>/gateway/context                            signed; with cart and sales channel context
 host     runs the plugin's controller; writes its answer into the ticket (a custom entity) by Admin API
-browser  GET  /storefront/script/zx-finish?ticket=...           a script reads the ticket once and deletes it
+browser  GET  /storefront/script/zx-finish-<app>?ticket=...     a script reads the ticket once and deletes it
 shop     renders the view, redirects, or answers JSON
 ```
+
+The last hook carries the app's name. A shop runs the scripts of every app for a hook, and with one
+name for all, the script of a second hosted app looked for the ticket of the first in its own entity
+and answered that there was none. A plugin without storefront routes gets no bridge at all.
 
 A script in `base.html.twig` patches `fetch` and `XMLHttpRequest` for these URLs, so Shopware's own
 storefront JavaScript (`form-ajax-submit`) and a plugin's work without change. A link or a form post
@@ -645,14 +659,15 @@ associations the plugin had asked for, because Shopware's templates hand them to
 take objects only. `_loginRequired` redirects to the login page and back.
 
 **Permissions.** An app must be granted every entity it reads. ZX finds the association paths in the
-plugin's code (`addAssociation('lineItems.product.cover.media')`), walks them through the plugin's
-definitions and Shopware's (`associations` in the symbol table) and writes the read rights into the
-manifest, with the mapping entities and what the runtime itself needs. What it misses, the shop's
+plugin's code (`addAssociation('lineItems.product.cover.media')`, in PHP and in the criteria of its
+administration), walks them through the plugin's definitions and Shopware's (`associations` in the
+symbol table) and writes the read rights into the manifest, with the mapping entities and what the
+runtime itself needs. What it misses, the shop's
 answer names, and `--grant` adds.
 
 **SQL.** A cloud shop gives no SQL to anyone. But a plugin's SQL does not have to run in the shop; it
 has to run on the tables it names, with what is in them now. With `ZX_DATABASE_URL` the host has a
-MySQL of its own, one database per shop, and `Doctrine\DBAL\Connection` is a connection to it
+MySQL of its own, one database per app and shop, and `Doctrine\DBAL\Connection` is a connection to it
 (`Remote/Replica.php`). Before a statement runs, the names in the place of a table are read from its
 text, and each table that is an entity is brought up to date through the Admin API: every row the
 first time, after that the rows created or changed since, and the whole table again when the shop
@@ -660,8 +675,14 @@ has fewer rows than the copy. Then the statement runs as the plugin wrote it.
 
 - The plugin's migrations run on each database, from the namespace and path its plugin class
   names, each once (`zx_migration`, also those an update brings), with foreign keys unchecked, and
-  make its tables as they do in a shop. One that changes tables of Shopware fails and is noted. A table of Shopware is made by Shopware's `SchemaBuilder` from its
-  definition, every column nullable: a variant's row leaves empty what it inherits.
+  make its tables as they do in a shop. Rows a migration writes into tables of Shopware are made in
+  the shop when it ends (`MigrationReplay.php`); one that changes the schema of such a table fails
+  and is noted. A table of the plugin's own is empty while its migrations run, as in a new shop:
+  they replay its history, and a step that converts the rows of an older version (`UPDATE ... SET
+  sender = JSON_OBJECT(sender, '')`) must not meet the shop's rows, which are of today's version.
+  Those come into the copy after the last step. A table of Shopware is made by Shopware's
+  `SchemaBuilder` from its definition, every column nullable: a variant's row leaves empty what it
+  inherits.
 - The session is set up as Shopware sets it up (UTC, `utf8mb4_unicode_ci`, no `ONLY_FULL_GROUP_BY`).
 - Inside a bus hook, what the plugin writes to its own tables is one transaction per round: kept
   when the round answers, rolled back when it stops to ask the shop or fails. The next round runs
@@ -669,16 +690,35 @@ has fewer rows than the copy. Then the statement runs as the plugin wrote it.
   work (creating a table, copying rows) runs on a second session, so that MySQL's implicit commit at
   a `CREATE TABLE` does not commit the plugin's round. All tables a statement names are asked for
   in the same round.
+- A statement that writes to the table of an entity of the plugin is written through. It is not
+  read: it may join, select into, or update on a condition only MySQL can weigh. The table is copied
+  before it runs, the statement runs on the host's copy as it is, and a join of before and after
+  gives the rows that are gone, the rows that are new, and the columns that differ in the rows that
+  stayed. Those go to the shop through the sync API, and nothing else does. Inside a transaction of
+  the plugin they are collected and go when the outermost one commits; a rollback drops them. If the
+  shop refuses, the copy is taken anew before it is read again. As with SQL in a shop, no event is
+  dispatched for these rows. The entity must have a single `id`.
+- Outside a migration, a statement that writes to a table of Shopware is refused with its text: the
+  rows are the shop's, and the way to them is a repository. A table only the plugin knows lives in
+  the host and is read and written there.
+- MySQL ends an open transaction, silently, at a statement that makes a database or a table. The
+  host makes both on demand, so it enters the database before a transaction of the plugin begins;
+  the tables are the second session's work (above). For the two sessions to work side by side, the
+  plugin's session reads committed rows (with MySQL's default, a transaction would not see what the
+  mirror adds after its first read, and fails on a table made after it), and the foreign keys of
+  the plugin's tables to mirrored tables are dropped after its migrations: a transaction that read
+  the plugin's table holds a lock on the name of every table its keys point at, and the mirror
+  waited for it without end. The second session waits 15 s for a lock at most.
+- `php runtime/bin/zx sql <shop> "<statement>" [...]` runs statements on this connection, several of
+  them in one transaction.
+- The tables the SQL names are found in the plugin's PHP when the app is written, and the app is
+  given the right to read them (`product_translation`, for a join over product names).
 
 **Privileges.** The host's context is the app, as the shop knows it: `GET
 /api/_action/zx-bus/whoami` gives its integration and the privileges of its role, kept per shop for
 ten minutes. A privilege of Shopware (an entity of Shopware, `api_*`, `system*`) is allowed where the
 role has it. A privilege of the plugin's own (`commerce_operations:read`) is the plugin's to give:
 it runs for the merchant who installed it, and the shop has no role that could hold it.
-- A statement that writes to a mirrored table is refused with its text: the rows are the shop's.
-  A table only the plugin knows lives in the host and is read and written there.
-- The tables the SQL names are found in the plugin's PHP when the app is written, and the app is
-  given the right to read them (`product_translation`, for a join over product names).
 
 **Administration.** A module of a plugin is not a program of its own. It is made of Shopware's
 components, mixins and services, and calls the Admin API with the session of the administration it
@@ -702,6 +742,13 @@ The shop's administration waits five seconds for a frame to say `sw-app-loaded` 
 otherwise; the page says so before the administration in it has started. The menu, the help and the
 notifications of the inner administration are hidden; the outer one has them.
 
+Three things an administration in a frame does on its own, and what the host does about each. It
+opens on its dashboard, which asks the shop for today's orders with rights the app does not have: the
+host opens it on the module's own route, taken from the menu entry, the settings item or the first
+route of the module. It reports its own errors to `log-entry`, which an app may not write: answered
+with nothing. And it logs a person out whose last activity, kept in the browser's storage, is older
+than half an hour, which is every visit after the first: the page sets the time before it starts.
+
 **JavaScript.** Neither kind is translated; both are built with Shopware's own build.
 `tools/build_plugin_js.sh <shopware-root> <plugin-dir>` runs it in a Shopware project with Node, on a
 copy and with a `plugins.json` that lists only the plugin, so the plugin is installed nowhere. It
@@ -710,10 +757,36 @@ serves, and the storefront file, which the app carries and the shop's theme comp
 `zx host` says when a plugin has sources and no built files (`ZX_HOST_ADMIN_NOT_BUILT`,
 `ZX_HOST_STOREFRONT_NOT_BUILT`). A plugin from the store has both built.
 
+**Mails.** A plugin that archives, changes or counts mails decorates Shopware's `MailSender` or
+listens to the events around a mail. In an app neither is called: the shop sends with its own sender,
+and the webhook `mail.sent` carries no contents (they are hidden from webhooks). Where the shop has
+the bus (below), the decorator and the listeners are hooks like any other, called as the shop sends,
+and the host's sender inside the decorator hands the mail on to the shop's own. Where it has none,
+which is every cloud shop, there is still a way that needs nothing in the shop. Shopware writes
+every mail into its own log (`log_entry`): the data before rendering, the rendered subject, both
+bodies, the recipients, the event that caused it. The host reads the log and plays the end of
+Shopware's mail service again with the plugin's classes (`Mails.php`):
+
+```
+shop     sends the mail; webhook mail.sent -> host            the host answers, then works
+host     reads the log entries since the last time             mail.before.send, mail.after.create.message, mail.sent
+host     FlowSendMailActionEvent                               flow found by event and mail template; order and customer from the data
+host     MailBeforeSentEvent
+host     MailSender::send()                                    the plugin's decorator; the sender inside sends nothing: the mail has left
+host     SentMessageEvent, MailSentEvent
+```
+
+The webhook is answered before the work starts, because the shop writes its log after its request
+has ended and waits for the webhook inside it. `zx tasks` and `zx mails <shop>` replay what a webhook
+missed. A mail the plugin sends itself (a resend) goes through the shop's mail API; it carries a mark
+that the replay finds in the log, so it is not played a second time. `zx host` adds the webhook, the
+right to read the log and flows, and `api_send_email` when the plugin's PHP names these classes.
+
 **Besides requests.** `php runtime/bin/zx tasks` runs the plugin's scheduled tasks that are due,
 `zx run <shop> <command>` one of its console commands against a shop, `zx map <shop>` shows the
 entity mapping, `zx api <shop> METHOD path` makes one Admin API call as the app, `zx call <shop>
-METHOD path [json]` one call of an Admin API route of the plugin. Webhooks for written and deleted
+METHOD path [json]` one call of an Admin API route of the plugin, `zx mails <shop>` replays the
+shop's mails, `zx sql <shop> "<statement>"` runs SQL as the plugin's code would. Webhooks for written and deleted
 entities are dispatched to the plugin's subscribers as `EntityWrittenEvent`.
 
 ## Logic graph and synchronous bus
@@ -910,7 +983,7 @@ three fixtures:
 | `zx/veyndo.py` | Graph to Veyndo manifest; mirror of Veyndo's manifest rules |
 | `zx/backend.py` | App graph to an app backend: protocol server, handler stubs, self-test |
 | `zx/host.py` | Plugin to PHP host and bridged app: scripts, bridge, manifest, read rights |
-| `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine, `Replica.php` for SQL, `MigrationReplay.php` for a migration's rows in tables of Shopware, `Kernel.php`, `Resetter.php`), `Http/` (gateway call, template variables, `BusCall.php`, `RouteRun.php` for a route of the shop, `Admin.php` and `admin.html` for the administration), `ShopServices.php` and `Relay.php` (services of the shop), `AppSource.php` (the app's privileges), `Shops.php` (app protocol) |
+| `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine, `Replica.php` for SQL, `MigrationReplay.php` for a migration's rows in tables of Shopware, `Mailer.php`, `Files.php`, `Kernel.php`, `Resetter.php`), `Http/` (gateway call, template variables, `BusCall.php`, `RouteRun.php` for a route of the shop, `Admin.php` and `admin.html` for the administration), `ShopServices.php` and `Relay.php` (services of the shop), `AppSource.php` (the app's privileges), `Mails.php` (replay of the shop's mails), `Shops.php` (app protocol) |
 | `zx/logic.py`, `zx/analyzer/` | Logic graph: PHP syntax facts (php-parser), entry points, reads and writes, bus hooks, trace comparison |
 | `zx/hostkit/src/Http/BusCall.php`, `BusChannel.php`, `Relay.php`, `Ghosts.php`, `Worker.php` | Bus side of the host: runs a hook of any kind, answers reads from what the shop sent, the decorated service through the shop, lazy objects for parts not sent yet, persistent worker |
 | `zx/buskit/ZxBus/` | Shopware plugin: `Bus`, `Wire/` (shared with the host; `Lazy` for the parts sent later), `Guard`, hooks per kind (`Hooks/`: cart, event, decorator, `TaggedHook`, `RuleHook` with `BusRule`, `TwigHook`, `StandInWriter` for stand-ins under the plugin's class names), `Routing/` (the plugin's routes in the shop's router), `Admin/AdminBundles` (the plugin's built administration), `CartInvariants`, `DegradedValidator`, `AppLifecycle` (hooks carried by apps), `ShopServices` and `ServicePolicy` with `Api/ServiceController` (services of the shop for apps, `whoami`), `zx:bus:register`, `zx:bus:stats`, `zx:bus:selftest` |
@@ -934,7 +1007,7 @@ A new declarative capability is one schema entry in `zx/schemas.py`:
 python3 -m unittest discover -s tests
 ```
 
-122 tests, two of which run only where Lean 4 is installed and four only where `xmllint` is. They
+174 tests, two of which run only where Lean 4 is installed and four only where `xmllint` is. They
 cover byte-identical round trips, editing, adding and deleting nodes, PHP role and value extraction,
 the service container readers, the cloud projection, the Lean document in both spellings, every edit
 `apply` supports, the Shopware view and its way back into `config.xml`, `manifest.xml` and
@@ -1083,22 +1156,57 @@ the shop held rows the plugin's own table would have refused; the copy keeps the
 indexes and says so in the log. And MySQL 8 gives a new table another collation than Shopware's
 unless told, which fails the first join between a mirrored table and a migrated one.
 
-The other six plugins were linked, not run. Without a database for the host, and with one:
+**PHP host, a second plugin.** FroshPlatformMailArchive 3.9.3 archives every mail a shop sends: it
+decorates Shopware's mail sender, listens to the events around a mail, keeps the message as a file,
+shows the archive in the administration, sends a mail again, and deletes old ones with SQL. None of
+that has a place in an app. Its code ran unchanged in the host, next to ShareBasket's app in the
+same shop, with its one Composer dependency (`zbateson/mail-mime-parser`) installed in the host.
+
+| Part of the plugin | In the shop |
+|---|---|
+| Decorator of `MailSender`, subscribers to `FlowSendMailActionEvent`, `MailBeforeSentEvent`, `SentMessageEvent` | A customer registered in the storefront and the shop sent "Your sign-up with Storefront". About a second later the archive had the mail: subject, sender, recipient, both bodies, state `sent`, the sales channel, the customer, the flow "Customer account registered" and the mail template. Five registrations, five rows; none twice. |
+| `EmlFileManager` on `frosh_platform_mail_archive.filesystem.private` | The message is in the host's directory for the shop as `mails/01/a2/5a/<id>.eml.gz`, with the plugin's `X-Frosh-Message-ID` header. |
+| Administration module (list and detail page, Vue) | "Mail Archive" is under Extensions in the shop's administration. The list shows date, state, subject and recipient; the detail page the metadata with links to customer, flow and template, the HTML and the plain preview, and the resend history. Seen and clicked in a browser, without an error notification. |
+| `GET preview-image-sources`, `POST fetch-eml-headers`, `POST content` | The controller runs in the host: the shop's domains from the Admin API, the headers parsed from the file, the message as the download. |
+| `POST resend-mail` | Clicked in the plugin's dialog. The mail went out through the shop's mail API, the original is `resent`, the new one is archived with `sourceMailId` and listed in the history of both. The replay left it alone. |
+| `MailArchiveWriteProtectionSubscriber` | `PATCH` and a sync upsert on the entity through the host's Admin API are answered 403 with the plugin's own sentence. |
+| `MailArchiveDeleteSubscriber` | A delete through the Admin API removed the row in the shop and the file in the host. |
+| Scheduled task `frosh.mail_archive.cleanup` | With `deleteMessageAfterDays` at 30 and one row dated back 60 days, `zx tasks` ran the handler: its `SELECT` on the host's copy, the files removed, its `DELETE FROM frosh_mail_archive WHERE id IN (...)` on the copy, and one row deleted in the shop. The newer rows stayed. |
+
+SQL that writes was then tried by hand with `zx sql` on the same table: an `UPDATE` of two columns
+changed those two in the shop and no other; an `INSERT` and an `UPDATE` of the new row in one
+transaction arrived as one row with the last values when it committed; a transaction whose second
+statement failed left the shop as it was; `UPDATE product ...` was refused.
+
+What the shop showed on the way, each now in the runtime or the generator: the webhook arrives
+before the log entry it points at; a custom entity strips every tag from a text unless it is told
+`allow-html`; an association of a custom entity to itself is not possible, but its key is; the
+administration in a frame logs itself out, opens the dashboard and reports its errors; the criteria
+of a Vue page need read rights like those of PHP; MySQL does not take the bytes of a version id as
+the default of a column, ends a transaction at a `CREATE TABLE`, and locks the tables a foreign key
+points at; two hosted apps answered each other's tickets; and a second run of `zx host` left the
+scripts of the first in the app's folder. One came from joining two changes: migrations that are
+read (so that their rows for tables of Shopware reach the shop) and SQL on the plugin's own table
+that is written through. An old migration then converted the sender of the seven archived mails a
+second time and wrote that to the shop. Migrations now never meet the shop's rows of the plugin's
+own tables.
+
+The other five plugins were linked, not run. Without a database for the host, and with one:
 
 | Plugin | Services | Linked | With a trap | Unlinked | With `ZX_DATABASE_URL` | Routes found |
 |---|---|---|---|---|---|---|
 | FroshPlatformShareBasket | 13 | 12 | 1 | 0 | 13 / 0 / 0 | 4 storefront, 1 api |
-| FroshPlatformMailArchive | 36 | 33 | 1 | 2 | 34 / 0 / 2 | 5 api |
+| FroshPlatformMailArchive | 36 | 35 | 1 | 0 | 36 / 0 / 0 | 5 api |
 | FroshPlatformTemplateMail | 13 | 10 | 2 | 1 | 11 / 1 / 1 | |
-| FroshTools | 166 | 85 | 73 | 8 | 149 / 9 / 8 | 63 api |
-| SwagLanguagePack | 15 | 6 | 9 | 0 | 14 / 1 / 0 | |
-| SwagMigrationAssistant | 653 | 627 | 25 | 1 | 640 / 12 / 1 | 32 api |
-| SwagPayPal | 306 | 256 | 24 | 26 | 262 / 18 / 26 | 14 storefront, 36 api, 12 store-api |
-| | 1 202 | 1 029 | 135 | 38 | 1 123 / 41 / 38 | |
+| FroshTools | 167 | 87 | 72 | 8 | 151 / 8 / 8 | 63 api |
+| SwagLanguagePack | 16 | 7 | 9 | 0 | 15 / 1 / 0 | |
+| SwagMigrationAssistant | 655 | 628 | 26 | 1 | 641 / 13 / 1 | 32 api |
+| SwagPayPal | 307 | 258 | 24 | 25 | 264 / 18 / 25 | 14 storefront, 36 api, 12 store-api |
+| | 1 207 | 1 037 | 135 | 35 | 1 131 / 41 / 35 | |
 
 Linked means that the object can be built with every constructor argument answered by the plugin, a
 remote class or a copy. It does not say that a method works: a service linked to the host's database
-still fails where its SQL writes to a table of the shop, or reads one that is no entity. Each
+still fails where its SQL writes to a table of Shopware, or reads one that is no entity. Each
 container is built in 0.2 to 0.4 s. What is still trapped with a database is mostly the media
 services (`FileSaver`, `MediaService`), the sales channel context services and the kernel;
 SwagPayPal's unlinked services need its SDK package, which was not installed. What the shop showed on the way became part of the runtime: a token of an app that was
@@ -1165,8 +1273,11 @@ the view as in the screenshot above.
   or service by hand or by an agent; no theorem says that ported code does what the PHP did.
 - **LeanUI's pinned Lean version (4.14)** was not tested separately; the kernel check used 4.37.
 - **What the PHP host does not do.** Listed, with the reason for each:
-  - *SQL that writes to the shop.* The host's database is a copy to read from. `UPDATE product ...`
-    is refused with its text; so is any write to a table of an entity. A mapping table cannot be
+  - *SQL that writes to a table of Shopware.* `UPDATE product ...` is refused with its text. Only
+    a table of an entity of the plugin is written through, and only one with a single `id`: not a
+    mapping table, not `ALTER` or `TRUNCATE`. Each such statement copies the table once to compare,
+    which is the price for not reading the statement. The shop takes the rows through its data
+    layer, so it sets `updated_at` and sanitizes HTML where SQL would not. A mapping table cannot be
     mirrored (the Admin API gives it only through the entities it connects), nor a table of
     Shopware that is no entity (`messenger_messages`, `information_schema` of the shop): SQL on
     those finds an empty table or none. A table over 100 000 rows is refused rather than copied.
@@ -1189,6 +1300,18 @@ the view as in the screenshot above.
   - *The JavaScript build* needs a Shopware project with Node next to ZX. ZX does not run it itself.
   - *Events inside a request and decorators of the shop's services* are carried by the bus
     ([Logic graph and synchronous bus](#logic-graph-and-synchronous-bus)), not by the host alone.
+    Where the shop has no bus (a cloud shop takes no plugin, and the bus is one), neither is called,
+    with one exception, and that only after the fact:
+  - *Mails without the bus are replayed, not intercepted.* The plugin's code runs when the mail has
+    left, so it can record a mail but not change or stop it. The message is rebuilt from the log:
+    subject, bodies, addresses; not the attachments, not the bytes that went out. A mail the shop
+    keeps out of its log (password recovery, by `shopware.logger.exclude_events`) is not seen, nor
+    one that failed to send. The flow is found by event and mail template, which is ambiguous when
+    two flows send the same template on the same event. A resend goes through a JSON API and loses
+    binary attachments. With the bus the decorator is called as the shop sends, and the replay only
+    notes the mail; that pairing was written, not run: this shop had no bus.
+  - *Files* of a private filesystem are on the host's disk, one directory per shop. They are not in
+    the shop's storage and are not backed up with it.
   - *Payment handlers and CMS element resolvers* are services the shop finds by tag, so they get a
     `service.tagged` stand-in like flow actions and tax providers; neither was run in a shop.
   - *Template variables.* A plugin's object arrives as its JSON, so a template that calls a method
@@ -1199,8 +1322,8 @@ the view as in the screenshot above.
     it is 128 random bits, read once.
   - *One request costs* two extra round trips and a handful of API calls. Sessions, tokens and
     registrations are files of one host process.
-  - *Only ShareBasket was run.* For the other six plugins the object graph builds; nothing of them
-    was called. The runtime's PHP has no tests of its own here (no PHP on this machine); the tests
+  - *Only ShareBasket and MailArchive were run.* For the other five plugins the object graph
+    builds; nothing of them was called. The runtime's PHP has no tests of its own here (no PHP on this machine); the tests
     cover the generator, and the runtime was exercised in the container.
 - **PickGhost was compared with itself installed on orders and stock**, not on everything: three
   orders, the stock of their products, the cart's extensions and its storefront routes. Its products

@@ -14,7 +14,7 @@ server that carries the customer's cart and context: the context gateway.
   browser   -> /storefront/script/<route>        a script per route of the plugin; renders a waiting page
   browser   -> /gateway/context {route, input}   Shopware calls the host with cart and context, signed
   host         runs the plugin's controller; writes its answer into a ticket (custom entity) in the shop
-  browser   -> /storefront/script/zx-finish      a script reads the ticket and gives the real response:
+  browser   -> /storefront/script/zx-finish-<app>  a script reads the ticket and gives the real response:
                                                  renders the view, redirects, or answers JSON
 
 The browser carries only a ticket number. What is rendered comes from the host over the Admin API.
@@ -37,16 +37,24 @@ XSI = "http://www.w3.org/2001/XMLSchema-instance"
 MANIFEST_ORDER = ["meta", "setup", "admin", "storefront", "permissions", "allowed-hosts", "custom-fields", "webhooks",
                   "cookies", "payments", "shipping-methods", "rule-conditions", "tax", "gateways", "documents",
                   "requirements"]
-FINISH = "zx-finish"
+FINISH = "zx-finish"       # the hook is this and the app's name: two hosted apps in one shop would both answer one hook
 # What the runtime itself asks the shop for, whatever the plugin does.
 RUNTIME_GRANTS = ("sales_channel_domain:read", "system_config:read", "context_gateway")
 # what Shopware's administration reads when it starts, before any module of the plugin is shown
 ADMIN_GRANTS = ("locale:read", "language:read", "currency:read", "sales_channel:read", "sales_channel_type:read")
+# what the replay of the shop's mails reads: the shop's log of them, and the flow that sent one
+MAIL_GRANTS = ("log_entry:read", "flow:read", "flow_sequence:read")
 SKIP = re.compile(r"(^|/)(\.git|node_modules|tests?|Tests?|\.github|var)(/|$)")
 
 
 def snake(name):
     return re.sub(r"[^a-z0-9]+", "_", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()).strip("_")
+
+
+def finish_hook(app_name):
+    """The script hook that turns a ticket into the response. One per app: a shop runs a hook's scripts of
+    every app, and the script of another app would not find the ticket and answer that there is none."""
+    return "%s-%s" % (FINISH, snake(app_name).replace("_", "-"))
 
 
 def ticket_entity(app_name):
@@ -72,6 +80,8 @@ def storefront_routes(g):
 
 _PATH = re.compile(r"""['"]([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*)['"]""")
 _LOADS = re.compile(r"(?:addAssociations?|getAssociation|Filter|FieldSorting|Aggregation|addFields|addGroupField)\s*\(")
+# the same in the administration's JavaScript: criteria.addAssociation('a.b'), Criteria.equals('a.b', ...)
+_JS_LOADS = re.compile(r"(?:addAssociations?|getAssociation|Criteria\.[a-zA-Z]+)\s*\(")
 
 
 def reads(g, files):
@@ -80,6 +90,7 @@ def reads(g, files):
     A plugin asks for `lineItems.product.cover.media` and Shopware joins four tables. As an app, the same
     search needs the right to read each entity on that way. The ways are in the code as literals; they are
     walked here from every entity the plugin works with, along the plugin's own definitions and Shopware's.
+    The criteria of its administration count too: the host runs them as the app.
     """
     renamed, by_class = entity_renames(g)
     known = dict((entity, dict(ways)) for entity, ways in (sw.symbols().get("associations") or {}).items())
@@ -101,10 +112,11 @@ def reads(g, files):
                 starts.add(parts[2])
     found = set()
     for path, data in files.items():
-        if not path.endswith(".php"):
+        script = "/app/administration/src/" in path and path.endswith((".js", ".ts", ".vue"))
+        if not path.endswith(".php") and not script:
             continue
         text = data.decode("utf-8", "replace")
-        for call in _LOADS.finditer(text):
+        for call in (_JS_LOADS if script else _LOADS).finditer(text):
             for literal in _PATH.findall(text[call.end():call.end() + 400].split(";")[0]):
                 for start in starts:
                     at = start
@@ -290,7 +302,7 @@ BRIDGE_JS = r"""
             body: JSON.stringify({ appName: cfg.app, zx: { hook: hit.hook, query: hit.query, form: form, method: method,
                 ticket: id, base: cfg.base, xhr: !navigation } })
         }).then(function () {
-            return cfg.endpoint.replace('__ZX__', 'zx-finish') + '?ticket=' + id + (navigation ? '&nav=1' : '');
+            return cfg.endpoint.replace('__ZX__', cfg.finish) + '?ticket=' + id + (navigation ? '&nav=1' : '');
         });
     }
 
@@ -387,13 +399,14 @@ def _base(app, routes):
             app: '%(app)s',
             gateway: path('frontend.gateway.context'),
             endpoint: path('frontend.script_endpoint', { hook: '__ZX__' }),
+            finish: '%(finish)s',
             base: app.request.attributes.get('sw-storefront-url'),
             routes: [%(hooks)s]
         }|json_encode|raw }};
         {%% verbatim %%}%(js)s{%% endverbatim %%}
     </script>
 {%% endblock %%}
-""" % {"app": app, "hooks": hooks, "js": BRIDGE_JS}
+""" % {"app": app, "hooks": hooks, "js": BRIDGE_JS, "finish": finish_hook(app)}
 
 
 _BLOCK = re.compile(r"{%-?\s*(block\s+(\w+)|endblock)\b[^%]*%}")
@@ -416,11 +429,15 @@ def _into_block(template, name, block):
 
 
 def bridge_files(app, routes, ticket):
-    """Scripts and templates of the bridge. -> {path in the app: bytes}"""
+    """Scripts and templates of the bridge. -> {path in the app: bytes}. None for a plugin without routes in
+    the storefront: its pages need nothing from the host."""
     files = {}
+    if not routes:
+        return files
     for r in routes:
         files["Resources/scripts/storefront-%s/%s.twig" % (r["hook"], r["hook"])] = _enter(app, r)
-    files["Resources/scripts/storefront-%s/%s.twig" % (FINISH, FINISH)] = _finish(app, ticket)
+    finish = finish_hook(app)
+    files["Resources/scripts/storefront-%s/%s.twig" % (finish, finish)] = _finish(app, ticket)
     files["Resources/views/storefront/zx/run.html.twig"] = RUN
     files["Resources/views/storefront/zx/raw.html.twig"] = RAW
     files["Resources/views/storefront/zx/go.html.twig"] = GO
@@ -460,7 +477,8 @@ def _section(root, name):
 
 
 def admin_modules(files, res):
-    """Module of the plugin's administration -> the route its menu entry opens, as the sources say."""
+    """Module of the plugin's administration -> the route it opens with, as the sources say. Without it the
+    administration in the frame would start on its dashboard and ask the shop for today's orders."""
     out = {}
     for path in sorted(files):
         if not (path.startswith(res + "/app/administration/src/") and path.endswith((".js", ".ts"))):
@@ -471,7 +489,10 @@ def admin_modules(files, res):
             nxt = re.search(r"Module\.register\(", rest)
             body = rest[:nxt.start()] if nxt else rest
             nav = re.search(r"navigation\s*:\s*\[.*?\bpath\s*:\s*['\"]([\w.-]+)['\"]", body, re.S)
-            out[m.group(1)] = nav.group(1) if nav else None
+            # a module without a menu entry of its own is opened from the settings, or by its first route
+            nav = nav or re.search(r"settingsItem\s*:\s*[\[{].*?\bto\s*:\s*['\"]([\w.-]+)['\"]", body, re.S)
+            first = re.search(r"\broutes\s*:\s*\{\s*['\"]?([\w-]+)['\"]?\s*:", body)
+            out[m.group(1)] = nav.group(1) if nav else ("%s.%s" % (m.group(1).replace("-", "."), first.group(1)) if first else None)
     return out
 
 
@@ -523,6 +544,24 @@ def migration_writes(files):
     return sorted(found)
 
 
+_MAIL_PART = re.compile(r"\b(AbstractMailSender|MailBeforeSentEvent|MailSentEvent|SentMessageEvent|FailedMessageEvent"
+                        r"|Mailer\\Event\\MessageEvent)\b")
+_MAIL_SENDS = re.compile(r"\b(AbstractMailSender|AbstractMailService|MailerInterface)\b")
+
+
+def mail_part(files):
+    """Does the plugin take part in the shop's mails? -> {"replay": it wraps the sender or listens to the
+    events around a mail, "sends": it sends mails itself}. The shop never calls such code in an app; the host
+    replays each mail from the shop's log (hostkit/src/Mails.php) and sends through the shop's mail API."""
+    out = {"replay": False, "sends": False}
+    for path, data in files.items():
+        if path.endswith(".php") and "/Migration/" not in path and not SKIP.search(path):
+            text = data.decode("utf-8", "replace")
+            out["replay"] = out["replay"] or bool(_MAIL_PART.search(text))
+            out["sends"] = out["sends"] or bool(_MAIL_SENDS.search(text))
+    return out
+
+
 def assets(files, res, app):
     """What of the plugin's JavaScript is there as a built file, and what only as source."""
     folder = re.sub(r"[^a-z0-9]", "", app.lower())
@@ -558,7 +597,7 @@ def build_stamp(now=None):
     return int(((now if now is not None else time.time()) - 1767225600) // 60)
 
 
-def patch_manifest(data, host, ticket, secret=None, grants=(), admin=None, stamp=None):
+def patch_manifest(data, host, ticket, secret=None, grants=(), admin=None, webhooks=(), stamp=None):
     root = ET.fromstring(data)
     ET.register_namespace("xsi", XSI)
     version = root.find("meta/version")
@@ -592,6 +631,12 @@ def patch_manifest(data, host, ticket, secret=None, grants=(), admin=None, stamp
         if pair not in have and ("crud", pair[1]) not in have:
             ET.SubElement(permissions, pair[0]).text = pair[1]
             have.add(pair)
+    if webhooks:
+        section = _section(root, "webhooks")
+        have = set(el.get("event") for el in section)
+        for name, event in webhooks:
+            if event not in have:
+                ET.SubElement(section, "webhook", {"name": name, "url": "%s/webhook/%s" % (host, name), "event": event})
     gateways = _section(root, "gateways")
     context = gateways.find("context")
     if context is None:
@@ -687,14 +732,16 @@ def _readme(app, host, routes, info):
         "`APP_SECRET` is the secret of the app; a shop signs its registration with it.",
         "`ZX_DEV=1` puts the reason of a failure into the answer and logs every call.",
         "`ZX_DATABASE_URL=mysql://user:password@host:3306/prefix` gives the plugin's SQL a MySQL of the host's own:",
-        "one database per shop, in which the tables a statement names are mirrored from the shop before it runs.", "",
+        "one database per app and shop, in which the tables a statement names are mirrored from the shop before it runs.", "",
         "## Look", "",
         "```",
         "php runtime/bin/zx link      # how each service of the plugin was linked: remote, copy, trap",
         "php runtime/bin/zx routes    # the plugin's routes and where they are reached",
         "php runtime/bin/zx shops     # registered shops",
         "php runtime/bin/zx tasks     # run the plugin's scheduled tasks that are due (put this into cron)",
+        "php runtime/bin/zx mails <shop-id>           # replay the shop's mails since the last time (tasks does it too)",
         "php runtime/bin/zx run <shop-id> <command>   # one of the plugin's console commands, against a shop",
+        "php runtime/bin/zx sql <shop-id> \"SELECT ...\"   # SQL as the plugin's code would run it; several: one transaction",
         "```", "",
         "## Storefront routes", "",
         "| Route | Was | Now |", "|---|---|---|",
@@ -708,12 +755,18 @@ def _readme(app, host, routes, info):
         lines.append("- `%s` is `%s`" % (old, new))
     lines += ["", "## What does not cross", "",
               "- SQL. Without `ZX_DATABASE_URL`, `Doctrine\\DBAL\\Connection` is a trap: the service is built, a query raises",
-              "  and names itself. With it, SQL reads a copy; a statement that writes to a table of the shop is refused.",
+              "  and names itself. With it, SQL reads a copy. A statement that writes to a table of an entity of the plugin",
+              "  runs on the copy, and the rows it deleted, added or changed are then written to the shop (inside a",
+              "  transaction: when it commits). A statement that writes to a table of Shopware is refused.",
               "- The administration module runs in Shopware's own administration, served by this host in the shop's",
               "  iframe (`/admin/<module>`, `/bundles/...`, `/api/...`). It acts as the app, not as the person in front of it.",
               "- Services of the shop the host has no counterpart for are traps too. `zx link` lists them.",
               "- Subscribers to events that happen inside a request of the shop (page loaded, search result) are not",
               "  called: nothing synchronous reaches the host at that moment.",
+              "- Mails. A decorator of Shopware's mail sender and listeners to the events around a mail are run again",
+              "  for every mail the shop sent, from the shop's log (`runtime/src/Mails.php`), after the mail left.",
+              "  A mail the plugin sends goes out through the shop's mail API.",
+              "- Files. A private filesystem of the plugin is a directory per shop under `ZX_FILES` (default `var/files`).",
               "- Templates are rendered in the shop. They get what the controller passed as data, not as objects.",
               "- `create()` does not fail for a row that exists and `update()` creates a missing one (the sync API upserts).", ""]
     return "\n".join(lines).encode("utf-8")
@@ -757,7 +810,7 @@ def build(g, host, secret=None, grants=(), admin=None):
     files = dict(compile_graph(app_graph))
     carried_base = "Resources/views/storefront/base.html.twig" in files
     bridge = bridge_files(name, routes, ticket)
-    if carried_base:
+    if carried_base and bridge:
         # The plugin extends the base layout itself: its file stays, and gains the bridge.
         own = files["Resources/views/storefront/base.html.twig"].decode("utf-8", "replace")
         ours = bridge["Resources/views/storefront/base.html.twig"].decode("utf-8")
@@ -768,7 +821,14 @@ def build(g, host, secret=None, grants=(), admin=None):
     res = (g.meta.get("resources") or "src/Resources/").rstrip("/")
     inferred = (reads(g, source) + mapping_grants(files.get("Resources/entities.xml")) + admin_reads(source, res) + sql_reads(source)
                 + migration_writes(source) + route_acl(g))
-    files["manifest.xml"] = patch_manifest(files["manifest.xml"], host, ticket, secret, inferred + list(grants), admin)
+    mails, webhooks = mail_part(source), []
+    if mails["replay"]:
+        # the webhook says that a mail left; what it was is in the shop's log
+        inferred += list(MAIL_GRANTS)
+        webhooks.append(("zx-mail-sent", "mail.sent"))
+    if mails["sends"]:
+        inferred.append("api_send_email")
+    files["manifest.xml"] = patch_manifest(files["manifest.xml"], host, ticket, secret, inferred + list(grants), admin, webhooks)
     files["Resources/entities.xml"] = patch_entities(files.get("Resources/entities.xml"), ticket)
 
     by_node = dict((n.id, n) for n in g.nodes.values())
@@ -789,7 +849,7 @@ def build(g, host, secret=None, grants=(), admin=None):
             p["why"] = "Runs unchanged in the PHP host. " + p["why"]
     info = {"app": name, "host": host, "ticket": ticket, "routes": routes, "entities": renamed,
             "reads": inferred, "contract": contract, "adminModules": admin_modules(source, res),
-            "assets": assets(source, res, name)}
+            "assets": assets(source, res, name), "mails": mails}
     back = decompile(dict(files), name, "")          # the app as ZX reads it: the rules apply to the bridge too
     info["diagnostics"] = [d for d in back.diagnostics if d.get("level") in ("error", "warning")]
     built = info["assets"]

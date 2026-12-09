@@ -2169,7 +2169,12 @@ class PhpHost(unittest.TestCase):
             self.assertEqual(hostgen.BRIDGE_JS.count(a), hostgen.BRIDGE_JS.count(b), a + b)
 
     def test_the_answer_comes_back_through_a_ticket(self):
-        finish = self.text("Resources/scripts/storefront-zx-finish/zx-finish.twig")
+        finish = self.text("Resources/scripts/storefront-zx-finish-swag-example-plugin/zx-finish-swag-example-plugin.twig")
+        # the hook carries the app's name: a shop runs a hook's scripts of every app, and two hosted apps would
+        # answer each other's tickets with "not found"
+        self.assertEqual(hostgen.finish_hook("SwagExamplePlugin"), "zx-finish-swag-example-plugin")
+        self.assertIn("finish: 'zx-finish-swag-example-plugin'", self.text("Resources/views/storefront/base.html.twig"))
+        self.assertIn("cfg.endpoint.replace('__ZX__', cfg.finish)", hostgen.BRIDGE_JS)
         ticket = self.info["ticket"]
         self.assertTrue(ticket.startswith("ce_zxt_"))
         self.assertIn("services.repository.search('%s'" % ticket, finish)
@@ -2179,7 +2184,7 @@ class PhpHost(unittest.TestCase):
         self.assertIn('<entity name="%s">' % ticket, self.text("Resources/entities.xml"))
 
     def test_shopware_entities_are_loaded_in_the_shop(self):
-        finish = self.text("Resources/scripts/storefront-zx-finish/zx-finish.twig")
+        finish = self.text("Resources/scripts/storefront-zx-finish-swag-example-plugin/zx-finish-swag-example-plugin.twig")
         self.assertIn("services.store.search(load.entity, load.criteria)", finish)
         self.assertEqual(finish.count("['@zx'] is defined"), hostgen.HYDRATE_DEPTH)
         self.assertEqual(hostgen._hydrate("x", 0), "x")
@@ -2282,7 +2287,13 @@ class HostAdministration(unittest.TestCase):
         files = {"src/Resources/app/administration/src/a.js":
                  b"Module.register('one', {navigation: [{path: 'one.index', parent: 'sw-order'}]});\n"
                  b"Shopware.Module.register(\"two-b\", {routes: {list: {path: 'list'}}});"}
-        self.assertEqual(hostgen.admin_modules(files, "src/Resources"), {"one": "one.index", "two-b": None})
+        self.assertEqual(hostgen.admin_modules(files, "src/Resources"), {"one": "one.index", "two-b": "two.b.list"})
+        # a module of the settings has no menu entry; without a route the frame would open the dashboard
+        files = {"src/Resources/app/administration/src/a.js":
+                 b"Module.register('my-archive', {routes: {list: {path: 'list'}, detail: {path: 'detail/:id'}},\n"
+                 b"settingsItem: [{group: 'plugins', to: 'my.archive.detail', icon: 'x'}]});\n"
+                 b"Module.register('bare', {title: 'x'});"}
+        self.assertEqual(hostgen.admin_modules(files, "src/Resources"), {"my-archive": "my.archive.detail", "bare": None})
 
     def test_the_administration_itself_is_a_dependency_of_the_host(self):
         need = json.loads(self.host["composer.json"])["require"]
@@ -2325,6 +2336,26 @@ class HostAdministration(unittest.TestCase):
                  b"this.repositoryFactory.create('sales_channel'); this.repositoryFactory.create(\"swag_own\"); Criteria.create('x');"}
         self.assertEqual(hostgen.admin_reads(files, "src/Resources"), ["sales_channel:read"])
 
+    def test_a_second_run_leaves_nothing_of_the_first(self):
+        """A file an earlier run generated and this one does not would still be installed with the app."""
+        with tempfile.TemporaryDirectory() as out:
+            run = [sys.executable, "-m", "zx", "host", PLUGIN, "-o", out, "--url", "https://host.example"]
+            self.assertEqual(subprocess.run(run, cwd=ROOT, capture_output=True, text=True).returncode, 0)
+            app, hosted = os.path.join(out, "SwagExamplePlugin.host-app"), os.path.join(out, "SwagExamplePlugin.host")
+            stale = [os.path.join(app, "Resources", "scripts", "storefront-old", "old.twig"),
+                     os.path.join(hosted, "runtime", "src", "Gone.php")]
+            kept = [os.path.join(hosted, "var", "shops.json"), os.path.join(hosted, "vendor", "autoload.php")]
+            for path in stale + kept:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as fh:
+                    fh.write("x")
+            r = subprocess.run(run, cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("removed       2 file(s)", r.stdout)
+            self.assertEqual([os.path.exists(p) for p in stale], [False, False])
+            self.assertFalse(os.path.exists(os.path.dirname(stale[0])))
+            self.assertEqual([os.path.exists(p) for p in kept], [True, True])     # the host's own state is not ours
+
     def test_the_cli_takes_the_browser_address(self):
         with tempfile.TemporaryDirectory() as out:
             r = subprocess.run([sys.executable, "-m", "zx", "host", PLUGIN, "-o", out, "--url", "https://host.example",
@@ -2333,6 +2364,106 @@ class HostAdministration(unittest.TestCase):
             self.assertIn("ZX_HOST_ADMIN_NOT_BUILT", r.stdout)
             with open(os.path.join(out, "SwagExamplePlugin.host-app", "manifest.xml"), encoding="utf-8") as fh:
                 self.assertIn('source="http://localhost:8020/admin/swag-bundle"', fh.read())
+
+
+class HostMailsFilesAndSql(unittest.TestCase):
+    """A plugin that takes part in the shop's mails, keeps HTML and links its entity to itself."""
+
+    MAILS = (b"<?php namespace Swag\\ExamplePlugin\\Subscriber;\n"
+             b"use Shopware\\Core\\Content\\Mail\\Service\\AbstractMailSender;\n"
+             b"use Shopware\\Core\\Content\\MailTemplate\\Service\\Event\\MailBeforeSentEvent;\n"
+             b"class Archive extends AbstractMailSender {}\n")
+
+    @classmethod
+    def setUpClass(cls):
+        name, files, root = load(PLUGIN)
+        cls.plain = hostgen.build(decompile(dict(files), name, root), "https://host.example")
+        files = dict(files)
+        files["src/Subscriber/Archive.php"] = cls.MAILS
+        d = "src/Core/Content/Bundle/BundleDefinition.php"
+        text = files[d].decode("utf-8")
+        text = text.replace("            new BoolField('active', 'active'),\n",
+                            "            new BoolField('active', 'active'),\n"
+                            "            (new LongTextField('story', 'story'))->addFlags(new AllowHtml()),\n"
+                            "            new LongTextField('note', 'note'),\n"
+                            "            new FkField('source_id', 'sourceId', self::class),\n"
+                            "            new ManyToOneAssociationField('source', 'source_id', self::class, 'id', false),\n"
+                            "            new OneToManyAssociationField('copies', self::class, 'source_id'),\n")
+        text = text.replace("use Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\BoolField;\n",
+                            "use Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\BoolField;\n"
+                            "use Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\LongTextField;\n"
+                            "use Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\OneToManyAssociationField;\n"
+                            "use Shopware\\Core\\Framework\\DataAbstractionLayer\\Field\\Flag\\AllowHtml;\n")
+        assert "sourceId" in text and "AllowHtml()" in text
+        files[d] = text.encode("utf-8")
+        files["src/Resources/app/administration/src/page/detail.js"] = (
+            b"const c = new Criteria(); c.addAssociation('product.manufacturer'); c.addAssociation('product.cover.media');")
+        cls.app, cls.host, cls.plan, cls.info = hostgen.build(decompile(files, name, root), "https://host.example")
+
+    def manifest(self, app=None):
+        return ET.fromstring((app or self.app)["manifest.xml"])
+
+    def test_code_around_a_mail_gets_the_webhook_and_the_log(self):
+        self.assertEqual(hostgen.mail_part({"src/A.php": self.MAILS}), {"replay": True, "sends": True})
+        self.assertEqual(hostgen.mail_part({"src/A.php": b"<?php class A { function x(MailSentEvent $e) {} }"}),
+                         {"replay": True, "sends": False})
+        self.assertEqual(hostgen.mail_part({"src/A.php": b"<?php // mails are nice", "src/a.js": self.MAILS,
+                                            "src/Migration/M.php": self.MAILS}), {"replay": False, "sends": False})
+        root = self.manifest()
+        hooks = dict((w.get("event"), w.get("url")) for w in root.find("webhooks"))
+        self.assertEqual(hooks["mail.sent"], "https://host.example/webhook/zx-mail-sent")
+        granted = set((el.tag, el.text) for el in root.find("permissions"))
+        for grant in hostgen.MAIL_GRANTS:
+            entity, _, op = grant.rpartition(":")
+            self.assertIn((op, entity), granted)
+        self.assertIn(("permission", "api_send_email"), granted)
+        self.assertTrue(self.info["mails"]["replay"])
+        # a plugin that does neither asks for none of it
+        plain = self.manifest(self.plain[0])
+        self.assertNotIn("mail.sent", [w.get("event") for w in plain.find("webhooks")])
+        granted = set((el.tag, el.text) for el in plain.find("permissions"))
+        self.assertNotIn(("read", "log_entry"), granted)
+        self.assertNotIn(("permission", "api_send_email"), granted)
+
+    def test_the_runtime_for_mails_files_and_sql_comes_along(self):
+        for path in ("runtime/src/Mails.php", "runtime/src/Remote/Mailer.php", "runtime/src/Remote/Files.php",
+                     "runtime/src/Remote/ReplicaStatement.php"):
+            self.assertIn(path, self.host)
+        replica = self.host["runtime/src/Remote/Replica.php"].decode("utf-8")
+        for mark in ("function carry(", "function settle(", "function beginTransaction(", "zx_before",
+                     "function unbind(", "READ-COMMITTED", "lock_wait_timeout"):
+            self.assertIn(mark, replica)
+        # a migration never meets the shop's rows of the plugin's own table: that check comes before any other
+        before = replica[replica.index("private function before("):]
+        self.assertLess(before.index("$this->replay !== null && SchemaLink::get()->own($table)"), before.index("$this->replay->take("))
+        self.assertLess(before.index("$this->replay !== null && SchemaLink::get()->own($table)"), before.index("$own = $table;"))
+        self.assertIn("'sql' => self::sql(", self.host["runtime/src/Cli.php"].decode("utf-8"))
+        readme = self.host["README.md"].decode("utf-8")
+        for word in ("zx mails", "ZX_FILES", "zx sql"):
+            self.assertIn(word, readme)
+
+    def test_html_is_kept_where_the_plugin_allows_it(self):
+        entities = self.app["Resources/entities.xml"].decode("utf-8")
+        self.assertIn('<text name="story" store-api-aware="false" allow-html="true" />', entities)
+        self.assertIn('<text name="note" store-api-aware="false" />', entities)
+
+    def test_a_link_to_the_own_entity_keeps_its_key_as_a_value(self):
+        entities = self.app["Resources/entities.xml"].decode("utf-8")
+        # an association of a custom entity to itself takes the shop down; the id it stores is still kept
+        self.assertIn('<string name="source_id" store-api-aware="false" />', entities)
+        self.assertNotIn('name="source"', entities)
+        self.assertNotIn('name="copies"', entities)
+
+    def test_what_the_administration_joins_is_granted(self):
+        granted = set((el.tag, el.text) for el in self.manifest().find("permissions"))
+        for entity in ("product_manufacturer", "product_media", "media"):
+            self.assertIn(("read", entity), granted)
+        self.assertNotIn(("read", "product_manufacturer"), set((el.tag, el.text) for el in self.manifest(self.plain[0]).find("permissions")))
+
+    def test_a_plugin_without_storefront_routes_gets_no_bridge(self):
+        self.assertEqual(hostgen.bridge_files("X", [], "ce_zxt_x"), {})
+        some = hostgen.bridge_files("SomeApp", [{"hook": "a-b", "name": "a.b", "methods": ["GET"], "path": "/a", "class": "A", "method": "b"}], "ce_zxt_some_app")
+        self.assertIn("Resources/scripts/storefront-zx-finish-some-app/zx-finish-some-app.twig", some)
 
 
 class HostRuntime(unittest.TestCase):

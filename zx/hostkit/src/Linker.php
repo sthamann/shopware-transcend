@@ -135,6 +135,7 @@ final class Linker
             'http_client' => [\Symfony\Component\HttpClient\CurlHttpClient::class, [\Symfony\Contracts\HttpClient\HttpClientInterface::class]],
             \Shopware\Core\Framework\DataAbstractionLayer\Write\EntityWriter::class => [Remote\Writer::class, [\Shopware\Core\Framework\DataAbstractionLayer\Write\EntityWriterInterface::class]],
             \Shopware\Core\System\StateMachine\StateMachineRegistry::class => [Remote\StateMachine::class, []],
+            \Shopware\Core\Content\Mail\Service\MailSender::class => [Remote\Mailer::class, [\Shopware\Core\Content\Mail\Service\AbstractMailSender::class]],
             'clock' => [\Symfony\Component\Clock\NativeClock::class, [\Psr\Clock\ClockInterface::class, \Symfony\Component\Clock\ClockInterface::class]],
         ];
     }
@@ -146,7 +147,9 @@ final class Linker
         foreach (['kernel.project_dir' => Host::$root, 'kernel.environment' => 'prod', 'kernel.debug' => false,
             'kernel.cache_dir' => Host::var('cache'), 'kernel.logs_dir' => Host::var(), 'kernel.shopware_version' => \Composer\InstalledVersions::getPrettyVersion('shopware/core') ?? '',
             'kernel.plugin_dir' => $plugin, 'kernel.bundles' => [], 'kernel.charset' => 'UTF-8', 'migration.directories' => [],
-            'shopware.filesystem.public' => [], 'shopware.filesystem.private' => []] as $name => $value) {
+            'shopware.filesystem.public' => [], 'shopware.filesystem.private' => [],
+            // where the shop's public files are served from, if not from the shop itself: a setting of the shop, not known here
+            'shopware.filesystem.public.url' => ''] as $name => $value) {
             $c->setParameter($name, $value);
         }
         $c->registerForAutoconfiguration(EventSubscriberInterface::class)->addTag('kernel.event_subscriber');
@@ -284,7 +287,10 @@ final class Linker
                 // In the shop, the ZX bus puts a proxy where this decorator was and sends the calls of the
                 // methods it overrides here. What it wraps is then the shop's own service: a Relay, which
                 // asks the shop during such a call and is a trap outside one.
-                $this->notes[] = sprintf('%s decorates %s. Its inner service is the shop\'s, asked through the bus.', $id, $decorated);
+                $mail = $decorated === \Shopware\Core\Content\Mail\Service\MailSender::class && $c->has($decorated);
+                $this->notes[] = $mail
+                    ? sprintf('%s decorates %s. With the ZX bus in the shop it is called when the shop sends. Without, each mail the shop sent is replayed through it from the shop\'s log, after it left.', $id, $decorated)
+                    : sprintf('%s decorates %s. Its inner service is the shop\'s, asked through the bus.', $id, $decorated);
                 $this->decorators[$id] = $decorated;
                 $inner = null;
                 foreach ($loadable ? ((new \ReflectionClass($class))->getConstructor()?->getParameters() ?? []) : [] as $parameter) {
@@ -294,7 +300,10 @@ final class Linker
                         break;
                     }
                 }
-                if ($inner !== null) {
+                if ($mail) {
+                    // The host's own sender stays inside: in a bus call it hands the mail to the shop's sender,
+                    // outside one (a replay, a resend from the plugin's API route) it works without the bus.
+                } elseif ($inner !== null) {
                     $c->register($decorated)->setClass($inner)->setFactory([Relay::class, 'of'])->setArguments([$inner, $decorated])->setPublic(true);
                     $this->answers[$decorated] = 'relay';
                 } elseif (!$c->has($decorated) && !$this->answer($decorated, 0)) {
@@ -389,8 +398,11 @@ final class Linker
                         $target = (string) $c->getAlias($target);
                     }
                     $how = $this->answers[$target] ?? $this->answers[(string) $argument] ?? (isset($this->own[$target]) ? 'plugin' : ($c->has($target) ? 'copy' : 'missing'));
+                    if (str_ends_with($target, '.inner') && isset($this->decorators[$id])) {
+                        $how = $this->answers[$this->decorators[$id]] ?? $how;    // what the decorator wraps here
+                    }
                 } elseif ($argument instanceof Definition) {
-                    $how = $this->mine((string) $argument->getClass()) ? 'plugin' : 'copy';
+                    $how = $this->mine((string) $argument->getClass()) ? 'plugin' : (str_starts_with((string) $argument->getClass(), __NAMESPACE__ . '\\Remote\\') ? 'remote' : 'copy');
                 } elseif ($argument !== null || $parameter->isDefaultValueAvailable() || $parameter->allowsNull()
                     || ($type instanceof \ReflectionNamedType && $type->isBuiltin() && \array_key_exists($parameter->getPosition(), $given))) {
                     $how = 'value';
@@ -599,6 +611,13 @@ final class Linker
         }
         if (str_starts_with($type, 'monolog.logger')) {
             $c->setAlias($type, 'logger')->setPublic(true);          // a channel of the shop's log: here there is one log
+            $this->answers[$type] = 'remote';
+
+            return true;
+        }
+        if (preg_match('/^([a-z0-9_]+)\.filesystem\.(private|temp)$/', $type, $m)) {
+            // files the shop does not serve: the host keeps them, per shop (Remote\Files)
+            $c->register($type, Remote\Files::class)->setArguments([$m[2], $m[1] === 'shopware' ? '' : 'plugins/' . $m[1]])->setPublic(true);
             $this->answers[$type] = 'remote';
 
             return true;

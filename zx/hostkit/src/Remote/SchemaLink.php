@@ -4,6 +4,7 @@ namespace Zx\Host\Remote;
 
 use Shopware\Core\Framework\DataAbstractionLayer\EntityDefinition;
 use Shopware\Core\Framework\DataAbstractionLayer\Field\AssociationField;
+use Shopware\Core\Framework\DataAbstractionLayer\Field\Field;
 use Shopware\Core\Framework\DataAbstractionLayer\Field\FkField;
 use Shopware\Core\Framework\DataAbstractionLayer\Field\IdField;
 use Shopware\Core\Framework\DataAbstractionLayer\Field\ManyToManyAssociationField;
@@ -110,17 +111,42 @@ final class SchemaLink
         }
         $local = $field instanceof OneToManyAssociationField ? $field->getLocalField() : $field->getStorageName();
         $here = $definition->getFields()->getByStorageName($local);
-        if ($here === null || $here instanceof FkField || $here instanceof IdField) {
+        $target = self::target($field);
+        $there = $target->getFields()->getByStorageName($field->getReferenceField()) ?? $target->getFields()->get($field->getReferenceField());
+        if ($here === null || $there === null) {
             return null;
         }
-        $target = self::target($field);
-        $there = $target->getFields()->getByStorageName($field->getReferenceField());
-        if ($there === null) {
-            return null;
+        if ($here instanceof FkField || $here instanceof IdField) {
+            // A join on an id is the shop's, unless the custom entity holds the key as a plain value: an
+            // association that could not be declared there (to its own entity), whose key was kept.
+            $loose = $field instanceof OneToManyAssociationField ? $this->loose($target, $there) : $this->loose($definition, $here);
+            if (!$loose) {
+                return null;
+            }
         }
 
         return ['local' => $here->getPropertyName(), 'entity' => $target->getEntityName(), 'remote' => $there->getPropertyName(),
             'many' => $field instanceof OneToManyAssociationField];
+    }
+
+    /** A foreign key of the plugin's definition that the custom entity has as a plain field, with no association on it. */
+    private function loose(EntityDefinition $definition, Field $field): bool
+    {
+        if (!$field instanceof FkField || !$this->own($definition->getEntityName())) {
+            return false;
+        }
+        $there = $this->schema()[$this->shopEntity($definition->getEntityName())] ?? null;
+        $name = $field->getPropertyName();
+        if ($there === null || !isset($there[$name]) || ($there[$name]['type'] ?? '') === 'association') {
+            return false;
+        }
+        foreach ($there as $property) {
+            if (($property['type'] ?? '') === 'association' && ($property['localField'] ?? null) === $name) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @return array{entity: string, props: array<string, string>, back: array<string, string>, lost: array<string, string>, mapping: bool}|null null: one of Shopware's entities, nothing to link */

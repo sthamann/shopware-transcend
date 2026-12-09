@@ -17,6 +17,9 @@ final class Host
 
     private static ?Linker $linker = null;
 
+    /** @var list<callable(): void> work put off until the caller has its answer */
+    public static array $later = [];
+
     public static function boot(string $root): void
     {
         self::$root = $root;
@@ -103,6 +106,15 @@ final class Host
     public static function linker(): Linker
     {
         return self::$linker ??= new Linker();
+    }
+
+    /**
+     * Do this after the answer went out. A shop that calls with a webhook waits for the answer, and
+     * some of what a webhook reports can only be read from the shop once its request is over.
+     */
+    public static function later(callable $work): void
+    {
+        self::$later[] = $work;
     }
 
     public static function log(string $message): void

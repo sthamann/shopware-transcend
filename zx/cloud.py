@@ -544,11 +544,23 @@ def _entity(app, n, renamed, by_class, unsafe=None):
             attrs = {"name": f["storage"], "store-api-aware": "true" if "ApiAware" in flags else "false"}
             if "Required" in flags:
                 attrs["required"] = "true"
+            if SCALAR[t] == "text" and "AllowHtml" in flags:
+                # Without it Shopware strips every tag. With it the markup is kept, but always sanitized:
+                # a custom entity has no AllowHtml(false).
+                attrs["allow-html"] = "true"
             fields.children.append(X(SCALAR[t], attrs))
             if SCALAR[t] == "string":
                 strings.append(f["storage"])
         elif t in ASSOC and f.get("storage") and (renamed[name], f["storage"]) in unsafe:
-            skipped.append("%s %s (%s)" % (t, f["storage"], unsafe[(renamed[name], f["storage"])]))
+            why = unsafe[(renamed[name], f["storage"])]
+            fk = f.get("property")
+            if (ASSOC[t] in ("many-to-one", "one-to-one") and not why.startswith("is the reverse side")
+                    and fk and _FIELD_NAME.match(str(fk)) and fk not in strings):
+                # The association cannot be declared, but the id it stores is still a value worth keeping:
+                # a plain field. The shop does not join on it; a backend that knows the definition can.
+                fields.children.append(X("string", {"name": fk, "store-api-aware": "false"}))
+                why += "; its key %s is kept as a plain field" % fk
+            skipped.append("%s %s (%s)" % (t, f["storage"], why))
         elif t in ASSOC and f.get("storage") and f.get("refs"):
             target = _target(f["refs"][0], renamed[name], by_class)
             attrs = {"name": f["storage"], "reference": target,

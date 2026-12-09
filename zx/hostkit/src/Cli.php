@@ -14,6 +14,8 @@ namespace Zx\Host;
  *   api <shop> <METHOD> <path> [json]   one call of the shop's Admin API, as the app
  *   call <shop> <METHOD> <path> [json]  one call of an Admin API route of the plugin, run here
  *   serve [address]      serve requests from one process that keeps the plugin linked (default 0.0.0.0:8000)
+ *   mails <shop>                        replay the mails the shop sent since the last time (see Mails)
+ *   sql <shop> <statement> [...]        run SQL as the plugin's code would (see Remote\Replica); several run in one transaction
  */
 final class Cli
 {
@@ -31,6 +33,8 @@ final class Cli
                 'map' => self::map($argv[2] ?? '', $argv[3] ?? null),
                 'api' => self::api($argv[2] ?? '', $argv[3] ?? 'GET', $argv[4] ?? '/_info/version', $argv[5] ?? null),
                 'serve' => Http\Worker::serve($argv[2] ?? '0.0.0.0:8000'),
+                'mails' => self::mails($argv[2] ?? ''),
+                'sql' => self::sql($argv[2] ?? '', \array_slice($argv, 3)),
                 'call' => self::call($argv[2] ?? '', $argv[3] ?? 'GET', $argv[4] ?? '/', $argv[5] ?? ''),
                 default => self::usage(),
             };
@@ -44,9 +48,61 @@ final class Cli
     private static function usage(): int
     {
         echo "usage: zx link [--json] | routes | shops | tasks [shop-id] | run <shop-id> <command> [arguments]\n"
-            . "       zx map <shop-id> [entity] | api <shop-id> <METHOD> <path> [json] | call <shop-id> <METHOD> <path> [json]\n";
+            . "       zx map <shop-id> [entity] | api <shop-id> <METHOD> <path> [json] | call <shop-id> <METHOD> <path> [json]\n"
+            . "       zx mails <shop-id> | sql <shop-id> <statement> [statement ...]\n";
 
         return 2;
+    }
+
+    /**
+     * The statements run on the connection the plugin's services get: the host's copy of the tables they
+     * name, brought up to date from the shop first. More than one statement: one transaction.
+     *
+     * @param list<string> $statements
+     */
+    private static function sql(string $shopId, array $statements): int
+    {
+        $shop = Shops::get($shopId);
+        if ($shop === null || $statements === []) {
+            fwrite(\STDERR, $shop === null ? "No registered shop '$shopId'. See `zx shops`.\n" : "No statement.\n");
+
+            return 2;
+        }
+        Host::enter($shop);
+        $connection = Host::linker()->get(\Doctrine\DBAL\Connection::class);
+        $run = static function () use ($connection, $statements): void {
+            foreach ($statements as $sql) {
+                if (preg_match('/^\s*\(?\s*(SELECT|SHOW|DESCRIBE|EXPLAIN)\b/i', $sql)) {
+                    foreach ($connection->executeQuery($sql)->fetchAllAssociative() as $row) {
+                        echo json_encode(array_map(static fn ($v) => \is_string($v) && !mb_check_encoding($v, 'UTF-8') ? '0x' . bin2hex($v) : $v, $row), \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE), "\n";
+                    }
+                } else {
+                    printf("%d row(s)\n", $connection->executeStatement($sql));
+                }
+            }
+        };
+        \count($statements) > 1 ? $connection->transactional($run) : $run();
+
+        return 0;
+    }
+
+    private static function mails(string $shopId): int
+    {
+        $shop = Shops::get($shopId);
+        if ($shop === null) {
+            fwrite(\STDERR, "No registered shop '$shopId'. See `zx shops`.\n");
+
+            return 2;
+        }
+        Host::enter($shop);
+        if (!Mails::wanted()) {
+            echo "The plugin takes no part in the sending of mails.\n";
+
+            return 0;
+        }
+        printf("%d mail(s) of the shop replayed.\n", Mails::replay($shop));
+
+        return 0;
     }
 
     private static function map(string $shop, ?string $entity): int

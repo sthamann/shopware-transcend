@@ -104,7 +104,7 @@ final class Shops
             unset($r['pending']);
 
             return ['secret' => $waiting['secret'], 'shopUrl' => $data['shopUrl'] ?? $waiting['shopUrl'],
-                'apiKey' => $data['apiKey'] ?? null, 'secretKey' => $data['secretKey'] ?? null] + $r;
+                'apiKey' => $data['apiKey'] ?? null, 'secretKey' => $data['secretKey'] ?? null, 'registered' => $r['registered'] ?? time()] + $r;
         });
         // new credentials: what was cached for the old ones is void
         self::get($shopId)?->forget();

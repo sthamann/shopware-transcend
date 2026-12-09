@@ -48,6 +48,10 @@ html.zx-wait::before {
         });
     } catch (e) { /* the browser's own cookies are used */ }
 
+    // Shopware's administration logs a person out who did nothing for a while, and remembers the last
+    // moment in the browser's storage. That moment may be from a visit days ago; opening the module is one.
+    try { localStorage.setItem('lastActivity', String(Date.now())); } catch (e) { /* no storage in this frame */ }
+
     window._features_ = start.features;
     window.__sw__ = { assetPath: location.origin };
     if (start.route && (!location.hash || location.hash === '#/')) {

@@ -10,7 +10,12 @@ use Doctrine\DBAL\Statement;
 use Doctrine\DBAL\Tools\DsnParser;
 use Shopware\Core\Framework\DataAbstractionLayer\Dbal\SchemaBuilder;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityDefinition;
+use Shopware\Core\Framework\DataAbstractionLayer\Field\BoolField;
+use Shopware\Core\Framework\DataAbstractionLayer\Field\Field;
 use Shopware\Core\Framework\DataAbstractionLayer\Field\Flag\Runtime;
+use Shopware\Core\Framework\DataAbstractionLayer\Field\FloatField;
+use Shopware\Core\Framework\DataAbstractionLayer\Field\IntField;
+use Shopware\Core\Framework\DataAbstractionLayer\Field\JsonField;
 use Shopware\Core\Framework\DataAbstractionLayer\Field\StorageAware;
 use Shopware\Core\Framework\DataAbstractionLayer\MappingEntityDefinition;
 use Zx\Host\Host;
@@ -25,8 +30,11 @@ use Zx\Host\Unlinked;
  * date from the shop through the Admin API: all rows the first time, the changed ones after that.
  * Then the statement runs as the plugin wrote it, on MySQL.
  *
- *  - A table of Shopware, or of an entity of the plugin: mirrored, read only. A statement that
- *    writes to one is refused: the rows are the shop's, and the way to them is a repository.
+ *  - A table of Shopware: mirrored, read only. A statement that writes to one is refused: the rows are
+ *    the shop's, and the way to them is a repository.
+ *  - A table of an entity of the plugin: mirrored, and written through. The statement runs on the copy
+ *    as it is; the rows it deleted, added or changed there are then written to the shop, where they
+ *    live in a custom entity. Inside a transaction that happens when it commits.
  *  - A table only the plugin knows (its migrations make it, no entity describes it): it lives here,
  *    and is read and written here.
  */
@@ -36,6 +44,9 @@ class Replica extends Connection
     private const PAGE = 100;
 
     private const WRITES = ['INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'TRUNCATE', 'ALTER', 'DROP', 'CREATE', 'RENAME'];
+
+    /** Writes that change rows, and so can be carried to the shop row by row. */
+    private const ROWS = ['INSERT', 'UPDATE', 'DELETE', 'REPLACE'];
 
     private ?string $database = null;
 
@@ -49,6 +60,13 @@ class Replica extends Connection
 
     /** @var list<array{0: string, 1: int, 2: int}> entity, rows fetched, calls */
     public array $synced = [];
+
+    /**
+     * What the plugin's SQL changed in tables of its entities and the shop does not have yet.
+     *
+     * @var array<string, array{gone: array<string, true>, new: array<string, true>, set: array<string, array<string, true>>}>
+     */
+    private array $pending = [];
 
     public static function configured(): bool
     {
@@ -99,6 +117,8 @@ class Replica extends Connection
             $params = $this->getParams();
             unset($params['wrapperClass']);
             $this->sideConnection = DriverManager::getConnection($params);
+            // never wait long for a lock a transaction of the plugin holds on the first session: say so instead
+            $this->sideConnection->executeStatement('SET SESSION lock_wait_timeout = 15, innodb_lock_wait_timeout = 15');
             if ($this->database !== null) {
                 $this->sideConnection->executeStatement('USE `' . $this->database . '`');
             }
@@ -117,8 +137,11 @@ class Replica extends Connection
         unset($params['dbname']);
         // the session as Shopware sets it up: its SQL, and so the plugin's, counts on it
         $params['driverOptions'][\PDO::ATTR_STRINGIFY_FETCHES] = true;
+        // Read committed: the mirror fills and makes tables on a second session while a transaction of the
+        // plugin is open here. With MySQL's default the transaction would not see those rows, and would fail
+        // on a table made after its first read ("Table definition has changed").
         $params['driverOptions'][\PDO::MYSQL_ATTR_INIT_COMMAND] = "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci, @@session.time_zone = '+00:00', @@group_concat_max_len = 320000, "
-            . "sql_mode = (SELECT REPLACE(@@sql_mode, 'ONLY_FULL_GROUP_BY', ''))";
+            . "@@session.transaction_isolation = 'READ-COMMITTED', sql_mode = (SELECT REPLACE(@@sql_mode, 'ONLY_FULL_GROUP_BY', ''))";
         $connection = DriverManager::getConnection($params);
         \assert($connection instanceof self);
 
@@ -127,27 +150,55 @@ class Replica extends Connection
 
     public function executeQuery(string $sql, array $params = [], array $types = [], ?QueryCacheProfile $qcp = null): Result
     {
-        if ($this->before($sql, $params)) {
+        $own = $this->before($sql, $params);
+        if ($own === true) {
             return $this->local(fn () => parent::executeQuery($sql, $params, $types, $qcp), fn () => parent::executeQuery('SELECT NULL FROM DUAL WHERE 1 = 0'));
         }
 
-        return parent::executeQuery($sql, $params, $types, $qcp);
+        return $own === false ? parent::executeQuery($sql, $params, $types, $qcp) : $this->carry($own, fn () => parent::executeQuery($sql, $params, $types, $qcp));
     }
 
     public function executeStatement(string $sql, array $params = [], array $types = []): int|string
     {
-        if ($this->before($sql, $params)) {
+        $own = $this->before($sql, $params);
+        if ($own === true) {
             return $this->local(fn () => parent::executeStatement($sql, $params, $types), fn () => 1);
         }
 
-        return parent::executeStatement($sql, $params, $types);
+        return $own === false ? parent::executeStatement($sql, $params, $types) : $this->carry($own, fn () => parent::executeStatement($sql, $params, $types));
     }
 
     public function prepare(string $sql): Statement
     {
-        $this->before($sql);
+        $own = $this->before($sql);
 
-        return parent::prepare($sql);
+        return !\is_string($own) ? parent::prepare($sql) : new ReplicaStatement($this, $this->connect()->prepare($sql), $sql, $own);
+    }
+
+    public function beginTransaction(): void
+    {
+        // The database is made and entered before, not inside: MySQL ends an open transaction, silently, at the
+        // first statement that makes a database or a table.
+        if (!$this->quiet && !$this->isTransactionActive()) {
+            $this->enter();
+        }
+        parent::beginTransaction();
+    }
+
+    public function commit(): void
+    {
+        parent::commit();
+        if (!$this->isTransactionActive()) {
+            $this->settle();
+        }
+    }
+
+    public function rollBack(): void
+    {
+        parent::rollBack();
+        if (!$this->isTransactionActive()) {
+            $this->pending = [];
+        }
     }
 
     /**
@@ -184,8 +235,14 @@ class Replica extends Connection
         }
     }
 
-    /** @param array<int|string, mixed> $params @return bool the statement was taken aside for the shop */
-    private function before(string $sql, array $params = []): bool
+    /**
+     * Brings the tables a statement names up to date.
+     *
+     * @param array<int|string, mixed> $params
+     * @return string|bool the table of an entity of the plugin the statement writes to; true when the
+     *                     statement was taken aside for the shop (a migration's row for a table of Shopware)
+     */
+    private function before(string $sql, array $params = []): string|bool
     {
         if ($this->quiet) {
             return false;
@@ -195,11 +252,20 @@ class Replica extends Connection
         $write = \in_array($verb, self::WRITES, true);
         $registry = Registry::instance();
         $pending = null;
+        $own = false;
         foreach (self::tables($sql) as $position => $table) {
             if (!$registry->has($table)) {
                 continue;                  // a table of the plugin alone: it lives here
             }
-            if ($write && $position === 0 && $this->replay !== null) {
+            if ($this->replay !== null && SchemaLink::get()->own($table)) {
+                // A migration and a table of the plugin: it makes the table, changes it, and converts the rows
+                // of an older version in it. That history is replayed on the empty table, as in a new shop.
+                // The shop's rows are of today's version and come in when the last migration has run:
+                // read here, they would be converted once more, and written here, carried back like that.
+                continue;
+            }
+            $mine = $write && $position === 0 && SchemaLink::get()->own($table);
+            if ($write && $position === 0 && $this->replay !== null && !$mine) {
                 // a migration's row for a table of Shopware: made in the shop when the migration ends, and
                 // written to the copy here as well, so that the migration reads back what it wrote
                 $this->replay->take($sql, $params);
@@ -208,10 +274,18 @@ class Replica extends Connection
                 return true;
             }
             if ($write && $position === 0) {
-                throw new Unlinked(sprintf(
-                    "The plugin's SQL writes to %s (%s ...). That table is the shop's: the host has a copy to read from. Write through the repository of the entity.",
-                    $table, substr(trim((string) preg_replace('/\s+/', ' ', $sql)), 0, 80)
-                ));
+                $short = substr(trim((string) preg_replace('/\s+/', ' ', $sql)), 0, 80);
+                if (!$mine) {
+                    throw new Unlinked(sprintf("The plugin's SQL writes to %s (%s ...). That table is the shop's: the host has a copy to read from. Write through the repository of the entity.", $table, $short));
+                }
+                if (!\in_array($verb, self::ROWS, true)) {
+                    throw new Unlinked(sprintf("The plugin's SQL changes the table %s itself (%s ...). Its rows live in a custom entity of the app in the shop; the fields of that entity are set when the app is built.", $table, $short));
+                }
+                $keys = $registry->getByEntityName($table)->getPrimaryKeys();
+                if ($keys->count() !== 1 || $keys->first()->getStorageName() !== 'id') {
+                    throw new Unlinked(sprintf("The plugin's SQL writes to %s (%s ...), whose rows have no single id. The host carries such writes to the shop by id; write through the repository of the entity.", $table, $short));
+                }
+                $own = $table;
             }
             try {
                 $this->sync($table);
@@ -231,14 +305,151 @@ class Replica extends Connection
             }
         }
 
-        return false;
+        return $own;
+    }
+
+    /**
+     * Runs a statement that writes to the table of an entity of the plugin, and notes what it did there.
+     *
+     * The statement is not read: it may join, select into, or update on a condition only MySQL can
+     * weigh. The table is compared before and after instead: rows gone, rows new, and the columns that
+     * differ in the rows that stayed. That is what goes to the shop.
+     *
+     * @internal for ReplicaStatement
+     */
+    public function carry(string $table, callable $run): mixed
+    {
+        $quiet = fn (callable $work): mixed => $this->quietly($work);
+        $quiet(function () use ($table): void {
+            parent::executeStatement('DROP TEMPORARY TABLE IF EXISTS zx_before');
+            // LIKE, not AS SELECT: that would write the default of a binary column anew, and MySQL refuses its own text
+            parent::executeStatement('CREATE TEMPORARY TABLE zx_before LIKE `' . $table . '`');
+            parent::executeStatement('INSERT INTO zx_before SELECT * FROM `' . $table . '`');
+        });
+        $result = $run();
+        $quiet(function () use ($table): void {
+            $change = $this->pending[$table] ?? ['gone' => [], 'new' => [], 'set' => []];
+            $columns = array_values(array_diff(array_keys($this->columns($table)), ['id']));
+            foreach (parent::executeQuery('SELECT LOWER(HEX(b.id)) FROM zx_before b LEFT JOIN `' . $table . '` a ON a.id = b.id WHERE a.id IS NULL')->fetchFirstColumn() as $id) {
+                $change['gone'][(string) $id] = true;
+                unset($change['set'][(string) $id]);
+            }
+            foreach (parent::executeQuery('SELECT LOWER(HEX(a.id)) FROM `' . $table . '` a LEFT JOIN zx_before b ON a.id = b.id WHERE b.id IS NULL')->fetchFirstColumn() as $id) {
+                $change['new'][(string) $id] = true;
+                $change['set'][(string) $id] = array_fill_keys($columns, true);
+                unset($change['gone'][(string) $id]);
+            }
+            if ($columns !== []) {
+                // as bytes: the table's collation would call 'a' and 'A' the same
+                $differs = array_map(static fn (string $c): string => "NOT (CAST(a.`$c` AS BINARY) <=> CAST(b.`$c` AS BINARY))", $columns);
+                $select = implode(', ', array_map(static fn (string $c, string $d): string => "$d AS `$c`", $columns, $differs));
+                foreach (parent::executeQuery('SELECT LOWER(HEX(a.id)) AS `zx id`, ' . $select . ' FROM `' . $table . '` a JOIN zx_before b ON a.id = b.id WHERE ' . implode(' OR ', $differs))->fetchAllAssociative() as $row) {
+                    $id = (string) $row['zx id'];
+                    unset($row['zx id']);
+                    $change['set'][$id] = ($change['set'][$id] ?? []) + array_filter($row);
+                }
+            }
+            parent::executeStatement('DROP TEMPORARY TABLE IF EXISTS zx_before');
+            $this->pending[$table] = $change;
+        });
+        if (!$this->isTransactionActive()) {
+            $this->settle();
+        }
+
+        return $result;
+    }
+
+    private function quietly(callable $work): mixed
+    {
+        $was = $this->quiet;
+        $this->quiet = true;
+        try {
+            return $work();
+        } finally {
+            $this->quiet = $was;
+        }
+    }
+
+    /**
+     * Writes to the shop what the plugin's SQL changed in tables of its entities. As with the SQL in a
+     * shop, nobody is told: no event of the plugin is dispatched for these rows.
+     */
+    private function settle(): void
+    {
+        $pending = $this->pending;
+        $this->pending = [];
+        foreach ($pending as $table => $change) {
+            if ($change['gone'] === [] && $change['set'] === []) {
+                continue;
+            }
+            try {
+                $this->quietly(fn () => $this->push($table, $change));
+            } catch (\Throwable $e) {
+                // the copy is ahead of the shop now: take the table anew before it is read again
+                $this->quietly(fn () => parent::executeStatement('DELETE FROM zx_replica_state WHERE entity = ?', [$table]));
+                unset($this->fresh[$table]);
+
+                throw $e;
+            }
+        }
+    }
+
+    /** @param array{gone: array<string, true>, new: array<string, true>, set: array<string, array<string, true>>} $change */
+    private function push(string $table, array $change): void
+    {
+        $definition = Registry::instance()->getByEntityName($table);
+        $link = SchemaLink::get();
+        $entity = $link->map($definition)['entity'] ?? $table;
+        $types = $this->columns($table);
+        $fields = [];
+        foreach ($definition->getFields() as $field) {
+            if ($field instanceof StorageAware && !$field->is(Runtime::class) && isset($types[$field->getStorageName()]) && $field->getPropertyName() !== 'updatedAt') {
+                $fields[$field->getStorageName()] = $field;
+            }
+        }
+        $gone = $change['gone'];
+        $rows = [];
+        foreach (array_chunk(array_keys($change['set']), self::PAGE) as $ids) {
+            $found = [];
+            foreach (parent::executeQuery('SELECT * FROM `' . $table . '` WHERE id IN (' . implode(', ', array_fill(0, \count($ids), '?')) . ')', array_map('hex2bin', array_map('strval', $ids)))->fetchAllAssociative() as $row) {
+                $id = bin2hex((string) $row['id']);
+                $found[$id] = true;
+                $payload = ['id' => $id];
+                foreach ($change['set'][$id] as $column => $_) {
+                    if (isset($fields[$column])) {
+                        $payload[$fields[$column]->getPropertyName()] = self::decode($row[$column], $fields[$column], $types[$column]);
+                    }
+                }
+                if (\count($payload) > 1 || isset($change['new'][$id])) {
+                    $rows[] = $link->payload($definition, $payload);
+                }
+            }
+            foreach ($ids as $id) {
+                // not there any more: rolled back to a savepoint if it was new, deleted otherwise
+                if (!isset($found[$id]) && !isset($change['new'][$id])) {
+                    $gone[(string) $id] = true;
+                }
+            }
+        }
+        $headers = ['fail-on-error' => 'true', 'sw-skip-trigger-flow' => 'true'];
+        foreach (array_chunk(array_map(static fn ($id): array => ['id' => (string) $id], array_keys($gone)), self::PAGE) as $chunk) {
+            Host::shop()->admin('POST', '/_action/sync', [['key' => 'delete', 'action' => 'delete', 'entity' => $entity, 'payload' => $chunk]], $headers);
+        }
+        foreach (array_chunk($rows, self::PAGE) as $chunk) {
+            Host::shop()->admin('POST', '/_action/sync', [['key' => 'write', 'action' => 'upsert', 'entity' => $entity, 'payload' => $chunk]], $headers);
+        }
+        if (Host::dev()) {
+            Host::log(sprintf("replica: the plugin's SQL on %s carried to the shop: %d row(s) deleted, %d written", $table, \count($gone), \count($rows)));
+        }
     }
 
     /** The database of the current shop. */
     private function enter(): void
     {
         $prefix = preg_replace('/[^A-Za-z0-9_]/', '_', (string) ($this->getParams()['zxPrefix'] ?? 'zx')) ?: 'zx';
-        $wanted = substr($prefix . '_' . strtolower((string) preg_replace('/[^A-Za-z0-9]/', '', Host::shop()->id)), 0, 64);
+        // one per app and shop: hosts of several apps may share a server, and each has its own tables and migrations
+        $app = substr(strtolower((string) preg_replace('/[^A-Za-z0-9]/', '', (string) (Host::$config['app'] ?? ''))), 0, 28);
+        $wanted = substr($prefix . '_' . ($app === '' ? '' : $app . '_') . strtolower((string) preg_replace('/[^A-Za-z0-9]/', '', Host::shop()->id)), 0, 64);
         if ($this->database === $wanted) {
             return;
         }
@@ -349,7 +560,30 @@ class Replica extends Connection
             $this->quiet = $quiet;
             Host::useBus($bus);
         }
+        $this->unbind();
         parent::executeStatement('SET FOREIGN_KEY_CHECKS = 1');
+    }
+
+    /**
+     * Foreign keys of the plugin's tables that point at a mirrored table go. They are not checked here
+     * (the rows are the shop's, and so is what happens to the rows that point at a deleted one), and
+     * they tie tables together where the mirror must not be tied: a transaction that read the plugin's
+     * table holds a lock on the name of every table its keys point at, and the mirror could not make
+     * such a table while that transaction is open. Keys between tables only the plugin knows stay.
+     */
+    private function unbind(): void
+    {
+        $registry = Registry::instance();
+        $keys = parent::executeQuery('SELECT table_name AS t, constraint_name AS k, referenced_table_name AS r FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE()')->fetchAllAssociative();
+        foreach ($keys as $key) {
+            if ($registry->has((string) $key['r']) || $registry->has((string) $key['t'])) {
+                try {
+                    parent::executeStatement(sprintf('ALTER TABLE `%s` DROP FOREIGN KEY `%s`', $key['t'], $key['k']));
+                } catch (\Throwable $e) {
+                    Host::log(sprintf('replica: the foreign key %s of %s stays: %s', $key['k'], $key['t'], substr($e->getMessage(), 0, 200)));
+                }
+            }
+        }
     }
 
     /** Bring one table up to date. */
@@ -442,6 +676,9 @@ class Replica extends Connection
             if (\is_array($column->getDefault())) {
                 $column->setDefault(null);             // a JSON field's default, as the schema builder gives it
             }
+            if (\is_string($column->getDefault()) && !mb_check_encoding($column->getDefault(), 'UTF-8')) {
+                $column->setDefault(null);             // bytes, as of a version id: MySQL does not take them as the text of a default
+            }
             if ($column->getType() instanceof \Doctrine\DBAL\Types\StringType && $column->getLength() === null) {
                 $column->setLength(255);               // the schema builder leaves some lengths open; MySQL needs one
             }
@@ -532,6 +769,40 @@ class Replica extends Connection
                 return $fetched;
             }
         }
+    }
+
+    /** A value as the column keeps it, as the API takes it. */
+    private static function decode(mixed $value, Field $field, string $type): mixed
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (\in_array($type, ['binary', 'varbinary'], true) && \is_string($value) && \strlen($value) === 16) {
+            return bin2hex($value);
+        }
+        if ($field instanceof BoolField) {
+            return (bool) $value;
+        }
+        if ($field instanceof IntField) {
+            return (int) $value;
+        }
+        if ($field instanceof FloatField) {
+            return (float) $value;
+        }
+        if ($type === 'json' || $field instanceof JsonField) {
+            $decoded = json_decode((string) $value, true);
+
+            return $decoded === null && strtolower(trim((string) $value)) !== 'null' ? $value : $decoded;
+        }
+        if (\in_array($type, ['datetime', 'timestamp'], true) && \is_string($value)) {
+            try {
+                return (new \DateTimeImmutable($value, new \DateTimeZone('UTC')))->format('Y-m-d\\TH:i:s.vP');
+            } catch (\Exception) {
+                return $value;
+            }
+        }
+
+        return $value;
     }
 
     /** A value as the API gives it, as the column keeps it. */

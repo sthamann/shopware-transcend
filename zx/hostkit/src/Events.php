@@ -13,9 +13,8 @@ use Shopware\Core\Framework\DataAbstractionLayer\Event\EntityWrittenEvent;
  * A webhook is an event that happened in the shop. It is built again as the event object the plugin's
  * subscribers were written for, and dispatched to them.
  *
- * Entity events (product.written, order.deleted) are rebuilt. Business events carry their data as
- * JSON and are handed to listeners under their name with that data; the event classes of Shopware's
- * own flows are not rebuilt yet.
+ * Entity events (product.written, order.deleted) are rebuilt. A sent mail is replayed from the shop's
+ * log (see Mails). The event classes of Shopware's other flows are not rebuilt yet.
  */
 final class Events
 {
@@ -44,6 +43,17 @@ final class Events
         }
         if (\in_array($name, ['app.installed', 'app.updated', 'app.activated'], true)) {
             Remote\SchemaLink::forget($shop->id);
+        }
+        if ($name === 'mail.sent' && Mails::wanted()) {
+            // The webhook carries no contents; the shop's log does (see Mails). The shop writes its log when
+            // its request is over, and it may be waiting for this answer: so the reading comes after it.
+            Host::later(static function () use ($shop): void {
+                Host::enter($shop);          // a process that serves many requests has left the shop by then
+                $count = Mails::replay($shop, 5);
+                Host::dev() && Host::log(sprintf('mail.sent arrived; %d mail(s) replayed.', $count));
+            });
+
+            return;
         }
         if ($dispatcher->hasListeners($name)) {
             Host::log(sprintf('%s arrived; the plugin listens to it, but its event class is not rebuilt from a webhook yet.', $name));

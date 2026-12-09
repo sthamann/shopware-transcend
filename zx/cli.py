@@ -13,7 +13,7 @@ from .cloud import project, summarise
 from .compile import compile_graph
 from .decompile import decompile
 from .report import conflicts, html_report, stats, text
-from .source import bundle_bytes, load, load_bundle, write, zip_bytes
+from .source import bundle_bytes, load, load_bundle, prune, write, zip_bytes
 from .verify import roundtrip
 
 
@@ -155,6 +155,8 @@ def cmd_host(a):
                                                         indent=1, ensure_ascii=False).encode("utf-8")
     write(base + ".host", host_files)
     write(base + ".host-app", app_files)
+    # what an earlier run generated and this one does not must go: the shop would install a stale script
+    stale = prune(base + ".host-app", app_files) + prune(base + ".host", host_files, ("runtime", "plugin", "public"))
     _save(base + ".host-app.zip", zip_bytes(app_files, info["app"]))
     _save(base + ".host-plan.json", json.dumps({"plan": plan, "routes": info["routes"], "entities": info["entities"],
                                                 "ticket": info["ticket"]}, indent=1).encode("utf-8"))
@@ -187,6 +189,8 @@ def cmd_host(a):
             if not u.get("servedBy"):
                 print("  no bus hook   %s (%s)" % (u["hook"], u["handler"].split(":", 1)[1]))
     print("  written       %s.host/  %s.host-app/  %s.host-app.zip" % (base, base, base))
+    if stale:
+        print("  removed       %d file(s) of an earlier run that are not generated any more" % len(stale))
     print("  next          in %s.host: php runtime/bin/zx link" % base)
     return 1 if any(d["level"] == "error" for d in info["diagnostics"]) else 0
 

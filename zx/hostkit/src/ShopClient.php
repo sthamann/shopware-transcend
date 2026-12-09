@@ -27,6 +27,12 @@ final class ShopClient
     }
 
     /** The address the shop gave. Links for customers are built from this. */
+    /** When the app was registered in this shop (Unix time), if the record says. */
+    public function registered(): ?int
+    {
+        return isset($this->record['registered']) ? (int) $this->record['registered'] : null;
+    }
+
     public function publicUrl(): string
     {
         return rtrim((string) $this->record['shopUrl'], '/');

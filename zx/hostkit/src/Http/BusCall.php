@@ -188,6 +188,9 @@ final class BusCall
             throw new Refused(404, 'The plugin has no service ' . $service . '.');
         }
         $object = $linker->get($service);
+        if ($object instanceof \Shopware\Core\Content\Mail\Service\AbstractMailSender || \Zx\Host\Mails::event((string) ($hook['event'] ?? ''))) {
+            \Zx\Host\Mails::live(Host::shop());      // the shop delivers its mails to the plugin itself: no replay from its log
+        }
         $roots = &$channel->roots;
         switch ($hook['hook'] ?? null) {
             case 'cart.process':
