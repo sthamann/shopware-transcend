@@ -11,7 +11,11 @@ use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
  */
 final class NullExtension implements ExtensionInterface
 {
-    public function __construct(private readonly string $alias)
+    /** The XML namespaces of bundles whose alias is not the last part of it. */
+    private const NAMESPACES = ['framework' => 'http://symfony.com/schema/dic/symfony'];
+
+    /** @param ?string $namespace the XML namespace a service file names the bundle by, where it is known */
+    public function __construct(private readonly string $alias, private readonly ?string $namespace = null)
     {
     }
 
@@ -21,7 +25,8 @@ final class NullExtension implements ExtensionInterface
 
     public function getNamespace(): string
     {
-        return 'http://zx.invalid/schema/' . $this->alias;
+        // as Symfony's bundles name theirs: an XML service file finds the bundle by this, not by the alias
+        return $this->namespace ?? self::NAMESPACES[$this->alias] ?? 'http://symfony.com/schema/dic/' . $this->alias;
     }
 
     public function getXsdValidationBasePath(): string|false

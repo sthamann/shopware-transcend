@@ -230,16 +230,121 @@ def twig_constants(text):
     return out
 
 
+
+
+def constant_values(index):
+    """{"Fq\\Class::NAME": value} of the classes in `index` (fqcn -> (path, class, file)), for the values that
+    can be known without running PHP: a literal, another constant (`self::A`, one of a parent or of an
+    interface), and strings joined with a dot. An enum's case counts with its value."""
+    out, busy = {}, set()
+
+    def owner(fq, name, seen=()):
+        """The class that declares the constant: the class itself, a parent, an interface."""
+        if fq in seen or fq not in index:
+            return None
+        cls = index[fq][1]
+        if name in cls.consts:
+            return fq
+        for up in list(cls.extends) + list(cls.implements):
+            found = owner(index[fq][2].resolve(up) if up not in index else up, name, seen + (fq,))
+            if found:
+                return found
+        return None
+
+    def ref(fq, text):
+        """'self::A' or 'Other::A', as written in class fq -> value."""
+        head, _, name = text.partition("::")
+        if not name:
+            return None
+        target = fq if head.lower() in ("self", "static") else index[fq][2].resolve(head)
+        if head.lower() == "parent":
+            target = next((index[fq][2].resolve(u) if u not in index else u for u in index[fq][1].extends), None)
+        if target and name == "class":
+            return target.lstrip("\\")              # `X::class`: the class's name, as Symfony names its event
+        at = owner(target, name) if target else None
+        if at:
+            return value(at, name)
+        # one of Shopware's own (`ProductEvents::PRODUCT_WRITTEN_EVENT`), where its value is known
+        known = (sw.symbols().get("eventConstants") or {}).get("%s::%s" % (target, name)) if target else None
+        return known if isinstance(known, str) else None
+
+    def joined(fq, toks):
+        """'a' . self::B . 'c' -> the string, where every part is a string, a whole number or a constant."""
+        parts, i, n = [], 0, len(toks)
+        while i < n:
+            t, v = toks[i]
+            if t == "str":
+                got, i = v, i + 1
+            elif t == "num" and re.fullmatch(r"\d+", v):
+                got, i = v, i + 1
+            elif t == "id" and i + 2 < n and toks[i + 1] == ("op", "::") and toks[i + 2][0] == "id":
+                got, i = ref(fq, v + "::" + toks[i + 2][1]), i + 3
+            else:
+                return None
+            if isinstance(got, bool) or not isinstance(got, (str, int)):
+                return None
+            parts.append(str(got))
+            if i < n:
+                if toks[i] != ("op", "."):
+                    return None
+                i += 1
+        return "".join(parts) if len(parts) > 1 else None
+
+    def value(fq, name):
+        key = fq + "::" + name
+        if key in out or key in busy:
+            return out.get(key)
+        busy.add(key)
+        raw, got = index[fq][1].consts[name], None
+        if isinstance(raw, (str, int, float, bool)):
+            got = raw
+        elif isinstance(raw, dict) and raw.get("$const") and "$expr" not in raw:
+            got = ref(fq, raw["$const"])
+        elif isinstance(raw, dict) and ("$concat" in raw or isinstance(raw.get("$expr"), str)):
+            got = joined(fq, index[fq][1].const_tokens.get(name) or [])
+        busy.discard(key)
+        if got is not None:
+            out[key] = got
+        return got
+
+    for fq in index:
+        for name in index[fq][1].consts:
+            try:
+                value(fq, name)
+            except (KeyError, RecursionError):
+                pass
+    # a constant read through a class that inherits it: 'Child::NAME' where the parent declares NAME
+    for fq in index:
+        seen, todo = set(), list(index[fq][1].extends) + list(index[fq][1].implements)
+        while todo:
+            up = todo.pop()
+            up = up if up in index else index[fq][2].resolve(up)
+            if up in seen or up not in index:
+                continue
+            seen.add(up)
+            for name in index[up][1].consts:
+                if up + "::" + name in out:
+                    out.setdefault(fq + "::" + name, out[up + "::" + name])
+            todo += list(index[up][1].extends) + list(index[up][1].implements)
+    return out
+
+
 def inline_constants(text, values):
     """Replace constant('Class::NAME') by the value where `values` has one. -> (text, how many replaced)"""
     count = [0]
 
     def put(m):
         value = values.get(_constant_name(m.group(2)))
-        if not isinstance(value, str):
+        if isinstance(value, bool):
+            value = "true" if value else "false"
+        elif isinstance(value, (int, float)):
+            value = repr(value)
+        elif isinstance(value, str):
+            value = "'%s'" % value.replace("\\", "\\\\").replace("'", "\\'")
+        else:
             return m.group(0)
         count[0] += 1
-        return "'%s'" % value.replace("\\", "\\\\").replace("'", "\\'")
+        return value
     return _TWIG_CONSTANT.sub(put, text), count[0]
 
 
@@ -685,41 +790,8 @@ def _lift_plugin(ctx):
         scanned.append((path, pf))
         for cls in pf.classes:
             index.setdefault(cls.fqcn, (path, cls, pf))
-    consts = {}
-    for fq, (_, cls, _) in index.items():
-        for k, v in cls.consts.items():
-            if isinstance(v, str):
-                consts[fq + "::" + k] = v
-    # constants joined of others (`'core.captchas.' . self::NAME . '.config'`), as far as they resolve
-    for _ in range(4):
-        grew = False
-        for fq, (_, cls, pf) in index.items():
-            for k, v in cls.consts.items():
-                if fq + "::" + k in consts or not (isinstance(v, dict) and ("$concat" in v or "$const" in v)):
-                    continue
-                out = []
-                for part in v["$concat"] if "$concat" in v else [v]:
-                    if isinstance(part, (str, int)):
-                        out.append(str(part))
-                        continue
-                    c = const_name(part) or ""
-                    holder, _, member = c.rpartition("::")
-                    owner = fq if holder.lower() in ("self", "static") else pf.resolve(holder)
-                    if member == "class":
-                        out.append(owner.lstrip("\\"))     # `X::class`: the class's name, as Symfony names its event
-                        continue
-                    ref = owner + "::" + member
-                    known = (sw.symbols().get("eventConstants") or {}).get(ref)
-                    if ref not in consts and not isinstance(known, str):
-                        out = None
-                        break
-                    out.append(consts.get(ref, known))
-                if out is not None:
-                    consts[fq + "::" + k] = "".join(out)
-                    grew = True
-        if not grew:
-            break
-    ctx.own_entities = set(v for k, v in consts.items() if k.endswith("::ENTITY_NAME"))
+    consts = constant_values(index)
+    ctx.own_entities = set(v for k, v in consts.items() if k.endswith("::ENTITY_NAME") and isinstance(v, str))
     ctx.constants = consts
     # Service definitions written in PHP or YAML: read first, they decide roles.
     for path, pf in list(scanned):
@@ -886,9 +958,13 @@ def _php_node(ctx, path, pf, index, consts, plugin_class):
             node.dep("class:" + b)
     if plugin_class and cls.fqcn == plugin_class:
         roles.append("plugin-class")
-    for name, _ in cls.attrs:
+    declared = None      # the arguments of #[Entity('name')]: the class is its own entity definition
+    for name, args in cls.attrs:
         if name.split("\\")[-1] in ROLE_BY_ATTR:
             roles.append(ROLE_BY_ATTR[name.split("\\")[-1]])
+        if pf.resolve(name) == _ATTRIBUTE + "Entity":
+            roles.append("entity-definition")
+            declared = args
     repos, explicit = set(), False
     if cls.fqcn in ctx.di:
         cfg["di"] = ctx.di[cls.fqcn]
@@ -916,7 +992,7 @@ def _php_node(ctx, path, pf, index, consts, plugin_class):
         for r in routes:
             node.effect("route:define:" + r["path"])
     if roles and roles[0] in ("entity-definition", "entity-translation", "entity-mapping"):
-        cfg["entity"] = _entity(cls, pf, consts)
+        cfg["entity"] = _attribute_entity(cls, pf, declared, consts) if declared is not None else _entity(cls, pf, consts)
         if cfg["entity"].get("name"):
             node.effect("dal:define:" + cfg["entity"]["name"])
     if "entity-extension" in roles:
@@ -1071,7 +1147,7 @@ def _event_name(key, cls, pf, consts, owner=None, index=None):
         if short in EVENT_CLASSES:
             return EVENT_CLASSES[short], "known-class"
         return "class:" + fq, "class"
-    if fq + "::" + member in consts:
+    if isinstance(consts.get(fq + "::" + member), str):
         return consts[fq + "::" + member], "constant"
     known = (sw.symbols().get("eventConstants") or {}).get(fq + "::" + member)
     if isinstance(known, str):
@@ -1143,7 +1219,7 @@ def _field_name(text, pf, consts, own=None):
         return text
     owner, member = text.rsplit("::", 1)
     fq = own if own and owner.lower() in ("self", "static") else pf.resolve(owner)
-    if fq + "::" + member in (consts or {}):
+    if isinstance((consts or {}).get(fq + "::" + member), str):
         return consts[fq + "::" + member]
     return _entity_guess(fq) if member == "ENTITY_NAME" else text
 
@@ -1179,6 +1255,85 @@ def _entity(cls, pf, consts):
             name = consts.get(fq + "::" + member)
     return {"name": name if isinstance(name, str) else None,
             "fields": _fields(cls.methods.get("defineFields"), pf, consts, cls.fqcn)}
+
+
+_ATTRIBUTE = "Shopware\\Core\\Framework\\DataAbstractionLayer\\Attribute\\"
+_ATTRIBUTE_TYPE = {"UUID": "IdField", "STRING": "StringField", "TEXT": "LongTextField", "INT": "IntField", "FLOAT": "FloatField",
+                   "BOOL": "BoolField", "DATETIME": "DateTimeField", "DATE": "DateField", "JSON": "JsonField", "PRICE": "PriceField",
+                   "EMAIL": "EmailField"}
+_ATTRIBUTE_ASSOC = {"ManyToOne": "ManyToOneAssociationField", "OneToOne": "OneToOneAssociationField",
+                    "OneToMany": "OneToManyAssociationField", "ManyToMany": "ManyToManyAssociationField"}
+
+
+def _snake(name):
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
+
+
+def _attribute_entity(cls, pf, declared, consts):
+    """An entity declared with attributes (#[Entity('name')] on the class, #[Field], #[ForeignKey], #[ManyToOne]
+    on its properties), in the terms of a definition class: the same fields defineFields() would list.
+    A reference names an entity, not a class: "entity:customer"."""
+    def arg(args, key, position=None):
+        for k, v in args:
+            if k == key:
+                return v
+        plain = args.positional()
+        return plain[position] if position is not None and position < len(plain) else None
+
+    def text(v):
+        if isinstance(v, str):
+            return v
+        c = const_name(v)
+        if c and "::" in c:
+            owner, member = c.rsplit("::", 1)
+            fq = cls.fqcn if owner.lower() in ("self", "static") else pf.resolve(owner)
+            return consts.get(fq + "::" + member) if isinstance(consts.get(fq + "::" + member), str) else None
+        return None
+
+    fields = []
+    for prop, info in cls.props.items():
+        attrs = dict((pf.resolve(name)[len(_ATTRIBUTE):], args) for name, args in info["attrs"]
+                     if pf.resolve(name).startswith(_ATTRIBUTE))
+        if not attrs:
+            continue
+        flags = []
+        if "PrimaryKey" in attrs:
+            flags.append("PrimaryKey")
+        if "PrimaryKey" in attrs or "Required" in attrs or (not info["nullable"] and not set(attrs) & set(_ATTRIBUTE_ASSOC)):
+            flags.append("Required")
+        field = None
+        for short, kind in _ATTRIBUTE_ASSOC.items():
+            if short in attrs:
+                target = text(arg(attrs[short], "entity", 0))
+                field = {"type": kind, "storage": prop, "refs": ["entity:" + target] if target else []}
+                if short in ("ManyToOne", "OneToOne"):
+                    field["property"] = text(arg(attrs[short], "column")) or _snake(prop) + "_id"
+                elif short == "OneToMany":
+                    field["property"] = text(arg(attrs[short], "ref", 1)) or ""
+                if arg(attrs[short], "api") is True:
+                    flags.append("ApiAware")
+        if field is None and "ForeignKey" in attrs:
+            target = text(arg(attrs["ForeignKey"], "entity", 0))
+            field = {"type": "FkField", "storage": _snake(prop), "property": prop, "refs": ["entity:" + target] if target else []}
+        elif field is None and "Translations" in attrs:
+            field = {"type": "TranslationsAssociationField", "storage": prop}
+        elif field is None and "CustomFields" in attrs:
+            field = {"type": "CustomFields", "storage": _snake(prop), "property": prop}
+        elif field is None and "Field" in attrs:
+            kind = const_name(arg(attrs["Field"], "type", 0)) or ""
+            kind = kind.rsplit("::", 1)[-1] if "::" in kind else text(arg(attrs["Field"], "type", 0)) or ""
+            field = {"type": _ATTRIBUTE_TYPE.get(kind.upper(), "%sField" % kind.title().replace("_", "")),
+                     "storage": _snake(prop), "property": prop}
+            if arg(attrs["Field"], "api") is True:
+                flags.append("ApiAware")
+            if arg(attrs["Field"], "translated") is True:
+                flags.append("Translated")
+        if field is None:
+            continue
+        if flags:
+            field["flags"] = flags
+        fields.append(field)
+    return {"name": text(arg(declared, "name", 0)), "fields": fields, "attribute": True}
 
 
 # == everything else ==========================================================

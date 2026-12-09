@@ -23,6 +23,21 @@ final class Cli
     public static function run(array $argv): int
     {
         $command = $argv[1] ?? 'link';
+        // A class PHP refuses to declare (a method whose signature no longer fits its parent in this Shopware)
+        // ends the process; no exception comes by. Say what it means before going.
+        register_shutdown_function(static function () use ($command, $argv): void {
+            $last = error_get_last();
+            if ($last === null || !\in_array($last['type'], [\E_ERROR, \E_COMPILE_ERROR, \E_CORE_ERROR], true)) {
+                return;
+            }
+            $message = sprintf('The plugin does not load with Shopware %s on PHP %s: %s (%s:%d). A shop of that version cannot load this class either: the plugin is written for another version.',
+                \Composer\InstalledVersions::getPrettyVersion('shopware/core') ?? '?', \PHP_VERSION, strtok($last['message'], "\n"),
+                str_replace(Host::$root . '/', '', $last['file']), $last['line']);
+            if ($command === 'link' && \in_array('--json', $argv, true)) {
+                echo json_encode(['fatal' => $message], \JSON_UNESCAPED_SLASHES), "\n";
+            }
+            fwrite(\STDERR, $message . "\n");
+        });
         try {
             return match ($command) {
                 'link' => self::link(\in_array('--json', $argv, true)),
@@ -38,6 +53,11 @@ final class Cli
                 'call' => self::call($argv[2] ?? '', $argv[3] ?? 'GET', $argv[4] ?? '/', $argv[5] ?? ''),
                 default => self::usage(),
             };
+        } catch (\ParseError $e) {
+            fwrite(\STDERR, sprintf("PHP %s cannot read %s:%d: %s. The plugin is written for a newer PHP.\n", \PHP_VERSION,
+                str_replace(Host::$root . '/', '', $e->getFile()), $e->getLine(), $e->getMessage()));
+
+            return 1;
         } catch (\Throwable $e) {
             fwrite(\STDERR, $e::class . ': ' . $e->getMessage() . "\n" . (Host::dev() ? $e->getTraceAsString() . "\n" : ''));
 

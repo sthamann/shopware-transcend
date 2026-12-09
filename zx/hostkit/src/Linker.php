@@ -21,6 +21,8 @@ use Symfony\Component\DependencyInjection\Compiler\CheckReferenceValidityPass;
 use Symfony\Component\DependencyInjection\Compiler\CheckTypeDeclarationsPass;
 use Symfony\Component\DependencyInjection\Compiler\DefinitionErrorExceptionPass;
 use Symfony\Component\DependencyInjection\Compiler\RemoveUnusedDefinitionsPass;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
@@ -76,6 +78,9 @@ final class Linker
     /** @var array<string, string> the plugin's decorators -> the service of the shop each wraps */
     private array $decorators = [];
 
+    /** @var array<class-string, true> compiler passes of the plugin that are in the container */
+    private array $passes = [];
+
     public function __construct()
     {
         $this->build();
@@ -130,8 +135,9 @@ final class Linker
             'messenger.default_bus' => [Remote\Bus::class, [MessageBusInterface::class, 'messenger.bus.shopware', 'messenger.bus.default']],
             SystemConfigService::class => [Remote\SystemConfig::class, []],
             CartService::class => [Remote\Cart::class, []],
-            'cache.object' => [\Symfony\Component\Cache\Adapter\ArrayAdapter::class, [\Symfony\Contracts\Cache\CacheInterface::class,
-                \Psr\Cache\CacheItemPoolInterface::class, \Symfony\Component\Cache\Adapter\AdapterInterface::class]],
+            'cache.object' => [Remote\Cache::class, [\Symfony\Contracts\Cache\CacheInterface::class, \Symfony\Contracts\Cache\TagAwareCacheInterface::class,
+                \Psr\Cache\CacheItemPoolInterface::class, \Symfony\Component\Cache\Adapter\AdapterInterface::class,
+                \Symfony\Component\Cache\Adapter\TagAwareAdapterInterface::class]],
             'http_client' => [\Symfony\Component\HttpClient\CurlHttpClient::class, [\Symfony\Contracts\HttpClient\HttpClientInterface::class]],
             \Shopware\Core\Framework\DataAbstractionLayer\Write\EntityWriter::class => [Remote\Writer::class, [\Shopware\Core\Framework\DataAbstractionLayer\Write\EntityWriterInterface::class]],
             \Shopware\Core\System\StateMachine\StateMachineRegistry::class => [Remote\StateMachine::class, []],
@@ -149,7 +155,18 @@ final class Linker
             'kernel.plugin_dir' => $plugin, 'kernel.bundles' => [], 'kernel.charset' => 'UTF-8', 'migration.directories' => [],
             'shopware.filesystem.public' => [], 'shopware.filesystem.private' => [],
             // where the shop's public files are served from, if not from the shop itself: a setting of the shop, not known here
-            'shopware.filesystem.public.url' => ''] as $name => $value) {
+            'shopware.filesystem.public.url' => '', 'shopware.filesystem.theme.url' => '', 'shopware.filesystem.asset.url' => '',
+            'shopware.filesystem.sitemap.url' => '',
+            // settings of the shop's kernel and of its search: a plugin's services read them as parameters
+            'kernel.shopware_version_revision' => '', 'kernel.build_dir' => Host::var('cache'), 'kernel.runtime_environment' => 'prod',
+            'kernel.container_class' => 'ZxHostContainer', 'kernel.default_locale' => 'en-GB', 'kernel.enabled_locales' => [],
+            'kernel.http_method_override' => true, 'kernel.trusted_hosts' => [], 'kernel.error_controller' => 'error_controller',
+            'kernel.shopware_core_dir' => \dirname((string) (new \ReflectionClass(\Shopware\Core\Framework\Framework::class))->getFileName(), 2),
+            'instance_id' => hash('sha256', 'zx-host' . Host::$root),
+            'elasticsearch.enabled' => false, 'elasticsearch.indexing_enabled' => false, 'elasticsearch.index_prefix' => 'sw',
+            'elasticsearch.indexing_batch_size' => 100, 'elasticsearch.hosts' => '', 'elasticsearch.throw_exception' => false,
+            'elasticsearch.administration.enabled' => false, 'elasticsearch.administration.hosts' => '',
+            'elasticsearch.administration.index_prefix' => 'sw-admin', 'elasticsearch.administration.refresh_indices' => false] as $name => $value) {
             $c->setParameter($name, $value);
         }
         $c->registerForAutoconfiguration(EventSubscriberInterface::class)->addTag('kernel.event_subscriber');
@@ -181,10 +198,13 @@ final class Linker
                 $this->load($c, $plugin, $bundles);
                 break;
             } catch (\Throwable $e) {
-                if (!preg_match('/configuration for "([^"]+)"/', $e->getMessage(), $m) || \in_array($m[1], $bundles, true)) {
+                if (!preg_match('/configuration for "([^":]+)(?::[^"]*)?"/', $e->getMessage(), $m) || \in_array($m[1], $bundles, true)) {
                     throw $e;
                 }
                 $bundles[] = $m[1];
+                if (preg_match('/Looked for namespace "([^"]+)"/', $e->getMessage(), $ns)) {
+                    $c->registerExtension(new NullExtension($m[1], $ns[1]));       // an XML file names the bundle by its namespace
+                }
             }
         }
         foreach ($c->getExtensions() as $alias => $_) {
@@ -205,12 +225,17 @@ final class Linker
                 $problem = $e->getMessage();
             }
             if ($problem !== null) {
-                $this->broken[$id] = ['class' => (string) $class, 'state' => 'unlinked', 'needs' => [],
-                    'error' => $problem . '. Is a package of the plugin\'s composer.json missing? Run composer install in the host.'];
+                $this->broken[$id] = ['class' => (string) $class, 'state' => 'unlinked', 'needs' => [], 'error' => $problem . '. ' . self::whyMissing($problem)];
                 $c->removeDefinition($id);
                 continue;
             }
             $this->own[$id] = true;
+        }
+
+        // -- the plugin class itself, where a service asks for it: the shop's kernel makes it with these two
+        $plugin = (string) (Host::$config['plugin']['class'] ?? '');
+        if ($plugin !== '' && $c->hasDefinition($plugin) && $c->getDefinition($plugin)->getArguments() === []) {
+            $c->getDefinition($plugin)->setAutowired(false)->setArguments([true, Host::$root . '/plugin']);
         }
 
         // -- the plugin's entities join Shopware's ---------------------------------
@@ -219,6 +244,17 @@ final class Linker
             $class = $definition->getClass() ?: $id;
             if (!$definition->isAbstract() && \is_string($class) && class_exists($class) && is_subclass_of($class, EntityDefinition::class)) {
                 $registry->add($class);
+            }
+            if (\is_string($class) && class_exists($class) && $this->mine($class)
+                && (new \ReflectionClass($class))->getAttributes(\Shopware\Core\Framework\DataAbstractionLayer\Attribute\Entity::class) !== []) {
+                // an entity declared with attributes: its definition is made from them, and is a service by its name
+                foreach ($registry->addAttribute($class) as $entity) {
+                    $c->register($entity . '.definition', EntityDefinition::class)->setFactory([new Reference(DefinitionInstanceRegistry::class), 'getByEntityName'])
+                        ->setArguments([$entity])->setPublic(true);
+                    $this->answers[$entity . '.definition'] = 'remote';
+                }
+                unset($this->own[$id]);                    // the entity class itself is data, not a service
+                $c->removeDefinition($id);
             }
         }
 
@@ -290,9 +326,37 @@ final class Linker
             }
         }
 
+        // -- cache pools the plugin sets up in the framework's configuration: the host keeps each (Remote\Cache)
+        foreach ($c->getExtensionConfig('framework') as $config) {
+            foreach (array_keys((array) ($config['cache']['pools'] ?? [])) as $pool) {
+                if (\is_string($pool) && !$c->has($pool)) {
+                    $c->register($pool, Remote\Cache::class)->setArguments([$pool])->setPublic(true);
+                    $this->answers[$pool] = 'remote';
+                }
+            }
+        }
+        // -- an alias of the plugin for a service of the shop
+        foreach ($c->getAliases() as $id => $alias) {
+            if (!$c->has((string) $alias) && !$this->answer((string) $alias, 0)) {
+                $c->removeAlias($id);
+                $this->notes[] = sprintf("The plugin names %s by the alias %s. The host has no answer for that service; the alias is left out.", (string) $alias, $id);
+            }
+        }
+
         // -- everything else the plugin asks for: a copy where Shopware's class needs nothing, else a trap
+        $roots = [];                                       // what the shop reaches from outside: public, or found by a tag
         foreach (array_keys($this->own) as $id) {
             $definition = $c->getDefinition($id);
+            if ($definition->isPublic() || array_diff(array_keys($definition->getTags()), ['container.excluded']) !== []) {
+                $roots[$id] = true;
+            }
+            foreach ($definition->getBindings() as $bound) {
+                // what `bind` hands to a named argument: a service of the shop needs an answer too
+                $value = $bound->getValues()[0] ?? null;
+                if ($value instanceof Reference && !$c->has((string) $value)) {
+                    $this->answer((string) $value, 0);
+                }
+            }
             $definition->setPublic(true);
             $class = $definition->getClass() ?: $id;
             $loadable = !$definition->isAbstract() && \is_string($class) && class_exists($class);
@@ -378,8 +442,8 @@ final class Linker
         $c->compile();
 
         $this->report = $this->broken;
-        $used = [];                                        // ids some other service asks for
-        foreach ($c->getDefinitions() as $definition) {
+        $uses = [];                                        // id -> the ids of the services it asks for
+        foreach ($c->getDefinitions() as $from => $definition) {
             $stack = [$definition->getArguments(), $definition->getProperties(), $definition->getMethodCalls()];
             while ($stack !== []) {
                 foreach ((array) array_pop($stack) as $value) {
@@ -388,7 +452,7 @@ final class Linker
                         while ($c->hasAlias($target)) {
                             $target = (string) $c->getAlias($target);
                         }
-                        $used[$target] = true;
+                        $uses[$from][$target] = true;
                     } elseif (\is_array($value)) {
                         $stack[] = $value;
                     } elseif ($value instanceof \Symfony\Component\DependencyInjection\Argument\ArgumentInterface) {
@@ -411,7 +475,8 @@ final class Linker
             }
             $entry = ['class' => $class, 'state' => 'linked', 'needs' => []];
             $given = $definition->getArguments();
-            foreach ((new \ReflectionClass($class))->getConstructor()?->getParameters() ?? [] as $parameter) {
+            // a service a factory makes gets what the factory gives it: its constructor is the factory's business
+            foreach ($definition->getFactory() !== null ? [] : ((new \ReflectionClass($class))->getConstructor()?->getParameters() ?? []) as $parameter) {
                 $type = $parameter->getType();
                 $name = $type instanceof \ReflectionNamedType ? $type->getName() : (string) $type;
                 $argument = $given[$parameter->getPosition()] ?? $given['$' . $parameter->getName()] ?? null;
@@ -421,7 +486,11 @@ final class Linker
                     while ($c->hasAlias($target)) {
                         $target = (string) $c->getAlias($target);
                     }
-                    $how = $this->answers[$target] ?? $this->answers[(string) $argument] ?? (isset($this->own[$target]) ? 'plugin' : ($c->has($target) ? 'copy' : 'missing'));
+                    $how = $this->answers[$target] ?? $this->answers[(string) $argument] ?? (isset($this->own[$target]) || ($c->hasDefinition($target) && $this->mine((string) $c->getDefinition($target)->getClass())) ? 'plugin' : ($c->has($target) ? 'copy' : 'missing'));
+                    if ($how === 'missing' && $c->has($target)) {
+                        // made after it was asked for: by a compiler pass of the plugin
+                        $how = $c->hasDefinition($target) && $this->mine((string) $c->getDefinition($target)->getClass()) ? 'plugin' : 'copy';
+                    }
                     if (str_ends_with($target, '.inner') && isset($this->decorators[$id])) {
                         $how = $this->answers[$this->decorators[$id]] ?? $how;    // what the decorator wraps here
                     }
@@ -439,13 +508,33 @@ final class Linker
                 }
             }
             if ($definition->hasErrors() || \in_array('missing', $entry['needs'], true)) {
-                if ($definition->getTags() === [] && !isset($used[$id])) {
-                    continue;      // a class swept up by a resource glob (a DTO, the plugin class): nobody asks for it as a service
-                }
                 $entry['state'] = 'unlinked';
                 $entry['error'] = $definition->getErrors()[0] ?? 'an argument of the constructor has no answer';
+                $failed[$id] = true;
+            }
+            if (!isset($roots[$id]) && (is_subclass_of($class, \Symfony\Bundle\FrameworkBundle\Controller\AbstractController::class)
+                || array_diff(array_keys($definition->getTags()), ['container.excluded']) !== [])) {
+                $roots[$id] = true;                        // a controller, or what autoconfiguration tagged
             }
             $this->report[$id] = $entry;
+        }
+        // A class swept up by a resource glob (a DTO, a message, the plugin class) is no service: nothing the
+        // shop reaches asks for it. Nor is one that only such classes ask for. Symfony drops them unseen, and
+        // with them the complaint that they cannot be built.
+        $reached = $roots;
+        for ($queue = array_keys($roots); $queue !== [];) {
+            $from = array_pop($queue);
+            foreach ($uses[$from] ?? [] as $target => $_) {
+                if (!isset($reached[$target])) {
+                    $reached[$target] = true;
+                    $queue[] = $target;
+                }
+            }
+        }
+        foreach (array_keys($failed ?? []) as $id) {
+            if (!isset($reached[$id])) {
+                unset($this->report[$id]);
+            }
         }
         $this->subscribe();
     }
@@ -496,6 +585,17 @@ final class Linker
         return $found;
     }
 
+    /** Why a class a service needs is not there: a package that is not installed, or a Shopware of another version. */
+    private static function whyMissing(string $problem): string
+    {
+        if (preg_match('/(?:Class|Interface|Trait|class) "?((?:Shopware|Symfony)\\\\[A-Za-z0-9_\\\\]+)"? (?:not found|does not exist)/', $problem, $m)) {
+            return sprintf('Shopware %s, which this host runs with, has no %s: the plugin is written for another version of Shopware.',
+                \Composer\InstalledVersions::getPrettyVersion('shopware/core') ?? '', $m[1]);
+        }
+
+        return 'Is a package of the plugin\'s composer.json missing? Run composer install in the host.';
+    }
+
     /**
      * A service the shop can run for the app: Shopware's own, not the database, not a repository (those
      * go through the Admin API with the app's rights), not the kernel. The shop decides again (ServicePolicy).
@@ -529,7 +629,7 @@ final class Linker
     /** Classes the plugin's service file sweeps up that are data, not services: events, entities, structs. */
     private static function data(string $class): bool
     {
-        foreach ([\Shopware\Core\Framework\Struct\Struct::class, \Throwable::class, \Symfony\Contracts\EventDispatcher\Event::class,
+        foreach ([\Shopware\Core\Framework\Struct\Struct::class, \Throwable::class, \Symfony\Contracts\EventDispatcher\Event::class, \Symfony\Component\HttpKernel\Bundle\Bundle::class,
             \Shopware\Core\Framework\Event\ShopwareEvent::class, \Shopware\Core\Framework\MessageQueue\ScheduledTask\ScheduledTask::class] as $base) {
             if (is_a($class, $base, true)) {
                 return true;
@@ -631,8 +731,38 @@ final class Linker
                             $c->prependExtensionConfig($alias, $config);
                         }
                     }
+                    // Its compiler passes run on the real container, where the services are: one that builds
+                    // services from tags (a chain per payment method) makes them here as in the shop. A pass
+                    // that reaches for a service only the shop has fails alone and is noted.
+                    $passes = $scratch->getCompilerPassConfig();
+                    foreach ([PassConfig::TYPE_BEFORE_OPTIMIZATION => $passes->getBeforeOptimizationPasses(), PassConfig::TYPE_OPTIMIZE => $passes->getOptimizationPasses(),
+                        PassConfig::TYPE_BEFORE_REMOVING => $passes->getBeforeRemovingPasses(), PassConfig::TYPE_REMOVE => $passes->getRemovingPasses(),
+                        PassConfig::TYPE_AFTER_REMOVING => $passes->getAfterRemovingPasses()] as $when => $list) {
+                        foreach ($list as $pass) {
+                            if (str_starts_with($pass::class, 'Symfony\\') || isset($this->passes[$pass::class])) {
+                                continue;
+                            }
+                            $this->passes[$pass::class] = true;
+                            $notes = &$this->notes;
+                            $c->addCompilerPass(new class($pass, $notes) implements CompilerPassInterface {
+                                /** @param list<string> $notes */
+                                public function __construct(private readonly CompilerPassInterface $pass, private array &$notes)
+                                {
+                                }
+
+                                public function process(ContainerBuilder $container): void
+                                {
+                                    try {
+                                        $this->pass->process($container);
+                                    } catch (\Throwable $e) {
+                                        $this->notes[] = sprintf('The compiler pass %s could not run outside the shop (%s).', $this->pass::class, $e->getMessage());
+                                    }
+                                }
+                            }, $when);
+                        }
+                    }
                 } catch (\Throwable $e) {
-                    if (preg_match('/configuration for "([^"]+)"/', $e->getMessage(), $m) && !\in_array($m[1], $bundles, true)) {
+                    if (preg_match('/configuration for "([^":]+)(?::[^"]*)?"/', $e->getMessage(), $m) && !\in_array($m[1], $bundles, true)) {
                         throw $e;                       // a bundle without a stand-in yet: build() learns it and loads again
                     }
                     $this->notes[] = sprintf('%s::build() could not run outside the shop (%s); only Resources/config/services.* was loaded.', $class, $e->getMessage());
@@ -648,9 +778,17 @@ final class Linker
         if ($c->has($type)) {
             return true;
         }
+        $plugin = (string) (Host::$config['plugin']['class'] ?? '');
+        if ($plugin !== '' && \in_array($type, [$plugin, \Shopware\Core\Framework\Plugin::class], true) && class_exists($plugin)) {
+            // the plugin class: what the shop's kernel would hand out, active and at its path
+            $c->register($type, $plugin)->setArguments([true, Host::$root . '/plugin'])->setPublic(true);
+            $this->answers[$type] = 'plugin';
+
+            return true;
+        }
         $local = match (true) {
             // handing a request on: the plugin's own routes here, the rest to the shop's Admin API
-            \in_array($type, ['http_kernel', \Symfony\Component\HttpKernel\HttpKernelInterface::class, \Symfony\Component\HttpKernel\KernelInterface::class], true)
+            \in_array($type, ['http_kernel', 'kernel', \Symfony\Component\HttpKernel\HttpKernelInterface::class, \Symfony\Component\HttpKernel\KernelInterface::class], true)
                 => (new Definition(Remote\Kernel::class)),
             $type === 'services_resetter' || $type === \Symfony\Contracts\Service\ResetInterface::class
                 => (new Definition(Remote\Resetter::class)),
@@ -666,6 +804,22 @@ final class Linker
         };
         if ($local !== null) {
             $c->setDefinition($type, $local->setPublic(true));
+            $this->answers[$type] = 'remote';
+
+            return true;
+        }
+        if (str_starts_with($type, 'cache.') || \in_array($type, [\Symfony\Contracts\Cache\TagAwareCacheInterface::class, \Symfony\Component\Cache\Adapter\TagAwareAdapterInterface::class], true)) {
+            // a pool of the shop's cache: the host keeps one of that name, on disk, per shop (Remote\Cache)
+            $c->register($type, Remote\Cache::class)->setArguments([str_starts_with($type, 'cache.') ? substr($type, 6) : 'object'])->setPublic(true);
+            $this->answers[$type] = 'remote';
+
+            return true;
+        }
+        if (($type === 'lock.factory' || str_ends_with($type, '.lock.factory') || $type === \Symfony\Component\Lock\LockFactory::class) && class_exists(\Symfony\Component\Lock\LockFactory::class)) {
+            // locks hold between the processes of this host, not between the host and the shop
+            $c->register($type, \Symfony\Component\Lock\LockFactory::class)->setArguments([
+                (new Definition(\Symfony\Component\Lock\Store\FlockStore::class))->setArguments([Host::var('locks')]),
+            ])->setPublic(true);
             $this->answers[$type] = 'remote';
 
             return true;
@@ -707,6 +861,21 @@ final class Linker
             $this->answers[$type] = 'copy';
 
             return true;
+        }
+        if (!class_exists($type) && !interface_exists($type) && Shopware::definitions()->has($type)) {
+            // asked for by its id ('shopware.api.authorization_server'): Shopware's own service files say what it is
+            try {
+                $class = (string) Shopware::definitions()->findDefinition($type)->getClass();
+            } catch (\Throwable) {
+                $class = '';
+            }
+            if ($class !== '' && (class_exists($class) || interface_exists($class)) && Trap::possible($class)) {
+                $shop = self::shopService($class);
+                $c->register($type)->setClass($class)->setFactory([$shop ? Relay::class : Trap::class, 'of'])->setArguments($shop ? [$class, $type, 'service'] : [$class])->setPublic(true);
+                $this->answers[$type] = $shop ? 'shop' : 'trap';
+
+                return true;
+            }
         }
         if (Trap::possible($type) && self::shopService($type)) {
             // a service of the shop without a counterpart here: the shop runs it, as the app (ShopServices)

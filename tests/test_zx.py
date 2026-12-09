@@ -1191,7 +1191,10 @@ class ShopwareKnowledge(unittest.TestCase):
         self.assertEqual(sw.hookable("product.written"), ["product:read"])
         self.assertEqual(sw.hookable("checkout.order.placed"), ["order:read"])
         self.assertEqual(sw.hookable("app.deleted"), [])
-        self.assertEqual(sw.hookable("state_enter.order_transaction.state.paid"), [])
+        # what a shop said when it refused an app: every state event of an order needs order:read, and the
+        # state machine of another extension has no event at all
+        self.assertEqual(sw.hookable("state_enter.order_transaction.state.paid"), ["order:read"])
+        self.assertIsNone(sw.hookable("state_enter.order_return.state.in_progress"))
         self.assertIsNone(sw.hookable("tax.written"))                  # an entity, but not one Shopware sends
         self.assertIsNone(sw.hookable("made.up"))
         self.assertTrue(sw.script_hook("cart") and sw.script_hook("store-api-anything") and sw.script_hook("include"))
@@ -1389,7 +1392,7 @@ class ShopwareRules(unittest.TestCase):
     LAST = '<many-to-many name="products" reference="product" store-api-aware="true"/>'
     CASES = {
         "NOT_HOOKABLE": ("error", (M, 'event="product.written"', 'event="tax.written"')),
-        "WEBHOOK_PERMISSION": ("error", (M, "<crud>order</crud>", "")),
+        "WEBHOOK_PERMISSION": ("error", (M, 'event="state_enter.order_transaction.state.paid"', 'event="category.written"')),
         "MCP_PERMISSION": ("error", ("Resources/mcp.xml", "<privilege>product:read</privilege>",
                                      "<privilege>customer:delete</privilege>")),
         "CONFIG_COMPONENT": ("error", (C, 'component name="sw-entity-single-select"',
@@ -1570,7 +1573,7 @@ class ShopwareRules(unittest.TestCase):
 
     def test_findings_name_the_rule(self):
         g = changed(COMPLETE, [self.CASES["WEBHOOK_PERMISSION"][1]])
-        self.assertIn("order:read", findings(g)[0]["message"])
+        self.assertIn("category:read", findings(g)[0]["message"])
         g = changed(COMPLETE, [self.CASES["NOT_HOOKABLE"][1]])
         self.assertIn("product", findings(g)[0]["message"])             # lists what Shopware does send
 
@@ -2548,9 +2551,6 @@ class Kernel(unittest.TestCase):
         self.assertIn(b"No Lean 4 found", r.stderr)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 @unittest.skipUnless(logic.analyzer_ready(), "the PHP analyzer is not installed (zx/analyzer: composer install)")
 class LogicGraph(unittest.TestCase):
@@ -2860,9 +2860,12 @@ class S implements EventSubscriberInterface {
 
     def test_a_config_component_apps_may_not_use_becomes_an_input_field(self):
         from zx.cloud import app_config
-        out = app_config(b'<config><card><component name="sw-switch-field"><name>on</name><label>On</label>'
-                         b'<defaultValue>true</defaultValue><bordered>true</bordered></component>'
-                         b'<component name="sw-entity-single-select"><name>p</name><entity>product</entity></component></card></config>').decode()
+        out, changes = app_config(b'<config><card><component name="sw-switch-field"><name>on</name><label>On</label>'
+                                  b'<defaultValue>true</defaultValue><bordered>true</bordered></component>'
+                                  b'<component name="sw-entity-single-select"><name>p</name><entity>product</entity></component></card></config>',
+                                  sw.symbols()["configComponents"], sw.symbols()["entities"])
+        out = out.decode()
+        self.assertEqual(changes, {"on": ("sw-switch-field", '<input-field type="bool">')})
         self.assertIn('<input-field type="bool"><name>on</name><label>On</label><defaultValue>true</defaultValue></input-field>', out)
         self.assertIn('<component name="sw-entity-single-select">', out)
 
@@ -2927,8 +2930,18 @@ class S implements EventSubscriberInterface {
 
     def test_a_config_component_of_the_plugin_that_only_shows_something_is_left_out(self):
         from zx.cloud import app_config
-        out = app_config(b'<config><card><title>Info</title><component name="acme-info"><name>info</name></component></card>'
-                         b'<card><title>B</title><component name="acme-picker"><name>pick</name><label>Pick</label></component></card></config>').decode()
+        out, changes = app_config(b'<config><card><title>Info</title><component name="acme-info"><name>info</name></component></card>'
+                                  b'<card><title>B</title><component name="acme-picker"><name>pick</name><label>Pick</label></component></card></config>',
+                                  sw.symbols()["configComponents"], ())
+        out = out.decode()
+        self.assertEqual(changes, {"info": ("acme-info", None), "pick": ("acme-picker", '<input-field type="text">')})
+        # a button with a setting of its own, twice on the page: no field, and no setting named twice
+        twice, gone = app_config(b'<config><card><input-field><name>key</name></input-field>'
+                                 b'<component name="acme-test"><name>test</name><apiMode>live</apiMode></component>'
+                                 b'<component name="acme-test"><name>test</name><apiMode>sandbox</apiMode></component></card></config>',
+                                 sw.symbols()["configComponents"], ())
+        self.assertNotIn("test", twice.decode())
+        self.assertEqual(gone, {"test": ("acme-test", None)})
         self.assertNotIn("acme-info", out)
         self.assertNotIn("<title>Info</title>", out)
         self.assertIn('<input-field type="text"><name>pick</name><label>Pick</label></input-field>', out)
@@ -2940,3 +2953,228 @@ class S implements EventSubscriberInterface {
             "Acme\\X\\Fake": {"kind": "class", "extends": "Shopware\\Core\\Checkout\\Cart\\LineItem\\LineItem", "constants": {"TYPE": "product"}},
         }}
         self.assertEqual(logic._own_line_item_types(analysis, logic._constants(analysis)), ["acme-fee", "acme-surcharge"])
+def _text(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+class WideCorpus(unittest.TestCase):
+    """What the first run over two hundred real plugins found missing."""
+
+    CONFIG = b"""<?xml version="1.0" encoding="UTF-8"?>
+<config>
+    <card>
+        <title>Basics</title>
+        <input-field type="text"><name>apiKey</name></input-field>
+        <component name="sw-switch-field">
+            <name>enabled</name>
+            <bordered>bordered</bordered>
+            <defaultValue>true</defaultValue>
+        </component>
+        <component name="sw-entity-single-select">
+            <name>fallbackProduct</name>
+            <entity>product</entity>
+        </component>
+        <component name="my-order-state-select">
+            <name>finalState</name>
+            <entity>state_machine_state</entity>
+        </component>
+        <component name="my-transition-select">
+            <name>onPaid</name>
+            <defaultValue>reopen</defaultValue>
+        </component>
+        <component name="my-transition-select">
+            <name>onVoid</name>
+        </component>
+    </card>
+    <card>
+        <title>Check</title>
+        <component name="my-api-test-button">
+            <name>apiTest</name>
+        </component>
+    </card>
+</config>
+"""
+
+    def test_an_apps_settings_page_only_names_what_shopware_draws(self):
+        from zx.cloud import app_config
+        allowed = sw.symbols()["configComponents"]
+        out, changes = app_config(self.CONFIG, allowed, sw.symbols()["entities"])
+        text = out.decode("utf-8")
+        self.assertEqual(changes, {
+            "enabled": ("sw-switch-field", '<input-field type="bool">'),
+            "finalState": ("my-order-state-select", '<component name="sw-entity-single-select">'),
+            "onPaid": ("my-transition-select", '<input-field type="text">'),
+            "onVoid": ("my-transition-select", '<input-field type="text">'),     # as its sibling with a default
+            "apiTest": ("my-api-test-button", None),
+        })
+        self.assertEqual(sorted(set(re.findall(r'<component name="([^"]+)"', text))), ["sw-entity-single-select"])
+        self.assertNotIn("bordered", text)
+        self.assertNotIn("Check", text)              # the card whose only field went is gone with it
+        self.assertIn("<name>fallbackProduct</name>", text)
+        ET.fromstring(text)
+        # nothing to change: the same bytes; nothing left: no page
+        plain = b"<config><card><input-field><name>a</name></input-field></card></config>"
+        self.assertEqual(app_config(plain, allowed, ()), (plain, {}))
+        only = b'<config><card><component name="my-info"><name>info</name></component></card></config>'
+        self.assertEqual(app_config(only, allowed, ()), (None, {"info": ("my-info", None)}))
+
+    def test_a_plugin_with_its_own_config_component_gives_an_installable_app(self):
+        name, files, root = load(PLUGIN)
+        files = dict(files)
+        files["src/Resources/config/config.xml"] = self.CONFIG
+        app, plan, _ = project(decompile(files, name, root))
+        self.assertEqual([d for d in app.diagnostics if d.get("code") == "CONFIG_COMPONENT"], [])
+        cards = [p for p in plan if p["kind"] == "config.card"]
+        self.assertEqual(sorted(p["verdict"] for p in cards), ["partial", "partial"])
+        self.assertIn("the host answers with the default", " ".join(p["why"] for p in cards))
+        self.assertNotIn(b"my-api-test-button", compile_graph(app)["Resources/config/config.xml"])
+        # the host reads the defaults from the plugin's own file, which it still has whole
+        kit = _text(os.path.join(ROOT, "zx", "hostkit", "src", "Remote", "SystemConfig.php"))
+        self.assertIn("function defaults()", kit)
+        self.assertIn("ConfigReader", kit)
+
+    def test_constants_are_followed_to_their_value(self):
+        from zx.decompile import constant_values, inline_constants
+        files = {
+            "A.php": "<?php namespace P; abstract class Base { public const ID = 'frontendData'; const LEVEL = 3; }",
+            "B.php": "<?php namespace P; use P\\Base as Up; class Child extends Up { const KEY = self::ID; "
+                     "const PATH = 'core.captcha.' . self::NAME . '.config'; const NAME = 'altcha'; "
+                     "const LOOP = self::LOOP2; const LOOP2 = self::LOOP; const RUN = PHP_VERSION . 'x'; }",
+        }
+        index = {}
+        for path, src in files.items():
+            pf = phpscan.scan(src)
+            for cls in pf.classes:
+                index[cls.fqcn] = (path, cls, pf)
+        values = constant_values(index)
+        self.assertEqual(values["P\\Child::ID"], "frontendData")            # declared by the parent
+        self.assertEqual(values["P\\Child::KEY"], "frontendData")
+        self.assertEqual(values["P\\Child::PATH"], "core.captcha.altcha.config")
+        self.assertEqual(values["P\\Child::LEVEL"], 3)
+        for unknown in ("P\\Child::LOOP", "P\\Child::RUN"):
+            self.assertNotIn(unknown, values)
+        text, count = inline_constants("{{ constant('P\\\\Child::PATH') }} {{ constant('P\\\\Child::LEVEL') }} "
+                                       "{{ constant('P\\\\Child::RUN') }}", values)
+        self.assertEqual(count, 2)
+        self.assertIn("'core.captcha.altcha.config'", text)
+        self.assertIn("{{ 3 }}", text)
+        self.assertIn("constant('P\\\\Child::RUN')", text)
+
+    ENTITY = (b"<?php declare(strict_types=1);\nnamespace Swag\\ExamplePlugin\\Faq;\n"
+              b"use Shopware\\Core\\Content\\Product\\ProductEntity;\n"
+              b"use Shopware\\Core\\Framework\\DataAbstractionLayer\\Attribute\\Entity as EntityAttribute;\n"
+              b"use Shopware\\Core\\Framework\\DataAbstractionLayer\\Attribute\\Field;\n"
+              b"use Shopware\\Core\\Framework\\DataAbstractionLayer\\Attribute\\FieldType;\n"
+              b"use Shopware\\Core\\Framework\\DataAbstractionLayer\\Attribute\\ForeignKey;\n"
+              b"use Shopware\\Core\\Framework\\DataAbstractionLayer\\Attribute\\ManyToOne;\n"
+              b"use Shopware\\Core\\Framework\\DataAbstractionLayer\\Attribute\\PrimaryKey;\n"
+              b"use Shopware\\Core\\Framework\\DataAbstractionLayer\\Entity;\n\n"
+              b"#[EntityAttribute('swag_faq_entry')]\nclass FaqEntryEntity extends Entity\n{\n"
+              b"    #[PrimaryKey]\n    #[Field(type: FieldType::UUID)]\n    public string $id;\n\n"
+              b"    #[ForeignKey(entity: 'product')]\n    public string $productId;\n\n"
+              b"    #[Field(type: FieldType::TEXT, api: true)]\n    public string $question;\n\n"
+              b"    #[Field(type: FieldType::INT)]\n    public ?int $sortOrder = null;\n\n"
+              b"    #[ManyToOne(entity: 'product')]\n    public ?ProductEntity $product = null;\n\n"
+              b"    public array $notStored = ['a' => [1, 2]];\n}\n")
+
+    def test_an_entity_declared_with_attributes_is_an_entity(self):
+        name, files, root = load(PLUGIN)
+        files = dict(files)
+        files["src/Faq/FaqEntryEntity.php"] = self.ENTITY
+        g = decompile(files, name, root)
+        self.assertEqual(compile_graph(g)["src/Faq/FaqEntryEntity.php"], self.ENTITY)
+        node = [n for n in g.by_kind("php.entity-definition") if n.config["class"].endswith("FaqEntryEntity")][0]
+        entity = node.config["entity"]
+        self.assertEqual(entity["name"], "swag_faq_entry")
+        self.assertEqual([(f["type"], f["storage"], f.get("flags", [])) for f in entity["fields"]], [
+            ("IdField", "id", ["PrimaryKey", "Required"]),
+            ("FkField", "product_id", ["Required"]),
+            ("LongTextField", "question", ["Required", "ApiAware"]),
+            ("IntField", "sort_order", []),
+            ("ManyToOneAssociationField", "product", []),
+        ])
+        app, plan, _ = project(g)
+        made = [n for n in app.by_kind("app.custom-entity") if n.config["name"] == "custom_entity_swag_faq_entry"][0]
+        xml = compile_graph(app)["Resources/entities.xml"].decode("utf-8")
+        self.assertIn('<many-to-one name="product" reference="product"', xml)
+        self.assertIn('<text name="question" store-api-aware="true" required="true"', xml)
+        self.assertTrue(made)
+        _, host, _, info = hostgen.build(g, "https://host.example")
+        self.assertEqual(json.loads(host["host.json"])["entities"]["swag_faq_entry"], "custom_entity_swag_faq_entry")
+        kit = os.path.join(ROOT, "zx", "hostkit", "src")
+        self.assertIn("function addAttribute(", _text(os.path.join(kit, "Remote", "Registry.php")))
+        self.assertIn("addAttribute($class)", _text(os.path.join(kit, "Linker.php")))
+
+    def test_language_codes_of_composer_json_fit_a_manifest(self):
+        name, files, root = load(PLUGIN)
+        files = dict(files)
+        comp = json.loads(files["composer.json"])
+        comp.setdefault("extra", {})["description"] = {"de_DE": "Hilfe", "en_GB": "Help", "x": "no language"}
+        comp["extra"]["label"] = {"de_DE": "Hilfe", "en_GB": "Help"}
+        files["composer.json"] = json.dumps(comp).encode("utf-8")
+        app, _, _ = project(decompile(files, name, root))
+        manifest = compile_graph(app)["manifest.xml"].decode("utf-8")
+        self.assertIn('<description lang="de-DE">Hilfe</description>', manifest)
+        self.assertNotIn("de_DE", manifest)
+        self.assertNotIn("no language", manifest)
+
+    def test_the_host_answers_what_real_plugins_asked_for(self):
+        kit = os.path.join(ROOT, "zx", "hostkit", "src")
+        linker = _text(os.path.join(kit, "Linker.php"))
+        for mark in ("Remote\\Cache::class", "FlockStore", "'kernel.shopware_version_revision'", "function whyMissing(",
+                     "getCompilerPassConfig()", "$definition->getFactory() !== null ? []", "$reached = $roots;",
+                     "Looked for namespace"):
+            self.assertIn(mark, linker, mark)
+        self.assertIn("FilesystemTagAwareAdapter", _text(os.path.join(kit, "Remote", "Cache.php")))
+        self.assertIn("function shopId()", _text(os.path.join(kit, "Host.php")))
+        self.assertIn("http://symfony.com/schema/dic/", _text(os.path.join(kit, "NullExtension.php")))
+        cli = _text(os.path.join(kit, "Cli.php"))
+        self.assertIn("register_shutdown_function", cli)
+        self.assertIn("The plugin does not load with Shopware", cli)
+
+    def test_what_a_shop_refused_at_installation(self):
+        """Each of these ended `app:install` in a real shop; none is caught by Shopware's schemas."""
+        from zx.cloud import app_config
+        allowed = sw.symbols()["configComponents"]
+        # a component asked for by name inside an input field, and a comment between the cards
+        config = (b"<?xml version=\"1.0\"?>\n<!-- licence -->\n<config>\n    <!-- general -->\n    <card>\n        <title>A</title>\n        <!-- stays -->\n"
+                  b"        <input-field type=\"bool\">\n            <name>bridge</name>\n"
+                  b"            <componentName>my-settings</componentName>\n        </input-field>\n    </card>\n"
+                  b"    <!-- end -->\n</config>\n")
+        out, changes = app_config(config, allowed, ())
+        self.assertEqual(changes["bridge"], ("my-settings", "its <input-field>"))
+        self.assertNotIn(b"componentName", out)
+        self.assertEqual(re.findall(rb"<!-- (\w+) -->", out), [b"stays"])
+        self.assertEqual([c.tag for c in ET.fromstring(out)], ["card"])
+        # a route scope written with Shopware's constants is the scope
+        pf = phpscan.scan("<?php #[Route(defaults: [PlatformRequest::ATTRIBUTE_ROUTE_SCOPE => [StorefrontRouteScope::ID]])] "
+                          "class C { #[Route(path: '/a', name: 'frontend.a', defaults: "
+                          "[PlatformRequest::ATTRIBUTE_LOGIN_REQUIRED => true], methods: [Request::METHOD_GET])] function a() {} }")
+        route = phpscan.routes_of(pf.classes[0])[0]
+        self.assertEqual((route["scope"], route["defaults"]), (["storefront"], {"_loginRequired": True}))
+        # a definition that lists created_at as a plain date, and one column twice
+        name, files, root = load(PLUGIN)
+        files = dict(files)
+        d = "src/Core/Content/Bundle/BundleDefinition.php"
+        text = files[d].decode("utf-8")
+        files[d] = text.replace("            new BoolField('active', 'active'),\n",
+                                "            new BoolField('active', 'active'),\n"
+                                "            new BoolField('active', 'isActive'),\n"
+                                "            new DateTimeField('created_at', 'createdAt'),\n").encode("utf-8")
+        self.assertNotEqual(files[d].decode("utf-8"), text)
+        app, _, _ = project(decompile(files, name, root))
+        entities = compile_graph(app)["Resources/entities.xml"].decode("utf-8")
+        self.assertEqual(entities.count('name="active"'), 1)
+        self.assertNotIn('name="created_at"', entities)
+        # texts for the Administration below a key of Shopware's own
+        files["src/Resources/app/administration/snippet/en-GB.json"] = json.dumps(
+            {"global": {"entities": {"swag_bundle": "Bundle"}}, "swag-example": {"title": "Bundles"}}).encode("utf-8")
+        app, plan, _ = project(decompile(files, name, root))
+        texts = json.loads(compile_graph(app)["Resources/app/administration/snippet/en-GB.json"])
+        self.assertEqual(texts, {"swag-example": {"title": "Bundles"}})
+        self.assertIn("global", [p for p in plan if p["kind"] == "i18n.snippets" and p["verdict"] == "partial"][0]["why"])
+
+
+if __name__ == "__main__":
+    unittest.main()

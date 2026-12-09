@@ -97,6 +97,12 @@ final class Host
         self::$bus = $bus;
     }
 
+    /** The shop this request is for, if it is for one. */
+    public static function shopId(): ?string
+    {
+        return self::$shop?->id;
+    }
+
     public static function shop(): ShopClient
     {
         if (self::$shop === null) {

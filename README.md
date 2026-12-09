@@ -762,12 +762,18 @@ does not define are kept as fragments.
 **Plugins.** `composer.json`, the service container in XML, PHP (`services.php`) and YAML, and PHP
 classes by role: plugin class with lifecycle methods, subscribers and `#[AsEventListener]` handlers
 with event names and priorities, controllers with routes, entity definitions with fields and flags,
+entities declared with attributes (`#[Entity('name')]` on the entity class, `#[Field]`, `#[ForeignKey]`,
+`#[ManyToOne]` and the like on its properties), which read as the same fields a definition class lists,
 entity extensions, migrations with the tables they touch, scheduled tasks, decorators, cart
 processors, payment handlers, flow actions, rules, Twig extensions, CMS resolvers, commands, message
 handlers. Administration bundles are scanned for modules, component overrides and CMS elements.
 
 PHP is read by a structural scanner (`zx/phpscan.py`), not executed. An event name built at runtime
-is reported as unresolved, never guessed.
+is reported as unresolved, never guessed. A class constant is followed to its value where that takes
+no running: a literal, another constant (`self::A`, one a parent class or an interface declares), and
+strings joined with a dot (`'core.captcha.' . self::NAME . '.config'`). Anything else stays unknown.
+Route defaults written with Shopware's constants
+(`PlatformRequest::ATTRIBUTE_ROUTE_SCOPE => [StorefrontRouteScope::ID]`) read as the strings they stand for.
 
 ## Cloud projection
 
@@ -802,7 +808,12 @@ that the app it writes can be installed without taking the shop down, and says s
 | An association to a table of another extension | Left out; Shopware would refuse the installation. |
 | A one-to-many into Shopware's tables | `on-delete="set-null"`; a cascade is refused. |
 | `new CustomFields()` | `custom-fields-aware` with the entity's name, label or title field as `label-property`; without a string field it is left out. |
-| `constant('Plugin\\Class::NAME')` in a template | The value, read from the plugin's PHP. A constant that cannot be read makes the template `manual`. |
+| `constant('Plugin\\Class::NAME')` in a template | The value, read from the plugin's PHP: a string, a number, also through a class that inherits the constant. A constant that cannot be read makes the template `manual`. |
+| A field of `config.xml` drawn by a component Shopware does not allow apps (the plugin's own administration component, or one of Shopware's outside the short list) | Shopware refuses an app that names one. `sw-switch-field` and its kind become the input field that equals them; a component that picks an entity of the shop becomes `sw-entity-single-select`; a component whose fields hold a plain value becomes an input field of that value's type, and one with a label and no default a text field, so the merchant types what the component let them pick; a component without a label (an info box, a test button), one with elements of its own, or one whose default is a list leaves the page. A card with nothing left goes, and a page with no card is not written. The card is `partial` and the plan names every field. The PHP still reads all of them: the host answers a setting the shop never stored with the default of the plugin's own `config.xml`, read with Shopware's `ConfigReader`. |
+| `<componentName>` inside an `<input-field>`, a comment between the cards of `config.xml` | Both end an installation: the first is a component by another spelling, the second makes Shopware's reader fail with a `TypeError`. The field keeps its type, the comment goes. |
+| A definition that lists `id`, `created_at` or `updated_at` as fields of its own, or one column twice | Shopware adds those three columns to every custom entity, and the installation ends in the database with "column already exists". They are left to Shopware; a column is declared once. |
+| A subscriber on `state_enter.order_transaction.state.paid` | The webhook, and `order:read`: Shopware demands it for every state event of an order. A state machine of another extension (`state_enter.order_return...`) has no such event, and the handler is reported instead of declared. |
+| `"description": {"de_DE": ...}` in `composer.json` | `lang="de-DE"`; a key that is no language code is left out. |
 | `path('plugin.route', {...})` in a template | `path('frontend.script_endpoint', ({...})\|merge({'hook': ...}))`: the one route an app can add to. A script in `Resources/scripts/storefront-<hook>/` stands in for the controller. It names the route, the PHP method it was, and answers 501 until it is written. |
 
 ## App backend
@@ -881,11 +892,13 @@ per constructor argument:
 | `SalesChannelRepository` | Store API, as the customer of the request. |
 | `EntityWriterInterface` | The same sync API. |
 | `CartService` | Store API cart routes, with the customer's context token. |
-| `SystemConfigService` | `/api/_action/system-config`. |
+| `SystemConfigService` | `/api/_action/system-config`. A setting of the plugin the shop holds no value for is answered with the default of the plugin's `config.xml`. |
 | `StateMachineRegistry` | `/api/_action/state-machine/...`; with it Shopware's `OrderTransactionStateHandler` is a `copy`. |
 | `RouterInterface` | The plugin's storefront routes as script URLs, Shopware's routes from the symbol table, API routes at the host. |
 | `Environment` (Twig) | Notes template and variables; the shop renders. |
-| `DefinitionInstanceRegistry`, entity definitions | The plugin's definitions and Shopware's 220, compiled. |
+| `DefinitionInstanceRegistry`, entity definitions | The plugin's definitions and Shopware's 220, compiled. An entity declared with attributes gets its definition, its mapping and its translation from Shopware's `AttributeEntityCompiler`, and the services `<entity>.definition` and `<entity>.repository`. |
+| `cache.app`, `cache.object`, any `cache.*` pool, a pool the plugin sets up under `framework.cache.pools`, `CacheInterface`, `TagAwareCacheInterface` | `Remote\Cache`: a tag-aware pool on the host's disk, one per name and shop. What a plugin keeps between two requests (a WebAuthn challenge, a geocoding result) is there for the second. |
+| `lock.factory`, `LockFactory` | Locks between the processes of this host (`flock`), not between host and shop. |
 | `Doctrine\DBAL\Connection` | With `ZX_DATABASE_URL`: the host's own MySQL, which mirrors the tables a statement names (below). Without: a trap. |
 | `MailSender` (`AbstractMailSender`) | The shop's mail API (`_action/mail-template/send`), with the message's subject and bodies as they are. A decorator of the plugin wraps it (below). |
 | `<bundle>.filesystem.private`, `.temp` | A directory per shop under `ZX_FILES` (default `var/files`), as a Flysystem filesystem. |
@@ -893,6 +906,22 @@ per constructor argument:
 | `http_kernel` | The plugin's routes run in the host; any other path goes to the shop's Admin API as the app. |
 | `services_resetter` | Resets the host's own request state. |
 | `shopware.filesystem.*`, `FilesystemOperator` | A local Flysystem per name in the host's `var/files/`. |
+
+The rest of what a container needs comes from the plugin and from Shopware's files: a service made by a
+factory takes what the factory gives it; an argument named in `bind` and an alias to a service of the
+shop get an answer like any other; a service of the shop asked for by its id
+(`shopware.api.authorization_server`) is a relay of the class Shopware's own service files give it; the
+plugin's compiler passes run on the host's container, so a pass that builds services from tags (a chain
+per payment method) builds them here, and one that reaches for a service only the shop has is noted and
+skipped. A bundle configured in an XML service file (`<monolog:config>`) is found by its XML namespace.
+A class swept up by a resource glob that nothing reachable asks for (a DTO, a message) is no service
+and is not reported, as Symfony drops it.
+
+Two things `link` says in plain words instead of a stack trace: a class the plugin needs that this
+Shopware does not have (`Shopware 6.7.16.2, which this host runs with, has no
+...\AsynchronousPaymentHandlerInterface: the plugin is written for another version`), and a class PHP
+refuses to declare at all (a method signature that no longer fits its parent). A shop of that version
+could not load such a plugin either.
 
 A plugin's tables are custom entities in the shop, with other property names than the plugin's
 definition gives (`customEntityFroshShareBasketLineItemsId` for `shareBasketId`). `SchemaLink` reads
@@ -1289,7 +1318,8 @@ A new declarative capability is one schema entry in `zx/schemas.py`:
 python3 -m unittest discover -s tests
 ```
 
-174 tests, two of which run only where Lean 4 is installed and four only where `xmllint` is. They
+193 tests, two of which run only where Lean 4 is installed, twelve only where PHP and the analyzer's
+packages are, and four only where `xmllint` is. They
 cover byte-identical round trips, editing, adding and deleting nodes, PHP role and value extraction,
 the service container readers, the cloud projection, the Lean document in both spellings, every edit
 `apply` supports, the Shopware view and its way back into `config.xml`, `manifest.xml` and
@@ -1343,7 +1373,7 @@ separate test starts the generated server and performs registration, confirmatio
 action button, an MCP tool call, an iframe request and a re-registration with signatures it computes
 itself, including the refusals: wrong signature, unconfirmed shop, another shop's id.
 
-**Published plugins.** Seven open-source plugins were cloned and run through the pipeline, read-only:
+**Published plugins.** Before the wide corpus above, seven open-source plugins were cloned and run through the pipeline, read-only:
 FroshPlatformMailArchive, FroshPlatformShareBasket, FroshPlatformTemplateMail, FroshTools,
 SwagLanguagePack, SwagMigrationAssistant, SwagPayPal. 5,540 files, 2,280 capabilities. All seven
 round-trip byte for byte, export to a Lean document that reads back identically in both spellings,
@@ -1359,6 +1389,92 @@ shop"). What remains are warnings that are true: four permissions
 on entities of other extensions (`subscription`, `swag_language_pack_language`), and four templates
 and two blocks SwagPayPal extends that Shopware 6.7 no longer has. Against 6.6.10.32 two of those
 templates exist, and `notification` is reported instead, because SwagPayPal's current code targets 6.7.
+
+**A wide corpus.** To find what seven plugins do not show, 354 public repositories with an
+open-source licence were cloned, and every Shopware extension in them was sent through every stage,
+each in a process of its own with a time limit: 206 plugins (25,103 files) and 46 apps (2,684 files),
+the earlier corpora among them. Nothing was picked for being easy. The plugins range from a single
+subscriber to Mollie, PAYONE, PayPal, Adyen and the migration assistant.
+
+| Stage | Plugins (206) | Apps (46) |
+|---|---|---|
+| Read, modelled and written back byte for byte, model complete | 206 | 46 |
+| Share of the bytes understood (mean) | 97.4 % | 91.3 % |
+| Lean document: unique ids, an unedited document changes nothing | 206 | 46 |
+| Cloud app valid against Shopware's schemas | 206 (first run 205) | 43 |
+| Cloud app without an error of ZX's own rules | 205 (first run 163) | 40 |
+| Veyndo package, backend with passing self-test, PHP host | 206 | 46 (no host) |
+
+No stage crashed or ran out of time on any extension. The findings that are left are the sources' own:
+a theme that reads PHP constants of PayPal and of Customized Products, which it expects to be
+installed; a `theme.json` that lists a file the package does not have; a manifest with an element
+Shopware's schema does not know; a `config.xml` whose root is `<stores>`; a `services.xml` that is not
+well-formed. Two are ZX's and open: the Veyndo conversion of a plugin whose mapping entity is referenced
+from both sides reports two reference errors, and a cached route decorator that repeats its inner
+route's attribute is reported as a route defined twice.
+
+The 206 plugins have 198 distinct names, so 198 hosts were generated. Each was linked in a container
+with Shopware 6.7.16.2 and PHP 8.2 (`zx link`):
+
+| | First run | Now |
+|---|---|---|
+| Hosts whose container links | 177 | 179 |
+| Services of the plugins linked | 3,182 of 3,347 | 3,537 of 3,614 |
+| Hosts with every service linked | 139 | 153 |
+| Slowest link | 1 s | 0.9 s |
+
+The 19 that do not link are plugins this Shopware cannot load either, for a reason outside ZX: 14 are
+written for another version (a class that does not implement a method `EntityExtension` has since made
+abstract, a command whose `execute()` has no return type, a typed class constant that needs PHP 8.3,
+a function Symfony 7 removed), two need Composer packages that were not installed in the test
+container, one extends services of another plugin that was not there, and two have a defect of their
+own (a YAML file naming a constant its class does not have, a service file that is not XML). `link`
+says which, in a sentence. Of the 77 services not linked (72 unlinked, 5 behind a trap), most wait for a package of the plugin's
+`composer.json` (the PayPal and Adyen SDKs), a service of a Shopware edition the container does not
+have, or Shopware's Elasticsearch internals.
+
+Every host that links was then installed in the shop for real, one after the other
+(`app:install --activate`, which validates the app and registers it with the host that is serving),
+checked and removed again. Seven of the 179 share their name with an app the shop already had and were
+left out, and one is a skeleton whose name is still the placeholder `REPO-NAME`:
+
+| | First pass | Last pass |
+|---|---|---|
+| Installed and activated | 154 of 171 | 170 of 171 |
+| Registered with its host; the host calls the shop's Admin API as the app | 154 | 170 |
+| Storefront answers 200 with the app active | 154 | 170 |
+| A parameterless GET storefront route of the plugin, called through the shop | 18: 13× 200, 3× 204, 2× 501 | 23: 21× 200, 1× 204, 1× 500 |
+| Uninstalled; storefront answers 200 afterwards | 171 | 171 |
+
+The last pass ran on the code as committed. In it one app met a host whose server was not listening
+yet and installed on the second try. The one that does not install carries an SVG file with script attributes, which Shopware's media
+validation refuses for a plugin's theme as well. The one route that answers 500 includes a template of
+a second plugin of its vendor, which was not there. Installing proves that Shopware accepts the app,
+that the handshake with the host works, and, for the 23, that a request reaches the plugin's
+controller and comes back as a page. It does not prove that each plugin does all it did before:
+only FroshPlatformShareBasket and FroshPlatformMailArchive (below) were driven through their
+whole behaviour, and both were run again on the runtime as it is now.
+
+What the run found, and what is in ZX since (each with a test):
+
+| Found in | What | Now |
+|---|---|---|
+| 39 plugins, refused by the shop | A field of `config.xml` drawn by a component apps may not use | Mapped to a field of Shopware where one equals it, otherwise taken off the page; the host answers its default ([Cloud projection](#cloud-projection)) |
+| 1 plugin, refused | `<componentName>` inside an `<input-field>` | Left out; the field keeps its type |
+| 3 plugins, installation ended with a `TypeError` | A comment above `<config>` or between its cards | Left out of the app's file |
+| 2 plugins, installation ended in the database | A definition that lists `created_at` itself, a column declared twice | Left to Shopware; declared once |
+| 1 plugin, refused | Webhooks on order states without `order:read` | The privilege is declared with the webhook |
+| 1 plugin, refused | A webhook on the state machine of another extension | Reported for the handler, not declared |
+| 1 plugin, refused | Administration texts below `global` | Shopware's own first-level keys are left out |
+| 39 storefront routes, answered by a 501 stand-in | A route scope written as `StorefrontRouteScope::ID` | Read as `storefront`; the route runs in the host |
+| 3 plugins | A template constant inherited from a parent class, joined from strings, or a number | Followed to its value |
+| 2 plugins and five packages of a tutorial repository | Entities declared with attributes | Read, projected to custom entities, linked in the host |
+| 1 plugin | `de_DE` as a language in `composer.json` | `de-DE` |
+| 10 hosts | Cache pools asked for by id, `TagAwareCacheInterface`, pools of `framework.cache.pools` | A pool on the host's disk per name and shop |
+| 3 hosts | `<monolog:config>` in an XML service file | The bundle is found by its XML namespace |
+| 62 services of one plugin, and others | Services a compiler pass of the plugin builds, services made by a factory, bound arguments, aliases, the plugin class as a service, shop services asked for by id | Answered |
+| many | DTOs and messages swept up by a resource glob, counted as services that cannot be built | Not reported unless something reachable asks for them |
+| 19 hosts | A PHP fatal at class load, or "is a package missing?" for a class Shopware removed | One sentence that names the Shopware and PHP version and what is missing |
 
 **A real shop.** Shopware 6.7.16.2 runs in a local container (`dockware/shopware`, development
 mode). Three kinds of package were installed in it with `bin/console app:install`, after

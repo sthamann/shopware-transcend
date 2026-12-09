@@ -62,10 +62,49 @@ class SystemConfig extends SystemConfigService
         $memo = $domain . '|' . $salesChannelId . '|' . (int) $inherit;
         if (!isset($this->domains[$memo])) {
             $query = http_build_query(array_filter(['domain' => $domain, 'salesChannelId' => $salesChannelId, 'inherit' => $inherit ? '1' : null]));
-            $this->domains[$memo] = (array) Host::shop()->admin('GET', '/_action/system-config?' . $query);
+            $values = (array) Host::shop()->admin('GET', '/_action/system-config?' . $query);
+            if ($domain === Host::$config['app'] . '.config' && ($inherit || $salesChannelId === null)) {
+                $values += $this->defaults();              // what a shop stores when it installs the plugin
+            }
+            $this->domains[$memo] = $values;
         }
 
         return $this->domains[$memo];
+    }
+
+    /**
+     * The default values of the plugin's own config.xml. A shop writes them into its configuration when it
+     * installs a plugin. The app's config.xml cannot carry every field (a field drawn by the plugin's own
+     * admin component is not allowed in an app), so the shop never stored those: the host answers with them.
+     *
+     * @return array<string, mixed>
+     */
+    private function defaults(): array
+    {
+        static $defaults = null;
+        if ($defaults !== null) {
+            return $defaults;
+        }
+        $defaults = [];
+        $file = Host::$root . '/plugin/' . trim((string) (Host::$config['plugin']['resources'] ?? 'src/Resources'), '/') . '/config/config.xml';
+        if (!is_file($file)) {
+            return $defaults;
+        }
+        try {
+            foreach ((new \Shopware\Core\System\SystemConfig\Util\ConfigReader())->read($file) as $tab) {
+                foreach ($tab['cards'] ?? [$tab] as $card) {
+                    foreach ($card['elements'] ?? [] as $element) {
+                        if (isset($element['name'], $element['defaultValue'])) {
+                            $defaults[Host::$config['app'] . '.config.' . $element['name']] = $element['defaultValue'];
+                        }
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // a config.xml Shopware cannot read: a shop would have stored nothing either
+        }
+
+        return $defaults;
     }
 
     public function all(?string $salesChannelId = null): array

@@ -175,6 +175,9 @@ def granted(permissions):
     return out
 
 
+_ORDER_STATE = re.compile(r"state_(enter|leave)\.(order|order_delivery|order_transaction)\.state\.[a-z0-9_]+$")
+
+
 def hookable(event):
     """-> the privileges a webhook on `event` needs, or None if Shopware
     does not offer the event to webhooks."""
@@ -184,6 +187,10 @@ def hookable(event):
     for suffix in (".written", ".deleted"):
         if event.endswith(suffix) and event[:-len(suffix)] in sym["hookableEntities"]:
             return [event[:-len(suffix)] + ":read"]
+    if event.startswith(("state_enter.", "state_leave.")):
+        # Shopware sends these for the state machines of an order, with the order: `order:read`. A state
+        # machine of another extension (order_return) has no such event, and Shopware refuses the webhook.
+        return ["order:read"] if _ORDER_STATE.match(event) else None
     if event.startswith(tuple(sym["eventPrefixes"])):
         return []
     return None

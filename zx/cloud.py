@@ -15,6 +15,7 @@ plan says so and the backend contract lists what has to be implemented.
 """
 from __future__ import annotations
 
+import json
 import re
 
 from . import liftxml, schemas
@@ -37,6 +38,18 @@ IMPLICIT = ("IdField", "CreatedAtField", "UpdatedAtField", "VersionField", "Refe
             "FkField", "TranslationsAssociationField", "CreatedByField", "UpdatedByField")
 ASSOC = {"ManyToOneAssociationField": "many-to-one", "OneToManyAssociationField": "one-to-many",
          "ManyToManyAssociationField": "many-to-many", "OneToOneAssociationField": "one-to-one"}
+# The first-level keys of Shopware's own Administration texts (administration/src/app/snippet/en.json, 6.7).
+CORE_ADMIN_SNIPPETS = frozenset((
+    "global", "locale", "sidebar", "help-center", "mt-text-editor-toolbar-button-link", "sw-text-editor-toolbar",
+    "sw-text-editor-toolbar-button-link", "sw-text-editor-toolbar-button-cms-data-mapping", "sw-tree", "sw-tree-item",
+    "sw-sidebar-collapse", "sw-category-tree-field", "sw-error", "sw-not-found", "sw-property-search", "sw-property-assignment",
+    "sw-language-info", "sw-language-switch", "sw-inheritance-warning", "sw-license-violation", "sw-sales-channel-switch",
+    "sw-config-form-renderer", "sw-image-slider", "sw-confirm-modal", "sw-rule-modal", "sw-select-rule-create",
+    "sw-shortcut-overview", "sw-discard-changes-modal", "sw-maintain-currencies-modal", "sw-privileges",
+    "sw-custom-field-set-renderer", "sw-rating-stars", "sw-app", "sw-wizard", "sw-base-filter", "sw-boolean-filter",
+    "sw-date-filter", "sw-existence-filter", "sw-filter-panel", "sw-sidebar-filter-panel", "sw-empty-state",
+    "sw-restricted-rules", "sw-ai-copilot-warning", "sw-in-app-purchase-checkout", "sw-datepicker", "sw-context-button",
+    "sw-vector-field", "sw-model-editor", "sw-request-consent-modal", "sw-ui-shell-update-2026-modal"))
 LIFECYCLE_EVENT = {"install": "app.installed", "postInstall": "app.installed", "update": "app.updated",
                    "postUpdate": "app.updated", "activate": "app.activated",
                    "deactivate": "app.deactivated", "uninstall": "app.deleted"}
@@ -72,6 +85,9 @@ BLOCKED = {
 
 
 def _target(ref, me, by_class):
+    if ref.startswith("entity:"):
+        # an entity named outright (#[ManyToOne(entity: 'customer')]): the plugin's own, renamed, or Shopware's
+        return by_class.get(ref) or ref[7:]
     return me if ref in ("self", "static") else (by_class.get(ref) or _entity_guess(ref))
 
 
@@ -146,6 +162,116 @@ def unsafe_associations(g, renamed, by_class):
     return drop
 
 
+_COMPONENT = re.compile(r'([ \t]*)<component\b([^>]*)>(.*?)</component>([ \t]*\r?\n?)', re.S)
+# what a field a merchant fills in consists of; a component with other elements is a widget with settings of its own
+_PLAIN_FIELD = frozenset(("name", "label", "placeholder", "helpText", "required", "disabled", "copyable", "bordered"))
+_CARD = re.compile(r'[ \t]*<card\b[^>]*>.*?</card>[ \t]*\r?\n?', re.S)
+_FIELD = re.compile(r"<(input-field|component)\b")
+
+
+def app_config(data, allowed, entities):
+    """A plugin's config.xml as an app may ship it: (bytes or None, {field: (component, stand-in or None)}).
+
+    Shopware refuses an app whose config.xml names a component outside a short list, because the component
+    would be the extension's own administration code. So a field drawn by such a component
+      - becomes an input field, where the component is one of Shopware's that an input field equals,
+      - becomes Shopware's entity select, where it picks an entity of the shop,
+      - becomes an input field of the type of its default value, where that is a plain value, and a text
+        field where it has a label, no default and nothing else an input field has not (the merchant
+        types what the component let them pick),
+      - and leaves the page otherwise (a component without a label shows something or is a button and
+        keeps no value; one with elements of its own is a widget; a default that is a list needs its editor).
+    None instead of bytes: no field is left, the app has no settings page."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data, {}
+    changes = {}
+
+    def child(body, tag):
+        m = re.search(r"<%s>(.*?)</%s>" % (tag, tag), body, re.S)
+        return m.group(1).strip() if m else None
+
+    def plain(default):
+        if not default or "<" in default or default[:1] in "[{":
+            return None
+        return ("bool" if default in ("true", "false") else "int" if re.fullmatch(r"-?\d+", default)
+                else "float" if re.fullmatch(r"-?\d+\.\d+", default) else "text")
+
+    def tags(body):
+        return set(re.findall(r"<([A-Za-z][\w-]*)", body))
+
+    typed = {}       # a component of the plugin -> the type its fields hold, read off one that has a default
+    for m in _COMPONENT.finditer(text):
+        name = re.search(r'\bname="([^"]*)"', m.group(2))
+        if name and plain(child(m.group(3), "defaultValue")):
+            typed.setdefault(name.group(1), plain(child(m.group(3), "defaultValue")))
+
+    def one(m):
+        lead, attrs, body, trail = m.groups()
+        name = re.search(r'\bname="([^"]*)"', attrs)
+        name = name.group(1) if name else ""
+        if name in allowed:
+            return m.group(0)
+        field, default, entity = child(body, "name") or "", child(body, "defaultValue"), child(body, "entity")
+        rest = re.sub(r'\s*\bname="[^"]*"', "", attrs)
+        if name in CONFIG_FIELDS:
+            kind = CONFIG_FIELDS[name]
+            if name == "sw-number-field" and re.search(r"<numberType>\s*float\s*</numberType>", body):
+                kind = "float"
+        elif entity and entity in entities:
+            select = "sw-entity-multi-id-select" if "multi" in name else "sw-entity-single-select"
+            changes[field] = (name, "<component name=\"%s\">" % select)
+            return '%s<component name="%s"%s>%s</component>%s' % (lead, select, rest, body, trail)
+        elif plain(default) or name in typed:
+            kind = typed.setdefault(name, plain(default))
+        elif default is None and "label" in tags(body) and tags(body) <= _PLAIN_FIELD:
+            kind = "text"        # it has a label and keeps a value of a type nobody states: the merchant types it
+        else:
+            changes[field] = (name, None)
+            return ""
+        changes[field] = (name, '<input-field type="%s">' % kind)
+        body = re.sub(r"[ \t]*<(bordered|entity|numberType)>.*?</\1>[ \t]*\r?\n?", "", body, flags=re.S)
+        return '%s<input-field type="%s"%s>%s</input-field>%s' % (lead, kind, rest, body, trail)
+
+    def card(m):
+        after = _COMPONENT.sub(one, m.group(0))
+        # a card whose fields are all gone would be an empty box
+        return "" if after != m.group(0) and not _FIELD.search(after) else after
+
+    def named(m):
+        # <componentName> inside an input field asks for a component just the same; without it the field's type draws it
+        if m.group(1).strip() in allowed:
+            return m.group(0)
+        field = child(text[text.rfind("<input-field", 0, m.start()):m.start()], "name") or ""
+        changes[field] = (m.group(1).strip(), "its <input-field>")
+        return ""
+
+    out = _CARD.sub(card, text)
+    out = re.sub(r"[ \t]*<componentName>(.*?)</componentName>[ \t]*\r?\n?", named, out, flags=re.S)
+    # A comment between the cards or above <config>: Shopware reads the document's first node and every
+    # child of <config> and of a <tab> as an element, and ends the installation with a TypeError on a comment.
+    plain_out, stack = [], []
+    for part in re.split(r"(<!--.*?-->|<[^>]+>)", out, flags=re.S):
+        if part.startswith("<!--"):
+            if not stack or stack[-1] in ("config", "tab"):        # before <config> too: a licence header
+                changes.setdefault("", ("a comment between the cards", None))
+                if plain_out and not plain_out[-1].strip():
+                    plain_out.pop()
+                continue
+        elif part.startswith("</"):
+            stack and stack.pop()
+        elif part.startswith("<") and not part.startswith(("<?", "<!")) and not part.endswith("/>"):
+            stack.append(re.match(r"<([\w:-]+)", part).group(1))
+        plain_out.append(part)
+    out = "".join(plain_out)
+    if not changes:
+        return data, {}
+    if not _FIELD.search(out):
+        return None, changes
+    return out.encode("utf-8"), changes
+
+
 def entity_renames(g):
     """Entity definitions become custom entities. -> ({old name: new name}, {definition class: new name})"""
     renamed, by_class = {}, {}
@@ -154,6 +280,7 @@ def entity_renames(g):
         if name:
             renamed[name] = name if name.startswith(("custom_entity_", "ce_")) else "custom_entity_" + name
             by_class[n.config.get("class")] = renamed[name]
+            by_class["entity:" + name] = renamed[name]
     return renamed, by_class
 
 
@@ -176,43 +303,6 @@ CONFIG_FIELDS = {
     "sw-colorpicker": "colorpicker", "sw-datepicker": "datetime", "sw-number-field": "int",
     "sw-single-select": "single-select", "sw-multi-select": "multi-select", "sw-select-field": "single-select",
 }
-_COMPONENT = re.compile(r'<component\b([^>]*?)\bname="(sw-[a-z-]+)"([^>]*)>(.*?)</component>', re.S)
-# a component of the plugin's own administration (an info box at the top of its settings)
-_OWN_COMPONENT = re.compile(r'\s*<component\b[^>]*?\bname="((?!sw-)[a-z][a-z0-9-]*)"[^>]*>(.*?)</component>', re.S)
-_EMPTY_CARD = re.compile(r'\s*<card\b[^>]*>(?:\s*<title\b[^>]*>[^<]*</title>)*\s*</card>', re.S)
-
-
-def app_config(data):
-    """A plugin's config.xml as an app may have it: a component that only plugins may use becomes the
-    input field of the same kind (`<component name="sw-switch-field">` -> `<input-field type="bool">`).
-    The setting keeps its name, label, default and options; the rest of the file stays as it is."""
-    text = data.decode("utf-8")
-    allowed = set(sw.symbols()["configComponents"])
-
-    def swap(m):
-        comp = m.group(2)
-        kind = CONFIG_FIELDS.get(comp)
-        if comp in allowed or kind is None:
-            return m.group(0)
-        body = re.sub(r"\s*<bordered>[^<]*</bordered>", "", m.group(4))
-        if comp == "sw-number-field" and re.search(r"<numberType>\s*float\s*</numberType>", body):
-            kind = "float"
-        body = re.sub(r"\s*<numberType>[^<]*</numberType>", "", body)
-        return '<input-field%s type="%s"%s>%s</input-field>' % (m.group(1).rstrip(), kind, m.group(3), body)
-
-    def own(m):
-        # only a name: it shows something and keeps no value; the plugin's own administration bundle,
-        # which the shop loads with the bus, has the component, but an app's configuration may not name it
-        if re.sub(r"\s*<name>[^<]*</name>\s*", "", m.group(2)).strip() == "":
-            return ""
-        body = re.sub(r"\s*<(?:bordered|componentName)>[^<]*</(?:bordered|componentName)>", "", m.group(2))
-        return '\n            <input-field type="text">%s</input-field>' % body
-
-    out = _COMPONENT.sub(swap, text)
-    out = _OWN_COMPONENT.sub(own, out)
-    out = _EMPTY_CARD.sub("", out)
-    return out.encode("utf-8") if out != text else data
-
 
 def project(g, backend="https://app-backend.invalid"):
     """-> (app graph, plan, backend contract)."""
@@ -287,9 +377,11 @@ def project(g, backend="https://app-backend.invalid"):
     def localised(value, fallback):
         out = {"default": fallback}
         if isinstance(value, dict) and value:
-            out["default"] = value.get("en-GB") or list(value.values())[0]
+            # composer.json is free text: 'de_DE' is common there, a manifest only takes 'de-DE'
+            value = dict((str(lang).replace("_", "-"), text) for lang, text in value.items() if isinstance(text, str))
+            out["default"] = value.get("en-GB") or (list(value.values()) or [fallback])[0]
             for lang, text in value.items():
-                if lang != "en-GB":
+                if lang != "en-GB" and re.fullmatch(r"[a-z]{2,3}-[A-Z]{2}", lang):
                     out[lang] = text
         elif isinstance(value, str) and value:
             out["default"] = value
@@ -314,6 +406,7 @@ def project(g, backend="https://app-backend.invalid"):
 
     # -- node by node --------------------------------------------------------
     config_done = False
+    config_changes = {}       # field name -> (the plugin's component, what stands in for it or None)
     for n in list(g.nodes.values()):
         k, c = n.kind, n.config
         if k == "plugin.meta":
@@ -323,28 +416,33 @@ def project(g, backend="https://app-backend.invalid"):
             if src and not config_done:
                 config_done = True
                 dst = "Resources/config/config.xml"
-                data = app_config(compiled[src])
-                if not re.search(rb"<(?:card|tab)\b", data):
-                    continue                      # nothing left that keeps a value: no configuration
-                try:
-                    entry = liftxml.lift(app, dst, data, schemas.CONFIG)
-                    entry["blob"] = app.put_blob(data)
-                    app.files[dst] = entry
-                except XmlUnsupported:
-                    holder = app.add("residual", "declarative", "config", {})
-                    app.files[dst] = {"blob": app.put_blob(data), "mode": "carried", "node": holder.id}
-            used = set(comp.get("component") for comp in aslist(c.get("component")) if isinstance(comp, dict))
-            foreign = sorted(x for x in used if x not in sw.symbols()["configComponents"] and x not in CONFIG_FIELDS and x.startswith("sw-"))
-            own_comp = sorted(x for x in used if x not in sw.symbols()["configComponents"] and not x.startswith("sw-"))
-            swapped = sorted(x for x in used if x in CONFIG_FIELDS and x not in sw.symbols()["configComponents"])
-            if k == "config.card" and foreign:
-                verdict(n, "manual", "Resources/config/config.xml", "Uses %s. Apps may only use %s; replace "
-                        "the component or Shopware refuses the app." % (
-                            ", ".join(foreign), ", ".join(sw.symbols()["configComponents"])))
-            elif swapped or own_comp:
-                verdict(n, "auto", "Resources/config/config.xml", " ".join(x for x in (
-                    "Same file format; %s written as the input field of the same kind, which apps may use." % ", ".join(swapped) if swapped else "",
-                    "%s, of the plugin's own administration, left out where it only shows something and written as a text field where it keeps a value." % ", ".join(own_comp) if own_comp else "") if x))
+                # an app may not name the plugin's own admin components: fields drawn by them change or go
+                data, config_changes = app_config(compiled[src], sw.symbols()["configComponents"], sw.symbols().get("entities") or ())
+                if data is not None:
+                    try:
+                        entry = liftxml.lift(app, dst, data, schemas.CONFIG)
+                        entry["blob"] = app.put_blob(data)
+                        app.files[dst] = entry
+                    except XmlUnsupported:
+                        holder = app.add("residual", "declarative", "config", {})
+                        app.files[dst] = {"blob": app.put_blob(data), "mode": "carried", "node": holder.id}
+            changed = [(comp.get("name"), config_changes[comp.get("name")])
+                       for comp in aslist(c.get("component")) + aslist(c.get("input-field"))
+                       if isinstance(comp, dict) and comp.get("name") in config_changes]
+            if k == "config.card" and changed and all(was in CONFIG_FIELDS for _, (was, _) in changed):
+                verdict(n, "auto", "Resources/config/config.xml", "Same file format; %s written as the input "
+                        "field of the same kind, which apps may use." % ", ".join(sorted(set(was for _, (was, _) in changed))))
+            elif k == "config.card" and changed:
+                kept = ["%s (%s) is now %s" % (name, was, now) for name, (was, now) in changed if now]
+                gone = ["%s (%s)" % (name, was) for name, (was, now) in changed if not now]
+                why = "An app's settings page may only use Shopware's fields and %s." % ", ".join(sw.symbols()["configComponents"])
+                if kept:
+                    why += " Drawn by a field of Shopware instead of the plugin's component: %s." % "; ".join(kept)
+                if gone:
+                    why += (" Not on the settings page any more, because only the plugin's own administration code can "
+                            "draw it: %s. The PHP code still reads these settings: the host answers with the default of "
+                            "the plugin's config.xml until a value is stored through the API." % ", ".join(gone))
+                verdict(n, "partial", "Resources/config/config.xml", why)
             else:
                 verdict(n, "auto", "Resources/config/config.xml", "Same file format in apps and plugins.")
         elif k == "asset.data":
@@ -353,18 +451,31 @@ def project(g, backend="https://app-backend.invalid"):
             copy = app.add(k, n.tier, n.id.split(":", 1)[1], dict(c))
             copy.effects = list(n.effects)
             moved = 0
-            inlined, missing, rerouted = 0, [], 0
+            inlined, missing, rerouted, cut = 0, [], 0, []
             for path in n.files:
                 if path.startswith(res):
                     carry(path, "Resources/" + path[len(res):], copy, g.files[path]["mode"])
                     moved += 1
                     regard = False
+                    if k == "i18n.snippets" and c.get("scope") == "administration" and path.endswith(".json"):
+                        # An app may add texts to the Administration, but not below a key Shopware's own
+                        # texts have ('global', 'sw-app', ...): Shopware ends the installation over one.
+                        try:
+                            texts = json.loads(compiled[path].decode("utf-8"))
+                        except ValueError:
+                            texts = None
+                        core = sorted(key for key in texts if key in CORE_ADMIN_SNIPPETS) if isinstance(texts, dict) else []
+                        if core:
+                            kept = dict((key, value) for key, value in texts.items() if key not in CORE_ADMIN_SNIPPETS)
+                            app.files["Resources/" + path[len(res):]]["blob"] = app.put_blob(
+                                (json.dumps(kept, indent=4, ensure_ascii=False) + "\n").encode("utf-8"))
+                            cut = sorted(set(cut) | set(core))
                     if k == "storefront.template" and c.get("constants") and path.endswith(".twig"):
                         # An app has no PHP classes: a template that reads one of the plugin's constants
                         # fails every page it is part of. Their values are known, so they are written in.
                         text, inlined = inline_constants(compiled[path].decode("utf-8", "replace"), c["constants"])
                         app.files["Resources/" + path[len(res):]]["blob"] = app.put_blob(text.encode("utf-8"))
-                        missing = sorted(name for name, value in c["constants"].items() if not isinstance(value, str))
+                        missing = sorted(name for name, value in c["constants"].items() if value is None)
                         copy.config = dict(copy.config)
                         copy.config.pop("constants", None)
                         if missing:
@@ -403,6 +514,10 @@ def project(g, backend="https://app-backend.invalid"):
                 verdict(n, "partial", "Resources/views/", "Template is carried%s. Data it reads from PHP "
                         "(page extensions, controller variables) has to be provided by an app script."
                         % (", with " + " and ".join(changes) if changes else ""))
+            elif cut:
+                verdict(n, "partial", "Resources/", "Carried without the texts below %s: those keys are Shopware's own, and "
+                        "Shopware refuses an app that adds to them. The plugin's administration in the frame brings "
+                        "its texts itself." % ", ".join(cut))
             else:
                 verdict(n, "auto", "Resources/", "Carried unchanged.")
         elif k == "admin.bundle":
@@ -579,7 +694,7 @@ def _entity(app, n, renamed, by_class, unsafe=None):
     name = ent.get("name")
     if not name:
         return "manual", "The entity name could not be read statically."
-    fields, skipped, assoc, aware, strings = X("fields"), [], 0, False, []
+    fields, skipped, assoc, aware, strings, taken = X("fields"), [], 0, False, [], set()
     unsafe = unsafe or {}
     required_fk = set(f.get("storage") for f in ent.get("fields", [])
                       if f["type"] == "FkField" and "Required" in f.get("flags", []))
@@ -587,6 +702,12 @@ def _entity(app, n, renamed, by_class, unsafe=None):
         t, flags = f["type"], f.get("flags", [])
         if t in IMPLICIT:
             continue
+        if f.get("storage") in ("id", "created_at", "updated_at") or (t in SCALAR and f.get("storage") in taken):
+            # Shopware adds these three columns to every custom entity, and a name can be a column once:
+            # with either twice the installation ends in the database ("column already exists").
+            continue
+        if t in SCALAR and f.get("storage"):
+            taken.add(f["storage"])
         if f.get("storage") and not _FIELD_NAME.match(str(f["storage"])):
             # Shopware's schema allows letters, digits and underscores; anything else is a name
             # that could not be read from the code (an unresolved constant, an expression).

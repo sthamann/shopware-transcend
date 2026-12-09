@@ -267,6 +267,8 @@ class PhpClass(object):
         self.doc = ""
         self.methods = {}
         self.consts = {}
+        self.const_tokens = {}   # name -> the tokens of its value, for values that are an expression
+        self.props = {}     # name -> {"attrs": [(name, Arr)], "nullable": bool}: the properties declared in the body
         self.abstract = False
 
 
@@ -394,10 +396,21 @@ def _parse_class(f, toks, i):
             return cls, j + 1
         j += 1
     end = match(toks, j)
-    k, attrs, doc, mods = j + 1, [], "", []
+    k, attrs, doc, mods, typed = j + 1, [], "", [], []
     while k < end:
         t, v = toks[k]
         low = v.lower() if t == "id" else ""
+        if t == "var" and (mods or attrs):
+            # a property: `public ?Foo $name = null;`. Its type is what stands between the modifiers and the name.
+            cls.props[v[1:]] = {"attrs": attrs, "nullable": "?" in typed or "null" in typed}
+            while k < end and not _is(toks[k], "op", ";"):
+                k = match(toks, k) if toks[k][0] == "op" and toks[k][1] in _OPEN else k
+                k += 1
+            attrs, doc, mods, typed = [], "", [], []
+            k += 1
+            continue
+        if t in ("id", "op") and mods and low not in _MODIFIERS and v != "#[":
+            typed.append(low or v)
         if t == "doc":
             doc = v
         elif t == "op" and v == "#[":
@@ -412,9 +425,10 @@ def _parse_class(f, toks, i):
                 eq += 1
             if eq < end and _is(toks[eq], "op", "=") and toks[eq - 1][0] == "id":
                 cls.consts[toks[eq - 1][1]], k = parse_value(toks, eq + 1)
+                cls.const_tokens[toks[eq - 1][1]] = toks[eq + 1:k]
             else:
                 k = eq + 1      # always move on, also when the declaration is unreadable
-            attrs, doc, mods = [], "", []
+            attrs, doc, mods, typed = [], "", [], []
             continue
         elif low == "function":
             k += 1
@@ -435,11 +449,11 @@ def _parse_class(f, toks, i):
                     m.body = toks[k + 1:close]
                     k = close
                 cls.methods[m.name] = m
-            attrs, doc, mods = [], "", []
+            attrs, doc, mods, typed = [], "", [], []
         elif t == "op" and v == "{":
             k = match(toks, k)
         elif t == "op" and v == ";":
-            attrs, doc, mods = [], "", []
+            attrs, doc, mods, typed = [], "", [], []
         k += 1
     return cls, end + 1
 
@@ -563,12 +577,42 @@ def _http_method(v):
     return name.rsplit("METHOD_", 1)[1] if "METHOD_" in name else None
 
 
+# Route defaults written with Shopware's constants: PlatformRequest::ATTRIBUTE_ROUTE_SCOPE => [StorefrontRouteScope::ID]
+_ROUTE_ATTRIBUTE = {
+    "ATTRIBUTE_ACL": "_acl", "ATTRIBUTE_CAPTCHA": "_captcha", "ATTRIBUTE_ROUTE_SCOPE": "_routeScope", "ATTRIBUTE_ENTITY": "_entity",
+    "ATTRIBUTE_NO_STORE": "_noStore", "ATTRIBUTE_HTTP_CACHE": "_httpCache", "ATTRIBUTE_CONTEXT_TOKEN_REQUIRED": "_contextTokenRequired",
+    "ATTRIBUTE_LOGIN_REQUIRED": "_loginRequired", "ATTRIBUTE_LOGIN_REQUIRED_ALLOW_GUEST": "_loginRequiredAllowGuest",
+    "ATTRIBUTE_IS_ALLOWED_IN_MAINTENANCE": "allow_maintenance", "ATTRIBUTE_CLEAR_SITE_DATA": "_clearSiteData",
+    "ATTRIBUTE_ALLOW_ORDER_RESTORATION": "_allowOrderRestoration",
+}
+_ROUTE_SCOPE = {"StorefrontRouteScope::ID": "storefront", "ApiRouteScope::ID": "api", "StoreApiRouteScope::ID": "store-api",
+                "AdministrationRouteScope::ID": "administration"}
+
+
+def _route_defaults(defaults):
+    """The `defaults` of a route with Shopware's constants replaced by what they stand for."""
+    if not isinstance(defaults, Arr):
+        return defaults
+    out = Arr()
+    for k, v in defaults:
+        name = (const_name(k) or "").rsplit("\\", 1)[-1]
+        if name.startswith("PlatformRequest::") and name[17:] in _ROUTE_ATTRIBUTE:
+            k = _ROUTE_ATTRIBUTE[name[17:]]
+        if k == "_routeScope" and isinstance(v, Arr):
+            scopes = Arr()
+            for kk, vv in v:
+                scopes.append((kk, _ROUTE_SCOPE.get((const_name(vv) or "").rsplit("\\", 1)[-1], vv)))
+            v = scopes
+        out.append((k, v))
+    return out
+
+
 def routes_of(cls):
     """Routes declared by attributes or docblock annotations."""
     def from_attr(args):
         pos = args.positional()
         path = args.get("path", pos[0] if pos else None)
-        defaults = args.get("defaults")
+        defaults = _route_defaults(args.get("defaults"))
         scope = defaults.get("_routeScope") if isinstance(defaults, Arr) else None
         methods = args.get("methods")
         out = {"path": path if isinstance(path, str) else None,

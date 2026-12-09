@@ -32,6 +32,9 @@ final class Registry extends DefinitionInstanceRegistry
     /** @var array<string, EntityRepository> */
     private array $repositories = [];
 
+    /** @var array<string, EntityDefinition> definitions built from attributes that nobody asked for yet */
+    private array $pending = [];
+
     public static function instance(): self
     {
         return self::$instance ??= new self();
@@ -97,6 +100,36 @@ final class Registry extends DefinitionInstanceRegistry
         $this->byEntity = [];
     }
 
+    /**
+     * An entity the plugin declares with attributes (#[Entity('name')] on the entity class): Shopware builds
+     * its definition from the attributes, and so does the host, with Shopware's own compiler. A many-to-many
+     * field brings a mapping along, a translated field a translation.
+     *
+     * @return list<string> the entity names that joined
+     */
+    public function addAttribute(string $class): array
+    {
+        $names = [];
+        foreach ((new \Shopware\Core\Framework\DataAbstractionLayer\AttributeEntityCompiler())->compile($class) as $meta) {
+            $made = $meta['type'] === 'entity'
+                ? [new \Shopware\Core\Framework\DataAbstractionLayer\AttributeEntityDefinition($meta)]
+                : [new \Shopware\Core\Framework\DataAbstractionLayer\AttributeMappingDefinition($meta)];
+            if ($meta['type'] === 'entity' && array_filter($meta['fields'], static fn (array $f): bool => (bool) ($f['translated'] ?? false)) !== []) {
+                $made[] = new \Shopware\Core\Framework\DataAbstractionLayer\AttributeTranslationDefinition($meta);
+            }
+            foreach ($made as $definition) {
+                $name = $definition->getEntityName();
+                // every such definition is of the same class: the registry keeps it by its entity name
+                $this->pending['attribute:' . $name] = $definition;
+                $this->known[$name] = ['class' => 'attribute:' . $name, 'entity' => $definition instanceof \Shopware\Core\Framework\DataAbstractionLayer\AttributeEntityDefinition ? $class : Entity::class];
+                $names[] = $name;
+            }
+        }
+        $this->byEntity = [];
+
+        return $names;
+    }
+
     /** @return list<string> */
     public function names(): array
     {
@@ -111,6 +144,11 @@ final class Registry extends DefinitionInstanceRegistry
 
     public function get(string $class): EntityDefinition
     {
+        if (isset($this->pending[$class])) {
+            $this->instances[$class] = $this->pending[$class];
+            unset($this->pending[$class]);
+            $this->instances[$class]->compile($this);
+        }
         if (!isset($this->instances[$class])) {
             if (!class_exists($class) || !is_subclass_of($class, EntityDefinition::class)) {
                 throw new Unlinked("$class is not an entity definition the host knows.");
