@@ -56,9 +56,11 @@ PHP that hooks callbacks onto `woocommerce_cart_calculate_fees`, `woocommerce_ch
 carries it: the extension byte for byte, a WordPress runtime for the API it calls, its settings as
 the shop's configuration, and a cart processor, a cart validator and an order subscriber that fire
 its hooks on `WC_Cart` and `WC_Order` over the shop's own cart and order. From there it is a plugin
-like any other: same host, same bus, same Lean document. An example extension runs in the shop next to the
-twelve apps: its fee is a line item of the cart, its notice blocks the order in the storefront, its
-note lands on the order ([below](#woocommerce-extensions-in-the-same-format)).
+like any other: same host, same bus, same Lean document. **Three extensions from wordpress.org run
+in the shop unchanged**: a minimum order amount that blocks the checkout with its own message, a
+min/max/step quantity control whose answer is the storefront's quantity field, and Pay for Payment
+(2,191 functions, the Freemius SDK and a bundled PHP-DI inside) whose fee per payment method is a
+line item of the cart and of the placed order ([below](#woocommerce-extensions-in-the-same-format)).
 
 ```
 app or plugin  ──decompile──▶  capability graph  ──▶  Lean document (.lean / .leanui.json)
@@ -640,12 +642,21 @@ Shopware plugin, without running it, and writes the Shopware plugin that carries
 
 ```
 woo extension  ──zx woo──▶  bridge plugin  ──zx host──▶  host + app  ──▶  the shop, through the bus
-                             wordpress/plugin/       the extension, byte for byte
-                             wordpress/runtime/      WordPress and WooCommerce as the extension calls them (zx/wpkit)
-                             wordpress/options.json  its options, read from its settings arrays
-                             src/Bridge/             FeeProcessor, CartCheck, OrderPlaced: they fire its hooks
+                             wordpress/wp-content/plugins/<slug>/  the extension, byte for byte, where WordPress keeps it
+                             wordpress/runtime/      a headless WordPress and WooCommerce (zx/wpkit), missing.php: stubs
+                             wordpress/options.json  its options, read from its settings arrays, forms and activation
+                             src/Bridge/             FeeProcessor, CartCheck, Quantity, OrderPlaced: they fire its hooks
                              src/Resources/config/   config.xml from its settings, services.xml
 ```
+
+**What can run in the shop is read first** (`zx/wpreach.py`). A real extension is mostly code that
+never runs in a cart: wp-admin pages, AJAX handlers, templates, a licensing SDK. The reach analysis
+starts at the hooks the shop carries, follows calls through functions, methods (by their receiver:
+`$this->`, `self::`, `Class::`), `new`, includes and the extension's own `do_action`, and blanks what
+WordPress only runs in wp-admin (`if (is_admin()) {...}`, code after `if (!is_admin()) return;`).
+What it lacks is counted only in what it reaches; a function or class the extension tests for first
+(`function_exists`, `class_exists`, `X::class`) is an optional integration, absent in the shop, and
+the extension takes its own other way.
 
 `zx host` takes the extension's folder directly; `zx woo` writes the bridge, to read it. From the
 bridge on, nothing is special: the same capability graph, logic graph, host, bus hooks and Lean
@@ -654,22 +665,50 @@ document as for any plugin. Where each hook goes:
 | The extension hooks | In the shop | What the bridge does |
 |---|---|---|
 | `woocommerce_before_calculate_totals`, `woocommerce_cart_calculate_fees`, `woocommerce_after_calculate_totals` | a cart processor (bus: `cart.process`) | fires them on a `WC_Cart` over the cart being calculated; each `add_fee()` becomes a line item of type `wc-fee`. A taxable fee is net, as in WooCommerce, and taxed like the cart's goods, in proportion to their rates |
-| `woocommerce_check_cart_items` | a cart validator (bus: `service.tagged`) | each `wc_add_notice()` is an error of the cart: an error notice blocks the order, with the extension's own text (snippet `checkout.wc-notice`) |
+| `woocommerce_check_cart_items`, `woocommerce_update_cart_validation`, `woocommerce_add_to_cart_validation` | a cart validator (bus: `service.tagged`) | the item checks for each line with its quantity, then the cart's; each `wc_add_notice()` is an error of the cart: an error notice blocks the order, with the extension's own text (snippet `checkout.wc-notice`). A `false` without a notice of its own is one |
+| `woocommerce_quantity_input_args`, `_min`, `_max`, `_step`, `woocommerce_store_api_product_quantity_*` | a subscriber of `sales_channel.product.loaded` (bus: `event.sync`) | asks them for each product the shop loads; the answer is the product's `minPurchase`, `maxPurchase` and `purchaseSteps`: the storefront's quantity field and the shop's own cart follow it |
 | `woocommerce_new_order`, `woocommerce_checkout_order_created`, `woocommerce_checkout_order_processed` | a subscriber of `checkout.order.placed` (webhook) | the host reads the order again through the Admin API and fires them on a `WC_Order`; meta data and notes are the order's custom fields `wc_meta` and `wc_order_notes`, written back by `save()` |
 | `plugins_loaded`, `init`, `woocommerce_init`, ... | the host, once per worker | fired when the host loads the extension |
-| `woocommerce_get_settings_*`, `woocommerce_get_sections_*` | the app's configuration | read, not run: each setting (`checkbox`, `number`, `text`, `select`, ...) becomes a field of `config.xml`, and `get_option()` answers from the shop's configuration, a checkbox as `'yes'`/`'no'` |
+| `register_activation_hook` | the host, once per worker | run as WordPress runs it on activation; what it writes (`add_option`, `update_option`) are the extension's defaults |
+| `woocommerce_get_settings_*`, `register_setting`, its own settings form | the app's configuration | read, not run: each setting (`checkbox`, `number`, `text`, `select`, ...) becomes a field of `config.xml`, and `get_option()` answers from the shop's configuration, a checkbox as `'yes'`/`'no'`. An option of its own shape (an array its settings page writes) is set by its WordPress name in the field *Further WordPress options (JSON)* |
 | hooks the extension fires itself | the host | carried as they are |
 | anything else (mails, templates, wp-admin, product price filters, payment and shipping methods, REST) | not carried | named with its file, line and reason; a warning in the report |
 
-Every WordPress function and class the extension calls that the runtime does not define is named
-before anything runs (`WOO_RUNTIME_MISSING`, an error), from a scan of its PHP against the runtime and
-the functions of PHP itself. A call that only a string mentions does not count.
+The runtime is a headless WordPress: about 450 functions and the classes an extension meets
+(`WC_Cart`, `WC_Product`, `WC_Order`, `WC_Customer`, `WC_Session`, `WC_Payment_Gateways`, `WP_Error`,
+`WP_User`, ...), answered from the shop's request. A product's id is a number, as WooCommerce's are
+(from the shop's UUID), its post meta are its custom fields; the shop's payment methods are the
+gateways (`cod` and `bacs` for cash on delivery and prepayment, else the technical name), the
+session holds the payment and shipping method the customer chose; WordPress's and WooCommerce's own
+options (`active_plugins`, `woocommerce_currency`, `home`, ...) come from the sales channel. No
+wp-admin, no network (an HTTP request is a `WP_Error`, as offline), no cron (a scheduled job is noted,
+not run), no mail. Every function the extension calls in reached code that the runtime does not
+define is named before anything runs (`WOO_RUNTIME_MISSING`, a warning) and defined in
+`wordpress/runtime/missing.php` to end the hook with `Zx\Wp\Unsupported` naming it, if it is ever
+called: the rest of the extension loads, and the shop goes on as the hook's failure mode says.
 
-**Tested end to end** with an extension written for the test in WooCommerce's own style
+**Three extensions from wordpress.org, unchanged**, built with `zx host` from their folders and
+installed in the shop above, next to the twelve apps and the test extension below:
+
+| Extension (wordpress.org) | Reached of its code | Carried | In the shop |
+|---|---|---|---|
+| Minimum Order Amount for WooCommerce 1.6.0 | 33 of 49 functions, 8 of 15 files | `woocommerce_check_cart_items`, its activation, its settings form as 6 fields | one product of 19.99 in the cart: the order is blocked with *"A Minimum of EUR50.00 is required before checking out. Current cart's total: EUR16.80"* (it compares WooCommerce's subtotal, net); its notice on shop pages (`woocommerce_before_main_content`) is a template hook, not carried |
+| Min Max Control (Min Max Quantity & Step Control) 8.1.1 | 185 of 309 functions, 26 of 54 files | 7 quantity hooks, 2 item checks, its activation | with its store-wide rule set as JSON (minimum 2, step 2, maximum 12): the product page's quantity field is `min="2" max="12" step="2"`, the Store API's product says the same; 3 in the cart: *"Please enter a valid value. The two nearest valid values are 2 and 4"*; 20: *"Maximum quantity should 12 of "Variant product""* |
+| Pay for Payment for WooCommerce 3.0.3 | 1,465 of 2,191 functions, 143 of 332 files (the Freemius SDK and a prefixed PHP-DI included) | `woocommerce_cart_calculate_fees` at priority `PHP_INT_MAX - 1`, `woocommerce_checkout_order_created`, 4 activations | its per-method settings as JSON: cash on delivery 2.00 + 3 % gives the line *"Pay for Payment: cash on delivery"* 4.40 on 79.96 of goods; prepayment −1.50; invoice (not configured) nothing; order 10039 placed with the fee line, total 95.21; its order hook ran and, as in WooCommerce's free version, left the order as it was |
+
+What a call costs, from the shop's bus log (calls that reached the host, median): minimum order
+7.3 ms (host 2.1, the extension 0.18), quantity rule on a product load 6.1 ms, Pay for Payment's fee
+11.7 ms (host 3.0, the extension 0.46). Most cart calls are not made at all: the bus's memo answers
+294 of 406 of the minimum order's. Booting an extension in a worker, its activation included, took
+2.8 ms, 3.9 ms and 25 ms outside the shop. Four things were fixed in the runtime on the way, each
+found by an extension (`$network_wide` for activation, `WC_Product::get_backorders()`, a product's
+price and its maximum before the shop has calculated them).
+
+**Also tested end to end** with an extension written for the test in WooCommerce's own style
 (`tests/fixtures/woocommerce/wc-smart-fees`: a small-order fee below a subtotal, a quantity limit
-per product, a meta field and a note on each order that paid the fee, a settings section, and a mail
-hook that is not carried). Built with `zx host`, installed as the thirteenth app of the shop above,
-next to the twelve:
+per product, a meta field and a note on each order that paid the fee, a settings section, default
+rules written on activation, and a mail hook that is not carried). Built with `zx host`, installed
+as the thirteenth app of the shop above, next to the twelve:
 
 | What the customer does | What the extension does, in Shopware |
 |---|---|
@@ -679,17 +718,23 @@ next to the twelve:
 | An order with the fee | the order has the fee line, `wc_meta._wcsf_fee_paid = 4.95` and the note "Small order fee of €4.95 charged." |
 
 The twelve apps' cart is unchanged with it (481.09). The runtime's own tests run without a shop
-(`php zx/wpkit/tests/runtime.php`): hooks by priority with their argument counts, filters, options,
-prices in the request's currency, notices, escaping.
+(`php zx/wpkit/tests/runtime.php`, 32 checks): hooks by priority with their argument counts, filters,
+options and their order (the shop's configuration, its JSON, the activation's defaults, the caller's
+default), activation, prices in the request's currency, notices, escaping, sessions and gateways,
+offline HTTP, stubs.
 
-What it is not yet: real extensions from wordpress.org have not been run (only read in tests). The
-runtime covers what extensions of this kind call, not WordPress. Not carried: the extension's
-translations (`__()` answers the English msgid; its `.mo` files are not read), WooCommerce's session
-beyond one request, `WC_Cart` methods that change line items (`set_quantity`, `remove_cart_item`:
-undefined, so the call fails and the shop goes on as for a host that is down), cart item hooks,
-product price filters, templates, mails, payment and shipping methods. The order hooks run after the order
-is placed (a webhook), so they cannot stop it, as `woocommerce_checkout_order_processed` cannot in
-WooCommerce either. Statics of the extension live as long as a worker, not a request.
+What it is not yet: three real extensions ran, and the runtime covers what they and extensions of
+their kind call, not WordPress. Its reach analysis over-approximates (a method is followed by its
+name where the receiver is not known), so it may count code that never runs; what it lacks there
+is a stub, not a fatal error. Not carried: the extension's own settings pages (an option of its own
+shape is set as JSON, by its WordPress name; an option whose name is built at run time, like Pay for
+Payment's `pay4pay_payment_method_<gateway>`, has to be known by name), translations (`__()`
+answers the English msgid), WooCommerce's session beyond one request, `WC_Cart` methods that change
+line items (`set_quantity`, `remove_cart_item`), product price filters, templates and their notices,
+mails, payment and shipping methods of its own, REST and AJAX endpoints, premium features behind a
+license. The order hooks run after the order is placed (a webhook), so they cannot stop it, as
+`woocommerce_checkout_order_processed` cannot in WooCommerce either. Statics of the extension live
+as long as a worker, not a request. A product's meta are the custom fields the shop loaded with it.
 
 ### What the shop can rely on
 
@@ -1607,7 +1652,7 @@ Docker network, each plugin compared with itself installed in the shop:
 | `zx lint <package\|file.zx>` | Check the app (for a plugin: the app it becomes) against Shopware's schemas and install rules. Exit code 1 on an error. |
 | `zx backend <package\|file.zx> [-o dir] [--backend url] [--dev-secret s] [--force]` | Write the app backend: server, handler stubs, self-test. With `--backend`, also the app pointed at it. |
 | `zx host <plugin> [-o dir] --url url [--admin-url url] [--dev-secret s] [--grant entity:op]` | Write the PHP host (the plugin's code and the runtime), the app with the bridge to it and, where the PHP analyzer is installed, `<Name>.logic.json` and `<Name>.bus.json`. `--admin-url` is the address a browser reaches the host at, where that is not `--url`. Exit code 2 for an app, or for a Shopware version without a context gateway. |
-| `zx woo <extension> [-o dir]` | Write the Shopware plugin that carries a WooCommerce extension, and say where each of its hooks goes, which options it has and which WordPress functions the runtime lacks (exit code 1 then). `zx host`, `zx logic` and `zx lean` read an extension directly. |
+| `zx woo <extension> [-o dir]` | Write the Shopware plugin that carries a WooCommerce extension, and say where each of its hooks goes, which options it has, how much of it can run in the shop, and which WordPress functions the runtime lacks (stubbed). `zx host`, `zx logic` and `zx lean` read an extension directly. |
 | `zx logic <plugin\|file.zx> [-o dir] [--trace file] [--json]` | Write `<Name>.logic.json`: entry points, what each reads, writes and calls, the bus hooks, the open places. With `--trace`, the comparison with a runtime trace. |
 | `zx veyndo <package\|file.zx> [-o dir]` | Write the Veyndo package and its plan. Exit code 1 on a rule violation. |
 | `zx check <file.lean\|package\|file.zx>` | Let a local Lean 4 check the document. Exit code 3 when no Lean is installed. |
@@ -1640,7 +1685,7 @@ three fixtures:
 | `zx/veyndo.py` | Graph to Veyndo manifest; mirror of Veyndo's manifest rules |
 | `zx/backend.py` | App graph to an app backend: protocol server, handler stubs, self-test |
 | `zx/host.py` | Plugin to PHP host and bridged app: scripts, bridge, manifest, read rights |
-| `zx/woo.py`, `zx/wpkit/` | WooCommerce extension to the bridge plugin; the WordPress and WooCommerce runtime the extension runs on in the host (`Wp.php` hooks and options, `functions.php`, `classes.php` with `WC_Cart`, `WC_Order`, `WC_Product`, `WC_Customer`), its tests |
+| `zx/woo.py`, `zx/wpreach.py`, `zx/wpkit/` | WooCommerce extension to the bridge plugin; what of it can run in the shop (reach analysis); the headless WordPress and WooCommerce the extension runs on in the host (`Wp.php` hooks, options and activation, `functions.php`, `wordpress.php`, `classes.php` with `WC_Cart`, `WC_Order`, `WC_Product`, `WC_Customer`, `WC_Session`, gateways), its tests |
 | `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine, `AppPayload.php` for the app payload helper: the shop's URL and id, nothing signed, `Replica.php` for SQL, `MigrationReplay.php` for a migration's rows in tables of Shopware, `Mailer.php`, `Files.php`, `Kernel.php`, `Resetter.php`), `Http/` (gateway call, template variables, `BusCall.php`, `RouteRun.php` for a route of the shop, `Admin.php` and `admin.html` for the administration), `ShopServices.php` and `Relay.php` (services of the shop), `AppSource.php` (the app's privileges), `Mails.php` (replay of the shop's mails), `Shops.php` (app protocol) |
 | `zx/logic.py`, `zx/analyzer/` | Logic graph: PHP syntax facts (php-parser), entry points, reads and writes, bus hooks, trace comparison |
 | `zx/hostkit/src/Http/BusCall.php`, `PartStore.php`, `BusChannel.php`, `Relay.php`, `Ghosts.php`, `Worker.php` | Bus side of the host: runs a hook of any kind, keeps the trees the shop sent where all workers and nodes find them, answers reads from what the shop sent, the decorated service through the shop, lazy objects for parts not sent yet, persistent worker |
@@ -2009,9 +2054,8 @@ the view as in the screenshot above.
   event object (the order read again through the Admin API). A subscriber of another business event
   (`state_enter.*`, `customer.register`, ...) is placed as reached by its webhook, but the host only
   logs that it arrived; entity events (`*.written`, `*.deleted`) and mails are rebuilt.
-- **WooCommerce: one extension, written for the test.** Real extensions from wordpress.org were not
-  run. What the runtime does not carry is listed in
-  [WooCommerce extensions](#woocommerce-extensions-in-the-same-format).
+- **WooCommerce: three extensions from wordpress.org and one written for the test.** What the
+  runtime does not carry is listed in [WooCommerce extensions](#woocommerce-extensions-in-the-same-format).
 - **Lean documents of published plugins were checked with a local Lean 4.35.** The host documents
   of the nine open-source plugins, the two fixtures and the closed-source plugin, and the cheat above;
   the results in [What Lean is for](#what-lean-is-for) are its. The browser's Lean in the Studio

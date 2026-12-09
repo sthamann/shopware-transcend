@@ -62,4 +62,25 @@ $check('text: escaping', esc_html('<b>"x"</b>') === '&lt;b&gt;&quot;x&quot;&lt;/
 $check('text: sanitize_title', sanitize_title('Small order fee (free from 50 €)') === 'small-order-fee-free-from-50-eur' || sanitize_title('Small order fee (free from 50 €)') === 'small-order-fee-free-from-50');
 $check('request: no administrator, no AJAX', is_admin() === false && wp_doing_ajax() === false && current_user_can('manage_options') === false);
 
+$rules = ['exempt_roles' => ['wholesale'], 'round_to' => 0.05];
+$check('activation: run once at boot, what it writes are the defaults', get_option('wcsf_rules') === $rules && Wp::$installed === ['wcsf_rules' => $rules]);
+$check('activation: add_option does not overwrite in a request', add_option('wcsf_rules', []) === false && get_option('wcsf_rules') === $rules);
+Wp::$extra = ['wcsf_rules' => ['round_to' => 0.1]];
+$check('options: the shop\'s JSON options before the activation defaults', get_option('wcsf_rules') === ['round_to' => 0.1]);
+Wp::$extra = [];
+$check('paths: the extension where WordPress keeps it', plugin_basename($main) === 'wc-smart-fees/wc-smart-fees.php' || str_ends_with(plugin_basename($main), '/wc-smart-fees.php'));
+$check('core options: WooCommerce and the extension are the active plugins', \in_array('woocommerce/woocommerce.php', get_option('active_plugins'), true) && is_plugin_active('woocommerce/woocommerce.php'));
+Wp::request(null, null, ['iso' => 'CHF', 'decimals' => 2, 'decimal' => '.', 'thousand' => "'", 'position' => 'left'], ['chosen_payment_method' => 'cod'], ['cod' => new WC_Payment_Gateway('cod', 'Cash on delivery')]);
+$check('core options: the request\'s currency', get_option('woocommerce_currency') === 'CHF' && get_woocommerce_currency() === 'CHF');
+$check('session: the payment method the customer chose', WC()->session->get('chosen_payment_method') === 'cod');
+$check('gateways: the shop\'s payment method as WooCommerce\'s gateway', array_keys(WC()->payment_gateways()->get_available_payment_gateways()) === ['cod']);
+$check('offline: an HTTP request is an error, as without a network', is_wp_error(wp_remote_get('https://example.com')));
+$check('posts: a product the request does not know has no meta', get_post_meta(123, 'min_quantity', true) === '');
+try {
+    Wp::unsupported('wc_get_product_ids_on_sale');
+    $check('unsupported: a missing function ends the hook', false);
+} catch (\Zx\Wp\Unsupported $e) {
+    $check('unsupported: a missing function ends the hook, named', str_contains($e->getMessage(), 'wc_get_product_ids_on_sale()'));
+}
+
 exit($failed === 0 ? 0 : 1);

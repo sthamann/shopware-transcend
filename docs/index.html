@@ -347,6 +347,26 @@ details.tbl table { margin-top: 10px; }
 .mock .tag { font: 600 10.5px var(--mono); background: #10131c; color: var(--teal); border-radius: 99px; padding: 2px 8px; margin-left: 6px; vertical-align: 1px; }
 .shopcard pre { margin: 0; background: #0006; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 12.5px; color: #cfe9ff; overflow-x: auto; line-height: 1.55; }
 @media (max-width: 1000px) { .wooshow { grid-template-columns: 1fr; } }
+.wporg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 26px 0 8px; }
+.wporg > * { min-width: 0; }
+.wpcard { border: 1px solid #5b4a8a; background: linear-gradient(180deg, #1d1630, #120e1f); border-radius: 18px; padding: 18px; display: grid; gap: 12px; align-content: start; grid-template-columns: minmax(0, 1fr); }
+.wpcard .src { font: 600 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #a78bfa; }
+.wpcard h3 { margin: 0; font-size: 18px; line-height: 1.25; }
+.wpcard h3 small { display: block; font: 500 12px var(--mono); color: var(--dim); margin-top: 4px; }
+.reach { display: grid; gap: 5px; }
+.reach .bar { width: 100%; height: 8px; border-radius: 99px; background: #ffffff14; overflow: hidden; transition: none; }
+.reach .bar::after { content: none; }
+.reach .bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #a78bfa, #50e3c2); width: 0; transition: width 1.4s cubic-bezier(.2,.7,.2,1); }
+.reveal.in .reach .bar i, .reach.in .bar i { width: var(--w); }
+.reach .n { font: 12px var(--mono); color: var(--dim); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.reach .n b { color: #e9ecf4; font-weight: 700; }
+.wpcard .hooks { display: flex; flex-wrap: wrap; gap: 6px; }
+.wpcard .hooks code { font: 600 10.5px var(--mono); background: #10131c; color: var(--teal); border-radius: 99px; padding: 3px 9px; overflow-wrap: anywhere; }
+.mock .qty { display: inline-flex; align-items: center; border: 1px solid #c9cfdc; border-radius: 8px; overflow: hidden; font-weight: 700; }
+.mock .qty span { padding: 5px 11px; } .mock .qty span + span { border-left: 1px solid #c9cfdc; }
+.mock code { font: 600 11.5px var(--mono); color: #3b4458; overflow-wrap: anywhere; }
+.mock .ok { color: #13795b; font-weight: 600; }
+@media (max-width: 1000px) { .wporg { grid-template-columns: 1fr; } }
 
 /* second round */
 .round2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; margin-top: 18px; }
@@ -423,7 +443,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <div class="stat"><div class="v" data-count="0">0</div><div class="l">lines changed in the plugins that run as apps</div></div>
       <div class="stat"><div class="v"><span data-count="170">0</span><small>/171</small></div><div class="l">public plugins installed in a live shop as apps, the storefront answering throughout</div></div>
       <div class="stat"><div class="v"><span data-count="93">0</span><small>/93</small></div><div class="l">order values equal to the native install, on a 1,800-file plugin</div></div>
-      <div class="stat"><div class="v" data-count="13">0</div><div class="l">apps on one shop at once, each in its own host, one of them a WooCommerce extension</div></div>
+      <div class="stat"><div class="v" data-count="16">0</div><div class="l">apps on one shop at once, each in its own host, four of them WooCommerce extensions, three straight from wordpress.org</div></div>
       <div class="stat"><div class="v"><span data-count="880">0</span><small>+</small></div><div class="l">cart bus calls a second from one host with four workers</div></div>
     </div>
   </div>
@@ -863,8 +883,44 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
 <section id="woo">
   <div class="wrap">
     <div class="eyebrow reveal">WooCommerce extensions</div>
-    <h2 class="reveal">A WooCommerce extension, in the same format. Running in Shopware.</h2>
-    <p class="sub reveal">A WooCommerce extension is a WordPress plugin: callbacks on hooks, calls to WordPress and WooCommerce. TRANSCEND reads it without running it and writes the Shopware plugin that carries it. From there it is a plugin like any other: the same capability graph, the same host, the same bus, the same Lean document.</p>
+    <h2 class="reveal">Three WooCommerce extensions from wordpress.org. Unchanged. Running in Shopware.</h2>
+    <p class="sub reveal">Downloaded, not touched, built with <code>zx host</code>. A WooCommerce extension is a WordPress plugin: callbacks on hooks, calls to WordPress and WooCommerce. TRANSCEND reads what of it can run in a shop, fires its hooks on WooCommerce's objects built over the shop's own cart, products and orders, and gives it a headless WordPress to call. The checkout, the quantity field and the fee below are the extensions' own code answering.</p>
+
+    <div class="wporg">
+      <div class="wpcard reveal">
+        <div class="src">wordpress.org · unchanged</div>
+        <h3>Minimum Order Amount for WooCommerce<small>1.6.0 · a checkout rule</small></h3>
+        <div class="reach"><div class="bar"><i style="--w:67%"></i></div><div class="n"><span><b>33</b> of 49 functions can run in the shop</span><span>8 of 15 files</span></div></div>
+        <div class="hooks"><code>woocommerce_check_cart_items</code><code>activation</code><code>settings form → 6 fields</code></div>
+        <div class="mock"><div class="alert"><b>A Minimum of EUR50.00 is required before checking out.</b><br>Current cart's total: EUR16.80</div></div>
+        <p style="margin:0;color:var(--dim);font-size:13.5px">One product of €19.99 in the cart: the order is blocked with the extension's own message. It compares WooCommerce's subtotal, which is net.</p>
+      </div>
+      <div class="wpcard reveal">
+        <div class="src">wordpress.org · unchanged</div>
+        <h3>Min Max Control: Quantity &amp; Step Control<small>8.1.1 · a product rule</small></h3>
+        <div class="reach"><div class="bar"><i style="--w:60%"></i></div><div class="n"><span><b>185</b> of 309 functions can run in the shop</span><span>26 of 54 files</span></div></div>
+        <div class="hooks"><code>woocommerce_quantity_input_*</code><code>…_update_cart_validation</code><code>store_api quantity</code></div>
+        <div class="mock">
+          <div class="row"><span>Variant product<small>the storefront's own quantity field</small></span><span class="qty"><span>−</span><span>2</span><span>+</span></span></div>
+          <div class="row"><span><code>min="2" max="12" step="2"</code><small>its rule, set as JSON: minimum 2, step 2, maximum 12</small></span><span></span></div>
+          <div class="alert">Please enter a valid value. The two nearest valid values are 2 and 4</div>
+        </div>
+        <p style="margin:0;color:var(--dim);font-size:13.5px">Its quantity hooks answer when the shop loads a product: the answer is the product's minimum, maximum and steps of purchase. Three in the cart: its own error.</p>
+      </div>
+      <div class="wpcard reveal">
+        <div class="src">wordpress.org · unchanged</div>
+        <h3>Pay for Payment for WooCommerce<small>3.0.3 · fees per payment method</small></h3>
+        <div class="reach"><div class="bar"><i style="--w:67%"></i></div><div class="n"><span><b>1,465</b> of 2,191 functions can run in the shop</span><span>Freemius SDK and PHP-DI inside</span></div></div>
+        <div class="hooks"><code>woocommerce_cart_calculate_fees</code><code>…_checkout_order_created</code><code>4 activations</code></div>
+        <div class="mock">
+          <div class="row"><span>Variant product<small>4 × €19.99</small></span><span>€79.96</span></div>
+          <div class="row fee"><span>Pay for Payment: cash on delivery<small>2.00 + 3 %, a line item of the cart and of order 10039</small></span><span>€4.40</span></div>
+          <div class="row"><span>Prepayment discount<small>with prepayment chosen instead</small></span><span>−€1.50</span></div>
+        </div>
+        <p style="margin:0;color:var(--dim);font-size:13.5px">The payment method the customer picks in Shopware is WooCommerce's chosen gateway. Invoice, not configured: no fee.</p>
+      </div>
+    </div>
+    <p class="reveal" style="color:var(--dim);font-size:14.5px;margin:4px 0 26px">What a call costs, median from the shop's bus log: minimum order 7.3 ms, quantity rule on a product load 6.1 ms, Pay for Payment's fee 11.7 ms; the extension's own PHP takes 0.2 to 0.5 ms of it. Most cart calls are answered by the bus's memo and never made. Four gaps in the runtime were found by these extensions and closed.</p>
 
     <div class="diagram reveal">
       <svg viewBox="0 0 1100 330" role="img" aria-label="A WooCommerce extension becomes a bridge plugin, then a host and an app in the shop">
@@ -888,28 +944,28 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
           <rect x="44" y="104" width="262" height="34" rx="8" fill="#0b0a14" stroke="#3a3157"/><text x="56" y="126" fill="#d9ccff">..._cart_calculate_fees</text>
           <rect x="44" y="146" width="262" height="34" rx="8" fill="#0b0a14" stroke="#3a3157"/><text x="56" y="168" fill="#d9ccff">..._check_cart_items</text>
           <rect x="44" y="188" width="262" height="34" rx="8" fill="#0b0a14" stroke="#3a3157"/><text x="56" y="210" fill="#d9ccff">..._checkout_order_processed</text>
-          <rect x="44" y="230" width="262" height="40" rx="8" fill="#0b0a14" stroke="#3a3157"/><text x="56" y="255" fill="#9aa3b8">get_option · WC()->cart · notices</text>
+          <rect x="44" y="230" width="262" height="40" rx="8" fill="#0b0a14" stroke="#3a3157"/><text x="56" y="255" fill="#9aa3b8">quantity · activation · options</text>
 
-          <rect x="414" y="104" width="262" height="34" rx="8" fill="#0b1020" stroke="#2c3347"/><text x="426" y="126" fill="#cfe9ff">wordpress/plugin/  unchanged</text>
-          <rect x="414" y="146" width="262" height="34" rx="8" fill="#0b1020" stroke="#2c3347"/><text x="426" y="168" fill="#cfe9ff">wordpress/runtime/ WP + WC API</text>
-          <rect x="414" y="188" width="262" height="34" rx="8" fill="#0b1020" stroke="#2c3347"/><text x="426" y="210" fill="#cfe9ff">Fee · CartCheck · OrderPlaced</text>
+          <rect x="414" y="104" width="262" height="34" rx="8" fill="#0b1020" stroke="#2c3347"/><text x="426" y="126" fill="#cfe9ff">wp-content/plugins/ unchanged</text>
+          <rect x="414" y="146" width="262" height="34" rx="8" fill="#0b1020" stroke="#2c3347"/><text x="426" y="168" fill="#cfe9ff">headless WordPress + WC</text>
+          <rect x="414" y="188" width="262" height="34" rx="8" fill="#0b1020" stroke="#2c3347"/><text x="426" y="210" fill="#cfe9ff">Fee · Check · Quantity · Order</text>
           <rect x="414" y="230" width="262" height="40" rx="8" fill="#0b1020" stroke="#2c3347"/><text x="426" y="255" fill="#9aa3b8">config.xml from its settings</text>
 
           <rect x="794" y="104" width="262" height="34" rx="8" fill="#0b1410" stroke="#24433a"/><text x="806" y="126" fill="#cfe9ff">cart.process → fee line</text>
           <rect x="794" y="146" width="262" height="34" rx="8" fill="#0b1410" stroke="#24433a"/><text x="806" y="168" fill="#cfe9ff">service.tagged → cart error</text>
           <rect x="794" y="188" width="262" height="34" rx="8" fill="#0b1410" stroke="#24433a"/><text x="806" y="210" fill="#cfe9ff">order.placed → WC_Order</text>
-          <rect x="794" y="230" width="262" height="40" rx="8" fill="#0b1410" stroke="#24433a"/><text x="806" y="255" fill="#9aa3b8">Lean: 10 of 10 obligations</text>
+          <rect x="794" y="230" width="262" height="40" rx="8" fill="#0b1410" stroke="#24433a"/><text x="806" y="255" fill="#9aa3b8">product.loaded → quantity</text>
         </g>
         <path d="M332 160 L388 160" stroke="#a78bfa" stroke-width="2.5" class="flow-dash" marker-end="url(#aw)"/>
         <path d="M702 160 L768 160" stroke="#50e3c2" stroke-width="2.5" class="flow-dash" marker-end="url(#at)"/>
-        <text x="360" y="316" fill="#a78bfa" font-size="12.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">zx woo · reads, never runs</text>
+        <text x="360" y="316" fill="#a78bfa" font-size="12.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">zx woo · reads what can run</text>
         <text x="735" y="316" fill="#50e3c2" font-size="12.5" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">zx host</text>
       </svg>
     </div>
 
     <div class="wooshow">
       <div class="phpcard reveal">
-        <div class="h"><span>wc-smart-fees.php · the extension, as written for WooCommerce</span><span>excerpt</span></div>
+        <div class="h"><span>wc-smart-fees.php · the fourth, written for the test in WooCommerce's style</span><span>excerpt</span></div>
 <pre><span class="f">add_action</span>( <span class="s">'woocommerce_cart_calculate_fees'</span>, <span class="k">array</span>( $this, <span class="s">'add_small_order_fee'</span> ), 20 );
 <span class="f">add_action</span>( <span class="s">'woocommerce_check_cart_items'</span>, <span class="k">array</span>( $this, <span class="s">'check_quantity_limit'</span> ) );
 <span class="f">add_action</span>( <span class="s">'woocommerce_checkout_order_processed'</span>, <span class="k">array</span>( $this, <span class="s">'note_fee_on_order'</span> ), 10, 3 );
@@ -950,21 +1006,22 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <div class="tablebox"><table class="t wrap">
         <tr><th>The extension hooks</th><th>In the shop</th><th>What the bridge does</th></tr>
         <tr><td><code>woocommerce_before_calculate_totals</code>, <code>woocommerce_cart_calculate_fees</code>, <code>woocommerce_after_calculate_totals</code></td><td>a cart processor, bus <code>cart.process</code></td><td>fires them on a <code>WC_Cart</code> over the cart being calculated; each <code>add_fee()</code> becomes a line item, a taxable fee taxed like the goods</td></tr>
-        <tr><td><code>woocommerce_check_cart_items</code></td><td>a cart validator, bus <code>service.tagged</code></td><td>each <code>wc_add_notice()</code> is a cart error with the extension's text; an error blocks the order</td></tr>
+        <tr><td><code>woocommerce_check_cart_items</code>, <code>…_update_cart_validation</code>, <code>…_add_to_cart_validation</code></td><td>a cart validator, bus <code>service.tagged</code></td><td>each line with its quantity, then the cart; each <code>wc_add_notice()</code> is a cart error with the extension's text, an error blocks the order</td></tr>
+        <tr><td><code>woocommerce_quantity_input_*</code>, <code>…_store_api_product_quantity_*</code></td><td><code>sales_channel.product.loaded</code>, bus <code>event.sync</code></td><td>asked for each product the shop loads: the answer is its minimum, maximum and steps of purchase, which the quantity field and the cart follow</td></tr>
         <tr><td><code>woocommerce_new_order</code>, <code>…_checkout_order_created</code>, <code>…_checkout_order_processed</code></td><td><code>checkout.order.placed</code>, webhook</td><td>the host reads the order again and fires them on a <code>WC_Order</code>; meta data and notes become the order's custom fields</td></tr>
         <tr><td><code>woocommerce_get_settings_*</code>, <code>…_get_sections_*</code></td><td>the app's configuration</td><td>read, not run: every setting is a field of <code>config.xml</code>; <code>get_option()</code> answers from it</td></tr>
-        <tr><td><code>plugins_loaded</code>, <code>init</code>, <code>woocommerce_init</code></td><td>the host</td><td>fired once when a worker loads the extension</td></tr>
+        <tr><td><code>plugins_loaded</code>, <code>init</code>, <code>woocommerce_init</code>, <code>register_activation_hook</code></td><td>the host</td><td>fired once when a worker loads the extension; what activation writes are its defaults</td></tr>
         <tr><td>mails, templates, wp-admin, price filters, payment and shipping methods, REST</td><td>not carried</td><td>named with file, line and reason in the report</td></tr>
       </table></div>
     </details>
 
     <div class="insights">
       <div class="card reveal"><h3>Every hook placed or named</h3><p>A hook goes to a place in the shop or into the report as not carried, with its file, line and the reason. Nothing is left silently.</p></div>
-      <div class="card reveal"><h3>Missing API named first</h3><p>Each WordPress function or class the extension calls and the runtime does not define is an error before anything runs, found against PHP's own functions. A name inside a string does not count.</p></div>
-      <div class="card reveal"><h3>Settings become configuration</h3><p>The extension's WooCommerce settings arrays turn into the app's settings page: checkbox, number, text, select. Defaults included; a checkbox still reads <code>'yes'</code> in the extension.</p></div>
-      <div class="card reveal"><h3>Next to twelve Shopware apps</h3><p>Installed as the thirteenth app of the same shop: their cart still totals 481.09, and the extension's document closes all ten obligations.</p></div>
+      <div class="card reveal"><h3>Reach first, then a headless WordPress</h3><p>Only code that can run in a cart counts: wp-admin, AJAX, templates and licensing SDKs are left out by a reach analysis. About 450 WordPress functions answer from the shop's request, no network, no cron; anything else is a named stub that ends its hook, not the extension.</p></div>
+      <div class="card reveal"><h3>Settings become configuration</h3><p>Settings arrays, the Settings API and the extension's own form turn into the app's settings page: checkbox, number, text, select, with defaults. An option of its own shape is set as JSON by its WordPress name; unset, it is what activation wrote.</p></div>
+      <div class="card reveal"><h3>Next to twelve Shopware apps</h3><p>Sixteen apps on one shop, each in its own host: twelve Shopware plugins, the test extension and the three from wordpress.org. A checkout rule, a product rule and a fee, side by side in one cart.</p></div>
     </div>
-    <p class="reveal" style="color:var(--dim);margin-top:18px;font-size:14.5px">An example extension written for the test, in WooCommerce's own style; extensions from wordpress.org have not been run yet. Not carried: its translations (<code>__()</code> answers the English text), WooCommerce's session beyond a request, cart methods that change line items, product price filters, templates, mails, payment and shipping methods. The order hooks run after the order is placed, as in WooCommerce they cannot stop it either.</p>
+    <p class="reveal" style="color:var(--dim);margin-top:18px;font-size:14.5px">Not carried yet: an extension's own settings pages (its options are set in the shop), translations, templates and their notices, mails, REST and AJAX endpoints, payment and shipping methods of its own, premium features behind a license. Order hooks run after the order is placed, as <code>woocommerce_checkout_order_processed</code> does in WooCommerce. The reach analysis over-approximates; what it counts and the runtime lacks is a stub, not a fatal error.</p>
   </div>
 </section>
 
@@ -998,7 +1055,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
     <div class="round2">
       <div class="chart reveal">
         <h3>Second round: one add-to-cart, before and now</h3>
-        <div class="cap">sums of the bus log over all calls of the request; 12 apps before, 13 now (with the WooCommerce extension); grey before, colour now</div>
+        <div class="cap">sums of the bus log over all calls of the request; 12 apps before, 13 now (with the WooCommerce test extension); grey before, colour now</div>
         <div class="ba head"><span>Measure</span><span></span><span>before → now</span></div>
         <div class="ba"><span>Bus calls sent to a host</span><div class="pair"><i data-w="93.8"></i><i class="now" data-w="40.0"></i></div><span class="v">75 → <b>32</b></span></div>
         <div class="ba"><span>Bus time</span><div class="pair"><i data-w="96.3"></i><i class="now" data-w="45.6"></i></div><span class="v">2,022 → <b>957</b> ms</span></div>
@@ -1200,7 +1257,7 @@ bin/console app:install --activate Plugin</pre>
       </div>
       <div class="code reveal" style="grid-column:1/-1">
         <div class="h"><span>a WooCommerce extension · the same four steps</span><button class="copy" data-copy="python3 -m zx host path/to/woo-extension -o out --url https://host.example">copy</button></div>
-<pre><span class="c"># where each hook goes, its options, and any WordPress function the runtime lacks</span>
+<pre><span class="c"># a folder from wordpress.org as it unzips; where each hook goes, how much can run, its options</span>
 python3 -m zx woo path/to/woo-extension -o out
 <span class="c"># then like a plugin: host and app, from the extension's folder directly</span>
 python3 -m zx host path/to/woo-extension -o out --url https://host.example</pre>
@@ -1223,7 +1280,7 @@ python3 -m zx host path/to/woo-extension -o out --url https://host.example</pre>
       <li><b>An administration shipped as source only</b> has to be built first (<code>tools/build_plugin_js.sh</code>); then the shop's administration loads it from the host, overrides included. Three of the plugins here ship it so.</li>
       <li><b>An entity extension of a core entity</b> (a field added to <code>product</code> or <code>customer</code> in PHP) is not carried yet: share basket has three, product compare one.</li>
       <li><b>A template that calls a method</b> on a plugin's object fails: the object arrives as its JSON.</li>
-      <li><b>WooCommerce: one extension, written for the test.</b> Extensions from wordpress.org have not been run; the runtime covers what extensions of this kind call, not WordPress as a whole.</li>
+      <li><b>WooCommerce: three extensions from wordpress.org and one written for the test.</b> The runtime covers what they and extensions of their kind call, not WordPress as a whole; their own settings pages are not shown, their options are set in the shop.</li>
       <li><b>Business events other than a placed order</b> reach a host as webhooks but are not rebuilt as their event objects yet; entity events and mails are.</li>
       <li><b>Several nodes of one host</b> are what the shared part store is built for, but were not run: measured were four workers per host. The Redis store is not tested.</li>
     </ul>
@@ -1244,7 +1301,7 @@ python3 -m zx host path/to/woo-extension -o out --url https://host.example</pre>
 <footer>
   <div class="wrap">
     <span>Shopware TRANSCEND · Shopware plugins, apps and WooCommerce extensions as one Lean 4 document, and as cloud apps that run unchanged.</span>
-    <span>Plugins shown are their authors' open-source work under their own licenses (<a href="https://github.com/FriendsOfShopware">FriendsOfShopware</a>, Mollie, PayPal, Adyen, OpenBlogware, Actualize, …). Shopware is a trademark of shopware AG; WooCommerce and WordPress are trademarks of their owners. The WooCommerce extension shown was written for the test.</span>
+    <span>Plugins shown are their authors' open-source work under their own licenses (<a href="https://github.com/FriendsOfShopware">FriendsOfShopware</a>, Mollie, PayPal, Adyen, OpenBlogware, Actualize, …). Shopware is a trademark of shopware AG; WooCommerce and WordPress are trademarks of their owners. The three WooCommerce extensions from wordpress.org are their authors' work under the GPL, run unchanged; wc-smart-fees was written for the test.</span>
   </div>
 </footer>
 

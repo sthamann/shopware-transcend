@@ -3426,7 +3426,7 @@ class WooCommerceExtensions(unittest.TestCase):
     def test_its_settings_become_the_configuration(self):
         from zx import woo
         info = woo.read(self._files())
-        self.assertEqual(sorted(info["options"]), ["wcsf_enabled", "wcsf_fee", "wcsf_label", "wcsf_max_qty", "wcsf_threshold"])
+        self.assertEqual(sorted(info["options"]), ["wcsf_enabled", "wcsf_fee", "wcsf_label", "wcsf_max_qty", "wcsf_rules", "wcsf_threshold"])
         self.assertEqual(info["options"]["wcsf_enabled"]["type"], "checkbox")
         self.assertEqual(info["options"]["wcsf_threshold"]["default"], "50")
         xml = woo.config_xml("T", info["options"]).decode()
@@ -3438,9 +3438,11 @@ class WooCommerceExtensions(unittest.TestCase):
     def test_a_function_the_runtime_lacks_is_named_before_anything_runs(self):
         from zx import woo
         files = {"x.php": b"<?php\n/* Plugin Name: X */\nadd_action('woocommerce_cart_calculate_fees', 'x_fee');\n"
-                          b"function x_fee($cart) { $s = wc_get_cart_url(); echo strlen('wp_mail() in a text'); new WC_Coupon('a'); }\n"}
+                          b"function x_fee($cart) { $s = wc_get_product_ids_on_sale(); echo strlen('wp_mail() in a text'); new WC_Coupon('a'); }\n"}
         info = woo.read(files)
-        self.assertEqual(sorted(info["missingFunctions"]), ["wc_get_cart_url"])   # not strlen, not x_fee, not a text
+        self.assertEqual(sorted(info["missingFunctions"]), ["wc_get_product_ids_on_sale"])   # not strlen, not x_fee, not a text
+        stubs = woo.missing_php(info).decode()   # defined to say so when called, so the rest of the extension loads
+        self.assertIn("function wc_get_product_ids_on_sale(...$args) { \\Zx\\Wp\\Wp::unsupported('wc_get_product_ids_on_sale'); }", stubs)
         self.assertEqual(sorted(info["missingClasses"]), ["WC_Coupon"])
 
     def test_the_bridge_is_a_shopware_plugin_with_the_extension_unchanged(self):
@@ -3449,13 +3451,48 @@ class WooCommerceExtensions(unittest.TestCase):
         name, out, _ = woo.bridge(files)
         self.assertEqual(name, "WooSmartFees")
         for path, data in files.items():
-            self.assertEqual(out["wordpress/plugin/" + path], data)
+            self.assertEqual(out["wordpress/wp-content/plugins/wc-smart-fees/" + path], data)   # where WordPress keeps it
+        self.assertIn("wordpress/wp-admin/includes/plugin.php", out)          # included by path: there, empty
         services = out["src/Resources/config/services.xml"].decode()
         self.assertIn('<tag name="shopware.cart.processor" priority="4000"/>', services)
         self.assertIn('<tag name="shopware.cart.validator"/>', services)
         self.assertIn('id="order.repository"', services)
         self.assertIn("do_action('woocommerce_cart_calculate_fees', $cart);", out["src/Bridge/FeeProcessor.php"].decode())
         self.assertNotIn("woocommerce_before_calculate_totals", out["src/Bridge/FeeProcessor.php"].decode())   # not hooked: not fired
+
+    def test_an_option_of_its_own_shape_is_set_as_json_and_activation_gives_its_default(self):
+        from zx import woo
+        info = woo.read(self._files())
+        self.assertEqual(info["options"]["wcsf_rules"]["type"], "json")   # an array: no field of its own
+        self.assertEqual([h["place"] for h in info["hooks"] if h["hook"] == "activate"], ["boot"])
+        xml = woo.config_xml("T", info["options"]).decode()
+        self.assertNotIn("<name>wcsfRules</name>", xml)
+        self.assertIn("<name>wpOptions</name>", xml)
+        files = {"q.php": b"<?php\n/* Plugin Name: Q */\nclass Q { const KEY = 'q_rules'; }\n"
+                          b"define('Q_LIMITS', 'q_limits');\nadd_action('woocommerce_check_cart_items', 'q_check');\n"
+                          b"function q_check() { $a = get_option(Q_LIMITS); $b = get_option(Q::KEY); }\n"}
+        self.assertEqual(sorted(woo.read(files)["options"]), ["q_limits", "q_rules"])   # named by constants
+
+    def test_quantity_hooks_become_the_products_purchase_limits_and_item_checks_the_carts(self):
+        from zx import woo
+        files = {"m.php": b"<?php\n/* Plugin Name: M */\n"
+                          b"add_filter('woocommerce_quantity_input_args', 'm_args', 10, 2);\n"
+                          b"add_filter('woocommerce_update_cart_validation', 'm_valid', 10, 4);\n"
+                          b"function m_args($args, $product) { $args['min_value'] = 2; return $args; }\n"
+                          b"function m_valid($ok, $key, $values, $qty) { return $qty % 2 === 0; }\n"}
+        info = woo.read(files)
+        places = dict((h["hook"], h["place"]) for h in info["hooks"])
+        self.assertEqual(places["woocommerce_quantity_input_args"], "quantity")
+        self.assertEqual(places["woocommerce_update_cart_validation"], "check")
+        name, out, _ = woo.bridge(files)
+        quantity = out["src/Bridge/Quantity.php"].decode()
+        self.assertIn("'sales_channel.product.loaded' => 'onProductsLoaded'", quantity)
+        self.assertIn("apply_filters('woocommerce_quantity_input_args', $args, $product)", quantity)
+        self.assertIn("$entity->setMinPurchase($min);", quantity)
+        check = out["src/Bridge/CartCheck.php"].decode()
+        self.assertIn("apply_filters('woocommerce_update_cart_validation', true, $key, $values, $values['quantity'])", check)
+        self.assertNotIn("do_action('woocommerce_check_cart_items')", check)   # not hooked: not fired
+        self.assertIn('<tag name="kernel.event_subscriber"/>', out["src/Resources/config/services.xml"].decode())
 
     def test_zx_reads_the_extension_as_a_plugin_whose_every_part_is_placed(self):
         from zx import cli

@@ -117,3 +117,11 @@ final class WC_Smart_Fees {
 }
 
 add_action( 'plugins_loaded', array( 'WC_Smart_Fees', 'instance' ) );
+
+/**
+ * On activation: the default rules, an option of its own shape (an array its settings page would write).
+ */
+function wcsf_activate() {
+	add_option( 'wcsf_rules', array( 'exempt_roles' => array( 'wholesale' ), 'round_to' => 0.05 ) );
+}
+register_activation_hook( __FILE__, 'wcsf_activate' );

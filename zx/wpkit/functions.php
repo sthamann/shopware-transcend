@@ -23,8 +23,9 @@ function doing_action($hook = null) { return $hook === null ? Wp::$current !== [
 function doing_filter($hook = null) { return doing_action($hook); }
 function current_action() { return end(Wp::$current) ?: false; }
 function current_filter() { return end(Wp::$current) ?: false; }
-// WordPress runs these when the plugin is activated in wp-admin; the shop's app lifecycle has no such step
-function register_activation_hook($file, $callback) {}
+// activation: run once per worker when the host loads the extension, what it writes kept as defaults (Wp::boot)
+function register_activation_hook($file, $callback) { add_action('activate_' . plugin_basename($file), $callback); }
+// deactivation and uninstall are the app's: the shop removes the app and the host's data with it
 function register_deactivation_hook($file, $callback) {}
 function register_uninstall_hook($file, $callback) {}
 
@@ -33,7 +34,7 @@ function register_uninstall_hook($file, $callback) {}
 /** The extension's options are its configuration in the shop (Settings > Extensions); a WooCommerce option is the shop's. */
 function get_option($option, $default = false) { return Wp::option((string) $option, $default); }
 function update_option($option, $value, $autoload = null) { return Wp::write((string) $option, $value); }
-function add_option($option, $value = '', $deprecated = '', $autoload = 'yes') { return Wp::write((string) $option, $value); }
+function add_option($option, $value = '', $deprecated = '', $autoload = 'yes') { return Wp::write((string) $option, $value, true); }
 function delete_option($option) { unset(Wp::$local[(string) $option]); return true; }
 // transients live for the request in the host (a worker's memory is no cache the shop's nodes share)
 function get_transient($name) { return Wp::$local['_transient_' . $name] ?? false; }
@@ -61,10 +62,10 @@ function wc_get_product($product) { return $product instanceof WC_Product ? $pro
 // -- paths -------------------------------------------------------------------------------------------
 
 function plugin_dir_path($file) { return rtrim(dirname((string) $file), '/') . '/'; }
-function plugin_basename($file) { return basename(dirname((string) $file)) . '/' . basename((string) $file); }
+function plugin_basename($file) { $file = wp_normalize_path((string) $file); $dir = wp_normalize_path(WP_PLUGIN_DIR); return str_starts_with($file, $dir . '/') ? substr($file, strlen($dir) + 1) : basename(dirname($file)) . '/' . basename($file); }
 // the extension's own files are served by the app (Resources/public), not from a WordPress path
-function plugin_dir_url($file) { return '/wp-content/plugins/' . basename(dirname((string) $file)) . '/'; }
-function plugins_url($path = '', $plugin = '') { return '/wp-content/plugins/' . ($plugin !== '' ? basename(dirname((string) $plugin)) . '/' : '') . ltrim((string) $path, '/'); }
+function plugin_dir_url($file) { return trailingslashit(plugins_url('', $file)); }
+function plugins_url($path = '', $plugin = '') { $dir = $plugin !== '' ? dirname(plugin_basename($plugin)) : ''; return home_url('wp-content/plugins/' . ($dir !== '' && $dir !== '.' ? $dir . '/' : '') . ltrim((string) $path, '/')); }
 function load_plugin_textdomain($domain, $deprecated = false, $path = false) { return false; }
 
 // -- text: translation is the msgid (the extension's .mo files are not read) ----------------------------

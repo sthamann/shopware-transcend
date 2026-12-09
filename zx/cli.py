@@ -31,13 +31,16 @@ def _decompile(files, name, root):
     if "wordpress/zx-woo.json" in files:
         info = json.loads(files["wordpress/zx-woo.json"].decode("utf-8"))
         g.meta["from"] = "woocommerce-plugin"
+        g.meta["wordpressReach"] = info.get("reach")
+        where = "wordpress/wp-content/plugins/%s/" % info.get("slug", "")
         for h in info["hooks"]:
             if not h["carried"]:
-                g.diag("warning", "WOO_HOOK_NOT_CARRIED", "%s (%s): %s" % (h["hook"], h["at"], h["note"]), file="wordpress/plugin/" + h["at"].split(":")[0])
+                g.diag("warning", "WOO_HOOK_NOT_CARRIED", "%s (%s): %s" % (h["hook"], h["at"], h["note"]), file=where + h["at"].split(":")[0])
+        # in code the host may run: defined to end the hook with Zx\Wp\Unsupported when called (wordpress/runtime/missing.php)
         for n, at in sorted(info["missingFunctions"].items()):
-            g.diag("error", "WOO_RUNTIME_MISSING", "%s() is called (%s) and the WordPress runtime does not define it" % (n, at), file="wordpress/plugin/" + at.split(":")[0])
+            g.diag("warning", "WOO_RUNTIME_MISSING", "%s() is called (%s) and the WordPress runtime does not provide it: if it is reached, the hook ends as its failure mode says" % (n, at), file=where + at.split(":")[0])
         for n, at in sorted(info["missingClasses"].items()):
-            g.diag("error", "WOO_RUNTIME_MISSING", "class %s is used (%s) and the WordPress runtime does not define it" % (n, at), file="wordpress/plugin/" + at.split(":")[0])
+            g.diag("warning", "WOO_RUNTIME_MISSING", "class %s is used (%s) and the WordPress runtime does not provide it: if it is reached, the hook ends as its failure mode says" % (n, at), file=where + at.split(":")[0])
     return g
 
 
@@ -278,9 +281,9 @@ def cmd_woo(a):
     print("\n".join(woo.report(info)))
     base = os.path.join(a.out, name)
     write(base, out)
-    print("  written       %s/  (a Shopware plugin: the extension in wordpress/plugin/, unchanged)" % base)
+    print("  written       %s/  (a Shopware plugin: the extension in wordpress/wp-content/plugins/%s/, unchanged)" % (base, info["slug"]))
     print("  next          zx host %s --url <host address>  (or zx host %s directly)" % (base, a.source))
-    return 1 if info["missingFunctions"] or info["missingClasses"] else 0
+    return 0
 
 
 def cmd_lean(a):

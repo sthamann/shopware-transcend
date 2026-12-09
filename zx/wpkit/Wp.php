@@ -41,12 +41,45 @@ final class Wp
 
     public static ?\WC_Customer $customer = null;
 
+    public static ?\WC_Session $session = null;
+
+    /** @var array<string, \WC_Payment_Gateway> the shop's payment methods of the request, as WooCommerce's gateways */
+    public static array $gateways = [];
+
     /** @var array{symbol: string, decimals: int, decimal: string, thousand: string, position: string} */
     public static array $currency = ['symbol' => '€', 'decimals' => 2, 'decimal' => '.', 'thousand' => ',', 'position' => 'right_space'];
 
     public static bool $booted = false;
 
     public static string $dir = '';
+
+    /** @var string the extension's main file, relative to wordpress/plugin/ (as WordPress names a plugin) */
+    public static string $basename = '';
+
+    /** @var array<string, mixed> what the extension's activation wrote: its defaults, for the worker's life */
+    public static array $installed = [];
+
+    private static bool $activating = false;
+
+    /** @var array<string, mixed> options the shop's configuration sets as JSON (an option of any shape) */
+    public static array $extra = [];
+
+    /** @var string the shop's storefront URL of the request */
+    public static string $site = '';
+
+    public static string $locale = 'en_US';
+
+    /** @var array<string, mixed> the object cache of the request */
+    public static array $cache = [];
+
+    /** @var string|int|null the product a quantity hook asks about (get_the_ID) */
+    public static string|int|null $post = null;
+
+    /** @var array<string, array<string, mixed>> post meta the extension wrote in the request, by product */
+    public static array $metaWrites = [];
+
+    /** @var array<string, array<string, int>> what the runtime noted: deprecations, requests, cron jobs, mails it did not send */
+    public static array $notes = [];
 
     /**
      * The extension, loaded once per worker: its main file as WordPress includes it, then the actions
@@ -62,17 +95,128 @@ final class Wp
         self::$booted = true;
         self::$options = $options;
         self::$dir = \dirname($main);
-        \defined('ABSPATH') || \define('ABSPATH', self::$dir . '/');
-        \defined('WPINC') || \define('WPINC', 'wp-includes');
-        \defined('WC_VERSION') || \define('WC_VERSION', '9.4.0');
+        self::$basename = basename(self::$dir) . '/' . basename($main);
+        self::constants();
         require_once __DIR__ . '/functions.php';
+        require_once __DIR__ . '/wordpress.php';
         require_once __DIR__ . '/classes.php';
+        require_once __DIR__ . '/automattic.php';
+        self::$session ??= new \WC_Session();
+        if (is_file(__DIR__ . '/missing.php')) {
+            require_once __DIR__ . '/missing.php';
+        }
         (static function (string $file): void {
             require_once $file;
         })($main);
-        foreach (['plugins_loaded', 'after_setup_theme', 'init', 'woocommerce_loaded', 'woocommerce_init', 'wp_loaded'] as $action) {
+        foreach (['plugins_loaded', 'before_woocommerce_init', 'after_setup_theme', 'init', 'woocommerce_loaded', 'woocommerce_init', 'wp_loaded'] as $action) {
             do_action($action);
         }
+        // WordPress runs a plugin's activation once, when it is activated in wp-admin, and keeps what it
+        // writes; the host runs it once per worker and keeps what it writes as the extension's defaults
+        self::$activating = true;
+        try {
+            do_action('activate_' . self::$basename, false); // $network_wide: a single site
+        } finally {
+            self::$activating = false;
+        }
+    }
+
+    /** The constants WordPress and WooCommerce define before a plugin loads. */
+    private static function constants(): void
+    {
+        foreach ([
+            // the layout of a WordPress install: wordpress/wp-content/plugins/<the extension>, wordpress/wp-admin, wordpress/wp-includes
+            'ABSPATH' => \dirname(self::$dir, 3) . '/', 'WPINC' => 'wp-includes', 'WP_CONTENT_DIR' => \dirname(self::$dir, 2),
+            'WP_PLUGIN_DIR' => \dirname(self::$dir), 'WPMU_PLUGIN_DIR' => \dirname(self::$dir, 2) . '/mu-plugins', 'WP_LANG_DIR' => \dirname(self::$dir, 2) . '/languages',
+            'WP_DEBUG' => false, 'WP_DEBUG_LOG' => false, 'WP_DEBUG_DISPLAY' => false, 'SCRIPT_DEBUG' => false, 'WP_CACHE' => false,
+            'MINUTE_IN_SECONDS' => 60, 'HOUR_IN_SECONDS' => 3600, 'DAY_IN_SECONDS' => 86400, 'WEEK_IN_SECONDS' => 604800,
+            'MONTH_IN_SECONDS' => 2592000, 'YEAR_IN_SECONDS' => 31536000, 'KB_IN_BYTES' => 1024, 'MB_IN_BYTES' => 1048576,
+            'GB_IN_BYTES' => 1073741824, 'OBJECT' => 'OBJECT', 'ARRAY_A' => 'ARRAY_A', 'ARRAY_N' => 'ARRAY_N',
+            'COOKIEHASH' => md5('zx'), 'COOKIEPATH' => '/', 'SITECOOKIEPATH' => '/', 'COOKIE_DOMAIN' => false,
+            'WC_VERSION' => '9.4.0', 'WOOCOMMERCE_VERSION' => '9.4.0', 'WC_PLUGIN_FILE' => \dirname(self::$dir) . '/woocommerce/woocommerce.php',
+            'WC_ABSPATH' => \dirname(self::$dir) . '/woocommerce/', 'WC_ROUNDING_PRECISION' => 6, 'WC_DISCOUNT_ROUNDING_MODE' => 2,
+            'WC_TAX_ROUNDING_MODE' => 1, 'WC_DELIMITER' => '|', 'WC_SESSION_CACHE_GROUP' => 'wc_session_id',
+            'WP_PLUGIN_URL' => '/wp-content/plugins', 'WP_CONTENT_URL' => '/wp-content', 'MULTISITE' => false,
+        ] as $name => $value) {
+            \defined($name) || \define($name, $value);
+        }
+        if (!isset($GLOBALS['wp_version'])) {
+            $GLOBALS['wp_version'] = '6.7';
+        }
+    }
+
+    /** A function the extension calls that the runtime does not provide (wordpress/runtime/missing.php). */
+    public static function unsupported(string $function): never
+    {
+        throw new Unsupported($function . '() is called and the WordPress runtime of the host does not provide it');
+    }
+
+    public static function note(string $kind, string $what): void
+    {
+        self::$notes[$kind][$what] = (self::$notes[$kind][$what] ?? 0) + 1;
+    }
+
+    public static function salt(): string
+    {
+        return (string) ($_SERVER['APP_SECRET'] ?? getenv('APP_SECRET') ?: 'zx-wp');
+    }
+
+    /** The plugins WordPress would list: WooCommerce and the extension. @return array<string, array<string, string>> */
+    public static function plugins(): array
+    {
+        return [
+            'woocommerce/woocommerce.php' => ['Name' => 'WooCommerce', 'Version' => WC_VERSION, 'TextDomain' => 'woocommerce'],
+            self::$basename => get_plugin_data(self::$dir . '/' . basename(self::$basename)),
+        ];
+    }
+
+    /** WooCommerce's dependency container, for what an extension asks of it: nothing is registered there. */
+    public static function container(): object
+    {
+        return new class () {
+            public function get(string $id): mixed { throw new Unsupported('wc_get_container()->get(' . $id . ') is not provided by the WordPress runtime of the host'); }
+            public function has(string $id): bool { return false; }
+        };
+    }
+
+    /** The custom fields of a product of the request, as post meta (WooCommerce keeps a product's meta data there). @return array<string, mixed> */
+    public static function meta(string $id): array
+    {
+        $product = \WC_Product::$known[$id] ?? null;
+        $meta = $product !== null ? $product->meta() : [];
+        foreach (self::$metaWrites[$id] ?? [] as $k => $v) {
+            if ($v === null) {
+                unset($meta[$k]);
+            } else {
+                $meta[$k] = $v;
+            }
+        }
+
+        return $meta;
+    }
+
+    public static function isProduct(string $id): bool
+    {
+        return isset(\WC_Product::$known[$id]);
+    }
+
+    /** A product's terms: its categories (product_cat) or tags (product_tag). @return list<\WP_Term>|list<int>|list<string> */
+    public static function terms(string $id, string $taxonomy, string $fields): array
+    {
+        $product = \WC_Product::$known[$id] ?? null;
+        if ($product === null) {
+            return [];
+        }
+        $ids = match ($taxonomy) { 'product_cat' => $product->get_category_ids(), 'product_tag' => $product->get_tag_ids(), default => [] };
+        $terms = array_map(static fn ($t) => new \WP_Term((string) $t, $taxonomy), $ids);
+
+        return match ($fields) { 'ids' => array_map(static fn ($t) => $t->term_id, $terms), 'names' => array_map(static fn ($t) => $t->name, $terms), 'slugs' => array_map(static fn ($t) => $t->slug, $terms), default => $terms };
+    }
+
+    /** A WooCommerce id for a Shopware id: WooCommerce's ids are numbers, the shop's are UUIDs. */
+    public static function id(?string $uuid): int
+    {
+        return $uuid === null || $uuid === '' ? 0 : (int) sprintf('%u', crc32($uuid));
     }
 
     public static function add(string $hook, mixed $callback, int $priority, int $args): void
@@ -137,9 +281,23 @@ final class Wp
         if ($known !== null && self::$config !== null) {
             $value = (self::$config)($name);
             if ($value !== null && $value !== '') {
-                // WooCommerce keeps a checkbox as 'yes' / 'no'; the shop's configuration as a boolean
-                return $known['type'] === 'checkbox' ? ($value ? 'yes' : 'no') : (\is_scalar($value) ? (string) $value : $value);
+                // WooCommerce keeps a checkbox as 'yes' / 'no', WordPress's Settings API as '1' / '0'; the shop's configuration as a boolean
+                return match ($known['type']) {
+                    'checkbox' => $value ? 'yes' : 'no',
+                    'bool' => $value ? '1' : '0',
+                    default => \is_scalar($value) ? (string) $value : $value,
+                };
             }
+        }
+        if (\array_key_exists($name, self::$extra)) {
+            return self::$extra[$name];
+        }
+        if (\array_key_exists($name, self::$installed)) {
+            return self::$installed[$name];
+        }
+        $core = self::core($name);
+        if ($core !== null) {
+            return $core;
         }
         if ($default !== false) {
             return $default;
@@ -148,8 +306,47 @@ final class Wp
         return $known['default'] ?? $default;
     }
 
-    public static function write(string $name, mixed $value): bool
+    /** WordPress's and WooCommerce's own options, answered from the shop's request. */
+    private static function core(string $name): mixed
     {
+        return match ($name) {
+            'active_plugins' => ['woocommerce/woocommerce.php', self::$basename],
+            'siteurl', 'home' => rtrim(self::$site, '/'),
+            'blog_charset' => 'UTF-8',
+            'WPLANG' => self::$locale,
+            'date_format' => 'F j, Y',
+            'time_format' => 'g:i a',
+            'gmt_offset' => 0,
+            'timezone_string' => 'UTC',
+            'start_of_week' => 1,
+            'woocommerce_currency' => self::$currency['iso'] ?? 'EUR',
+            'woocommerce_price_num_decimals' => self::$currency['decimals'],
+            'woocommerce_price_decimal_sep' => self::$currency['decimal'],
+            'woocommerce_price_thousand_sep' => self::$currency['thousand'],
+            'woocommerce_currency_pos' => self::$currency['position'],
+            'woocommerce_calc_taxes' => 'yes',
+            'woocommerce_prices_include_tax' => (self::$cart?->display_prices_including_tax() ?? true) ? 'yes' : 'no',
+            'woocommerce_tax_display_cart', 'woocommerce_tax_display_shop' => (self::$cart?->display_prices_including_tax() ?? true) ? 'incl' : 'excl',
+            'woocommerce_weight_unit' => 'kg',
+            'woocommerce_dimension_unit' => 'cm',
+            'woocommerce_enable_coupons' => 'yes',
+            'woocommerce_default_country' => (string) (self::$customer?->get_shipping_country() ?? ''),
+            default => null,
+        };
+    }
+
+    public static function write(string $name, mixed $value, bool $add = false): bool
+    {
+        if (self::$activating) {
+            if (!$add || !\array_key_exists($name, self::$installed)) {
+                self::$installed[$name] = $value;
+            }
+
+            return true;
+        }
+        if ($add && self::option($name, false) !== false) {
+            return false;
+        }
         self::$local[$name] = $value;
         if (isset(self::$options[$name]) && self::$configWrite !== null) {
             $known = self::$options[$name];
@@ -169,12 +366,28 @@ final class Wp
     }
 
     /** The request the bridge fires the next hooks for. */
-    public static function request(?\WC_Cart $cart, ?\WC_Customer $customer, array $currency = []): void
+    public static function request(?\WC_Cart $cart, ?\WC_Customer $customer, array $currency = [], array $session = [], array $gateways = []): void
     {
         self::$cart = $cart;
         self::$customer = $customer;
+        self::$session = new \WC_Session($session);
+        self::$gateways = $gateways;
         self::$currency = $currency + self::$currency;
         self::$local = [];
         self::$notices = [];
+        self::$cache = [];
+        self::$post = null;
+        self::$metaWrites = [];
+        \WC_Product::$known = [];
     }
+}
+
+/** A WordPress or WooCommerce function the extension calls that the runtime does not provide. */
+final class Unsupported extends \RuntimeException
+{
+}
+
+/** wp_die(), an AJAX answer: what ends a WordPress request ends the hook. */
+final class Halt extends \RuntimeException
+{
 }

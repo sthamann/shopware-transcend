@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import os
 import zipfile
 
@@ -100,7 +101,23 @@ def package_roots(path, notes=None):
     return roots
 
 
+def _is_wordpress_plugin_dir(path):
+    """A WordPress plugin as wordpress.org ships it: a PHP file at the top with a `Plugin Name:` header."""
+    try:
+        names = os.listdir(path)
+    except OSError:
+        return False
+    for name in names:
+        if name.endswith(".php") and os.path.isfile(os.path.join(path, name)):
+            with open(os.path.join(path, name), "rb") as fh:
+                if re.search(rb"^[ \t/*#@]*Plugin Name\s*:", fh.read(8192), re.M):
+                    return True
+    return False
+
+
 def _is_plugin_dir(path):
+    if _is_wordpress_plugin_dir(path):
+        return True
     try:
         with open(os.path.join(path, "composer.json"), "rb") as fh:
             composer = json.loads(fh.read().decode("utf-8"))
@@ -112,7 +129,7 @@ def _is_plugin_dir(path):
 def load(path):
     """-> (name, {relative posix path: bytes}, archive root). Reads only; never executes."""
     path = path.rstrip("/")
-    if os.path.isdir(path) and not os.path.isfile(os.path.join(path, "composer.json")):
+    if os.path.isdir(path) and not os.path.isfile(os.path.join(path, "composer.json")) and not _is_wordpress_plugin_dir(path):
         # a repository that keeps the plugin one folder down (Vendor/PluginName/composer.json)
         inner = [d for d in sorted(os.listdir(path)) if d not in _SKIP_DIRS and _is_plugin_dir(os.path.join(path, d))]
         if len(inner) == 1:
