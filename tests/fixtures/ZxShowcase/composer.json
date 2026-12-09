@@ -1,0 +1,13 @@
+{
+    "name": "zx/showcase",
+    "description": "A plugin with one of each synchronous extension point, to test the ZX bus",
+    "type": "shopware-platform-plugin",
+    "version": "1.0.0",
+    "license": "MIT",
+    "require": {"shopware/core": "~6.7.0"},
+    "autoload": {"psr-4": {"Zx\\Showcase\\": "src/"}},
+    "extra": {
+        "shopware-plugin-class": "Zx\\Showcase\\ZxShowcase",
+        "label": {"de-DE": "ZX Schaufenster", "en-GB": "ZX showcase"}
+    }
+}

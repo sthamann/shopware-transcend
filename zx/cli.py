@@ -411,8 +411,10 @@ def cmd_logic(a):
             print("            trace  %d calls, unseen statically: %s, not exercised: %s" % (
                 ev["calls"], ", ".join(ev["unseenStatically"]) or "none", ", ".join(ev["notExercised"]) or "none"))
     for hk in found["hooks"]:
-        print("  hook   %s  priority %s  fail-%s  prefetch config %s  callbacks %d" % (
-            hk["hook"], hk["priority"], hk["failure"], ",".join(hk["prefetch"]["config"]) or "-", len(hk["callbacks"])))
+        where = hk.get("event") or hk.get("decorates") or ""
+        print("  hook   %-16s %s  priority %s  fail-%s%s  %s" % (
+            hk["hook"], where, hk["priority"], hk["failure"], "  money" if hk.get("money") else "",
+            ",".join(hk.get("methods") or []) or hk["service"]))
     for u in found["unserved"]:
         print("  %-6s %s  %s" % ("served" if u.get("servedBy") else "open", u["hook"], u.get("servedBy") or u["reason"]))
     for f in found["findings"]:

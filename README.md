@@ -21,6 +21,79 @@ python3 -m zx recompile path/to/Extension.zip -o zx-out --backend https://my-bac
 Python 3.9 or newer, standard library only. Shopware itself needs no changes: apps and plugins are
 compile targets of the same document.
 
+## What works today
+
+ZX takes an existing Shopware plugin, unchanged, and runs it with a shop that executes no foreign
+code: the plugin's PHP runs in a host service next to the shop, the shop gets an app, and where the
+plugin works inside a request (a cart being calculated, a page being loaded, a service of the shop
+being replaced), a bus carries the shop's objects to the host and the plugin's changes back, checked.
+The customer, the merchant and the Store API see what they would see with the plugin installed.
+
+### From a plugin to a running app
+
+```bash
+python3 -m zx logic path/to/Plugin -o out            # what every entry point reads, writes, calls
+python3 -m zx host  path/to/Plugin -o out --url https://host.example
+```
+
+`zx host` writes three things:
+
+| Output | Goes to | What it does |
+|---|---|---|
+| `<Name>.host/` | a container next to the shop (`php runtime/bin/zx serve`) | the plugin's own files, byte for byte, and a runtime that links them against the shop's APIs instead of Shopware's kernel |
+| `<Name>.host-app/` | the shop, as an app (`bin/console app:install`) | manifest, permissions, webhooks, custom entities, templates, snippets, configuration, storefront files, the bridge for storefront routes, the administration module |
+| `<Name>.bus.json` | the shop's bus plugin (`bin/console zx:bus:register`) | one hook per place where the plugin works inside a request |
+
+### What of a plugin runs, and how
+
+| In the plugin | How it runs | Shown with |
+|---|---|---|
+| Cart processors and collectors | bus hook `cart.process`, at the plugin's priority | `ZxCartRule`: 9 of 9 carts equal to the plugin installed |
+| Listeners on events inside the request: entities loaded, pages loaded, listing criteria, any other | bus hook `event.sync`, at the listener's priority | `ZxShowcase`: Store API and storefront equal, 8 of 8 |
+| Decorators of Shopware services, also on the cart's path | bus hook `service.decorate`; the decorated service answers through the shop | `ZxShowcase` with `ZxCartRule`: prices on pages and in carts equal |
+| Structs of the plugin's own classes added to pages or entities | arrive in the shop as stand-ins that keep the getters and the JSON the class writes; templates read them as they would | `ZxShowcase` product page |
+| Repository reads and searches, system configuration, the cart service, state machines | linked to the Admin and Store API, as the app and with its rights; inside a bus hook answered in-process by the shop | [PHP host](#php-host) |
+| Storefront controllers and routes | the context gateway, a signed request with the customer's cart and context; the plugin's controller runs in the host, the shop renders | [PHP host](#php-host) |
+| Administration modules, Admin API routes of the plugin | Shopware's own administration in an iframe served by the host, with the plugin's bundle | [PHP host](#php-host) |
+| Entity definitions and migrations | custom entities in the shop; names mapped in both directions | [PHP host](#php-host) |
+| Raw SQL | runs as written on a MySQL of the host that mirrors the tables it names | [PHP host](#php-host) |
+| Subscribers to entity written / deleted and business events | webhooks | [PHP host](#php-host) |
+| Scheduled tasks, console commands | `php runtime/bin/zx tasks`, `zx run` | [PHP host](#php-host) |
+| Templates, snippets, configuration, storefront JS and CSS | carried by the app; JS built with Shopware's own build | [Cloud projection](#cloud-projection) |
+
+### What the shop can rely on
+
+- **No foreign code in the shop's process.** The shop builds only data objects (`Struct`) from what
+  a host sends; a class it does not have becomes a stand-in without behavior.
+- **Every change is checked before it is applied.** Ids, versions and the context are never
+  changed by an app; prices and amounts only by a hook registered for money (the logic graph sets
+  that when the plugin writes money); everything else only at the places of the hook's kind. A cart
+  change is first applied to copies, where the invariants of a cart must hold (no product line item
+  touched, discounts take off no more than the goods are worth, taxes add up, total at or above 0).
+- **Reads go through the app's rights.** A hook that reads entities or configuration is answered by
+  the shop as the app: the ACL of its integration applies, inside the request.
+- **A host that is down does not take the shop down.** Pages, listings and the API go on as if the
+  plugin were not installed. Where the plugin decides about money, ordering pauses until its host
+  answers again; carts carry a blocking error meanwhile.
+- **Deactivating the app switches its hooks off**, without a container rebuild.
+- **Everything is measured.** Every bus call is logged with time, rounds, reads, bytes and the
+  outcome (`bin/console zx:bus:stats`).
+
+### Proving a migration
+
+Each step has a tool that compares the virtualized plugin with the plugin installed in the same shop:
+
+```bash
+bin/console zx:bus:selftest                       # the shop's own objects through the wire and back
+python3 tools/cart_scenarios.py tests/scenarios/ZxCartRule.json --shop URL --key KEY -o bus.json --compare native.json
+python3 tools/page_compare.py   tests/scenarios/ZxShowcase.json --shop URL --key KEY --host DOMAIN -o bus.json --compare native.json
+zx logic path/to/Plugin --trace zx-trace.jsonl    # what the code shows against what ran (ZxTrace plugin)
+```
+
+Run once with the plugin installed to write the reference, once with the app and the host. What is
+not yet covered, and the cost of a bus call, are listed under [Synchronous bus](#logic-graph-and-synchronous-bus)
+and [Not done](#not-done).
+
 ## The idea
 
 A plugin can run any PHP, so no tool can turn every extension into editable configuration.
@@ -533,8 +606,9 @@ entities are dispatched to the plugin's subscribers as `EntityWrittenEvent`.
 
 The PHP host answers what Shopware sends an app: webhooks, action buttons, the context gateway.
 A plugin also works *inside* a request: a cart processor changes the cart while Shopware calculates
-it. For that, ZX knows what each entry point of the plugin does, and Shopware gets a bus that calls
-the host at the plugin's place and takes back a checked patch.
+it, a listener adds to a page while it is loaded, a decorator replaces a service of the shop. For
+that, ZX knows what each entry point of the plugin does, and Shopware gets a bus that calls the host
+at the plugin's place and takes back checked changes.
 
 **Logic graph (L2).** `zx logic <plugin>` parses the plugin's PHP with nikic/php-parser
 (`zx/analyzer/`, `composer install` there once) and writes `<Name>.logic.json`. Per entry point
@@ -543,44 +617,70 @@ extension, rule, CMS resolver, flow action, payment handler) it lists what it re
 keys, entities with the fields its criteria name, SQL, cart, context), what it writes, what it
 dispatches and which calls stayed unresolved. Calls into the plugin's own classes are followed. The
 entity of a repository comes from the `services.xml` argument, not from the parameter name. Each
-entry point is sync (in the request) or async (a webhook will do). For every sync entry point the
-bus can serve, the file holds a hook: priority, failure mode (closed when it changes money), time
-budget, the configuration domains to send along and the entity reads the host will need.
+entry point is sync (in the request) or async (a webhook will do). Every sync entry point becomes a
+bus hook of one of three kinds, with its priority, failure mode (closed when it writes money), time
+budget and the configuration domains and entities it reads:
 
-**Trace.** `zx/tracekit/ZxTrace` is a Shopware plugin for a test shop. It wraps the listeners and
-cart processors of the namespaces in `ZX_TRACE_NAMESPACES` and writes what they read and wrote to
-`var/log/zx-trace.jsonl`. `zx logic <plugin> --trace zx-trace.jsonl` sets the two side by side: a
-fact seen at runtime and missing in the code is `UNSEEN_STATICALLY` (the static read set is not to
-be trusted for that handler); a fact never reached is `NOT_EXERCISED`.
+| Kind | Where in the shop | The plugin gets | It may change |
+|---|---|---|---|
+| `cart.process` | a cart processor at the plugin's priority (and its collector) | original cart, cart to calculate, context, behavior, data when it reads it | line items, errors, extensions, data |
+| `event.sync` | a listener at the plugin's priority, for any event dispatched in the request | the event object | what the event carries (entities, page, criteria) |
+| `service.decorate` | a generated proxy that decorates the service, `getDecorated()` included | the method's arguments; its inner service answers through the shop | the arguments, the return value |
 
-**Bus.** `zx/buskit/ZxBus` is a Shopware plugin. `zx host` writes `<Name>.bus.json` next to the
-host; `bin/console zx:bus:register <Name>.bus.json` registers it, and the next container build puts
-a `BusCartProcessor` at the plugin's priority. It sends the cart, the original cart, the context,
-the configuration domains and the rows the handler will read (for products in the cart: the fields
-its criteria name), signed with the app's secret, over a kept-alive connection. The host
-(`zx host` runtime, `php runtime/bin/zx serve`, a persistent worker that links the plugin once)
-runs the plugin's own processor and answers with a patch, signed the same way. `PatchGuard`
-checks the patch before anything is applied: no product line item added, changed or removed; a
-discount or credit takes money off, never more than the goods are worth or the percentage allows;
-taxes add up and use rates the cart has; the cart total stays at or above 0. A refused patch, a
-timeout or a host that cannot be reached adds a blocking cart error when the hook fails closed: no
-order is placed on a total the plugin did not decide. `bin/console zx:bus:stats` reads
-`var/log/zx-bus.jsonl`.
+**Wire.** `zx/buskit/ZxBus/src/Wire/` is one format for both sides; the host loads the same files.
+A tree carries any object graph with all its properties, private ones of parent classes included:
+the same object at two places stays one object, enums, dates, entity definitions, requests, bytes
+and non-finite floats keep their type, services and handles (anything the container builds, or
+with a destructor) cross as a name only. The host rebuilds the objects with the plugin's classes,
+runs the plugin's own code on them and sends back what changed: operations that set or remove a
+value at a path, where a value that was already there is referred to, not copied. The shop builds
+only data classes (`Struct`); an object of a class only the plugin has arrives as a stand-in that
+keeps its getters, array access and the JSON the plugin's class wrote, so templates and the Store
+API show it as the plugin would.
 
-Measured with the fixture `ZxCartRule` (a threshold discount that leaves topsellers out) in a
-Shopware 6.7 shop, host in its own container on the same Docker network:
+**Protocol.** One call is a conversation of up to six rounds on `POST /bus/call`, signed with the
+app's secret both ways. Parts the host already holds are sent as their hash (it keeps 64 MB of
+trees); a part it lacks it asks for again. When the plugin's code reads through the Admin or Store
+API, the host answers `need`: the shop makes the call as the app in-process (a sub-request with the
+app's integration, so its ACL applies), and the host runs the code again with the answer. A read
+the hook made the same way in two calls is sent along before the host asks, for as long as the
+plugin uses it. A decorator's inner service is a need too: the shop runs its own service and sends
+the changes and the return value. A call that writes is an effect, made by the shop as the app after
+the changes are applied. Within a request, an input seen before is answered from memory.
+
+**Checks.** `Guard` checks every operation before anything is applied: identities (ids, versions,
+entity names) and the context are never changed; prices, price definitions and amounts only by a
+hook registered for money; everything else only at the places of the hook's kind. A cart hook's
+changes are first applied to copies, where `CartInvariants` must hold: no product line item added,
+changed or removed; a discount or credit takes money off, never more than the goods are worth or
+the percentage allows; taxes add up and use rates the goods have; the cart total stays at or above
+0. A hook of an app that is not installed or not active is skipped.
+
+**Failure.** A hook that cannot be asked, times out or is refused acts as if the plugin were not
+installed: pages, listings and the Store API go on. A fail-closed hook (one that writes money) also
+pauses ordering: until it succeeds again (or for 120 s), every cart carries a blocking error, so
+that no order is placed on what the app would have changed. Reading never breaks because a host is
+down.
+
+**Registration.** `zx host` writes `<Name>.bus.json` next to the host; `bin/console
+zx:bus:register <Name>.bus.json` registers it, and the next container build puts the hooks in
+place. `bin/console zx:bus:stats` reads `var/log/zx-bus.jsonl` (time, rounds, reads asked and
+learned, memory hits, bytes); `bin/console zx:bus:selftest` sends the shop's own cart, context,
+products and product page through the wire and back and changes them in eight ways.
+
+Measured in a Shopware 6.7 shop in development mode, hosts in their own container on the same
+Docker network, each plugin compared with itself installed in the shop:
 
 | | |
 |---|---|
-| Carts equal to the plugin installed in the shop | 9 of 9 (`tools/cart_scenarios.py --compare`) |
-| Bus calls for the 9 scenarios | 96; Shopware calculates a cart about ten times per change |
-| Time per call, in the shop | p50 11.0 ms, p95 16.9 ms, p99 20.5 ms |
-| of that in the host / in the plugin's code | 4.9 ms / 0.17 ms (p50) |
-| Calls from the host back to the shop | 0 (without the prefetched rows: 1 per call, p50 76 ms) |
-| Request size | about 59 KB, most of it the serialized context |
-| Host stopped | blocking cart error; `checkout/order` refused with `CHECKOUT__CART_INVALID` |
-| Host running | order placed with the discount line |
-| `PatchGuard` | 13 cases, `php zx/buskit/tests/guard.php <shopware>/vendor/autoload.php` |
+| `ZxCartRule`: carts equal to the plugin installed (cart hook) | 9 of 9 (`tools/cart_scenarios.py --compare`) |
+| `ZxShowcase`: Store API and storefront equal (three events, one decorator) | 8 of 8 (`tools/page_compare.py --compare`): product, listing, search, ids, two product pages |
+| Both apps on one shop, carts equal to both plugins installed | 9 of 9 (the showcase's price decorator is on the cart's path) |
+| Time per call, cart hook | p50 about 30 ms, p95 about 80 ms; 1.2 to 1.6 rounds |
+| Time per call, events / decorator | p50 about 25 ms / 15 ms; the decorator answers half its calls from memory |
+| Product page, showcase active | about 600 to 800 ms against about 360 ms with the plugin installed: five bus calls, about 150 ms of them, the largest the page event (145 KB) |
+| Host stopped | pages and API equal to the shop without the plugin; carts carry `zx-bus-degraded-…`; back to equal when it answers |
+| Wire, guard and invariants without a shop | 28 cases, `php zx/buskit/tests/bus.php <shopware>/vendor/autoload.php` |
 
 ## Commands
 
@@ -628,8 +728,9 @@ three fixtures:
 | `zx/host.py` | Plugin to PHP host and bridged app: scripts, bridge, manifest, read rights |
 | `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine, `Replica.php` for SQL), `Http/` (gateway call, template variables, `Admin.php` and `admin.html` for the administration), `Shops.php` (app protocol) |
 | `zx/logic.py`, `zx/analyzer/` | Logic graph: PHP syntax facts (php-parser), entry points, reads and writes, bus hooks, trace comparison |
-| `zx/hostkit/src/Http/Hook.php`, `Worker.php`, `Remote/Prefetched.php` | Bus side of the host: runs a hook, persistent worker, rows sent along |
-| `zx/buskit/ZxBus/` | Shopware plugin: bus processor, `PatchGuard`, client, `zx:bus:register`, `zx:bus:stats` |
+| `zx/hostkit/src/Http/BusCall.php`, `BusChannel.php`, `Relay.php`, `Worker.php` | Bus side of the host: runs a hook of any kind, answers reads from what the shop sent, the decorated service through the shop, persistent worker |
+| `zx/buskit/ZxBus/` | Shopware plugin: `Bus`, `Wire/` (shared with the host), `Guard`, hooks per kind, `CartInvariants`, `DegradedValidator`, `zx:bus:register`, `zx:bus:stats`, `zx:bus:selftest` |
+| `tools/cart_scenarios.py`, `tools/page_compare.py` | Compare carts, Store API answers and storefront pages of a shop with an earlier capture |
 | `zx/tracekit/ZxTrace/` | Shopware plugin for test shops: records what a plugin's handlers read and write |
 | `tools/cart_scenarios.py` | Runs cart scenarios against the Store API and compares two runs |
 | `tools/build_plugin_js.sh` | Builds a plugin's administration and storefront JavaScript with Shopware's own build |
@@ -847,17 +948,15 @@ the view as in the screenshot above.
 - **Lean is looked up** in `$ZX_LEAN`, `PATH`, `~/.elan/bin`, `./.lean/*/bin` and
   `~/.elan/toolchains/*/bin`; a binary that does not answer `--version` (elan's shim without a
   default toolchain) is skipped. Without one, the tests check the Python evaluation of each theorem.
-- **The bus serves one hook: `cart.process`.** In-request events (`product.loaded`, page loaded
-  events), decorators of Shopware services and routes of the Store API are listed by `zx logic` as
-  open places, with no bus hook yet.
-- **The bus calls the host on every calculation.** Shopware calculates a cart about ten times per
-  change, so one change costs about ten calls (about 110 ms at p50). Not done: answering a
-  calculation whose input the host has already seen, and sending a smaller context than the whole
-  serialized one (about 59 KB).
-- **Prefetch covers product rows of the cart only.** A handler that searches other entities, or
-  products not in the cart, calls back to the shop's Admin API within its time budget.
-- **Price definitions from the host:** percentage, absolute and quantity. A filter rule on a
-  percentage definition does not travel; `PatchGuard` checks the percentage against all goods.
+- **Events and decorators carry the whole object.** The page loaded event of a product page is
+  about 145 KB; the plugin reads a few fields of it. Not done: sending only the paths the logic graph
+  shows the handler reads, and the rest when the host asks for it.
+- **A decorator that calls its inner service costs a round** (the shop runs the inner service when
+  the host asks). Not done: running it first where the logic graph shows the plugin calls it first,
+  with the arguments unchanged.
+- **Store API routes of a plugin** are served by the host as before, not through the bus.
+- **Once the inner service ran, what it did stands**, also if the plugin fails afterwards; what the
+  plugin changed before calling it has passed the guard.
 - **The bus registration is a file** (`var/zx-bus/hooks.json`) read when the container is built, not
   part of the app system. Each host is called with the app's secret; there is no isolation between
   hosts beyond the network.

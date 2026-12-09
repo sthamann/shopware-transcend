@@ -3,18 +3,55 @@
            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
            xsi:schemaLocation="http://symfony.com/schema/dic/services http://symfony.com/schema/dic/services/services-1.0.xsd">
     <services>
+        <!-- What the bus learns between requests: which parts a host has, which reads a hook makes.
+             A pool of its own, as the shop's object cache may live for one request only (an array
+             adapter in development). Per node: a host that lacks a part asks for it again. -->
+        <service id="zx_bus.cache" class="Symfony\Component\Cache\Adapter\FilesystemAdapter">
+            <argument>zx_bus</argument>
+            <argument>0</argument>
+            <argument>%kernel.cache_dir%/zx-bus</argument>
+        </service>
         <service id="Zx\Bus\Client">
             <argument type="service" id="Doctrine\DBAL\Connection"/>
             <argument type="service" id="Shopware\Core\Framework\App\ShopId\ShopIdProvider"/>
             <argument>%kernel.logs_dir%</argument>
         </service>
-        <service id="Zx\Bus\Cart\PatchGuard"/>
+        <service id="Zx\Bus\Channel">
+            <argument type="service" id="http_kernel"/>
+            <argument type="service" id="Doctrine\DBAL\Connection"/>
+            <argument type="service" id="request_stack"/>
+            <tag name="kernel.reset" method="reset"/>
+        </service>
+        <service id="Zx\Bus\Bus">
+            <argument type="service" id="Zx\Bus\Client"/>
+            <argument type="service" id="Zx\Bus\Channel"/>
+            <argument type="service" id="Shopware\Core\Framework\DataAbstractionLayer\DefinitionInstanceRegistry"/>
+            <argument type="service" id="zx_bus.cache"/>
+            <argument>%zx_bus.services_file%</argument>
+            <tag name="kernel.reset" method="reset"/>
+        </service>
+        <service id="Zx\Bus\Cart\CartInvariants"/>
+        <service id="Zx\Bus\Cart\DegradedValidator">
+            <argument type="service" id="Zx\Bus\Bus"/>
+            <tag name="shopware.cart.validator"/>
+        </service>
         <service id="Zx\Bus\Command\RegisterCommand">
             <argument>%kernel.project_dir%</argument>
             <tag name="console.command"/>
         </service>
         <service id="Zx\Bus\Command\StatsCommand">
             <argument>%kernel.logs_dir%</argument>
+            <tag name="console.command"/>
+        </service>
+        <service id="Zx\Bus\Command\SelfTestCommand">
+            <argument type="service" id="Shopware\Core\System\SalesChannel\Context\SalesChannelContextFactory"/>
+            <argument type="service" id="sales_channel.repository"/>
+            <argument type="service" id="sales_channel.product.repository"/>
+            <argument type="service" id="Shopware\Core\Checkout\Cart\SalesChannel\CartService"/>
+            <argument type="service" id="Shopware\Core\Framework\DataAbstractionLayer\DefinitionInstanceRegistry"/>
+            <argument type="service" id="Shopware\Storefront\Page\Product\ProductPageLoader" on-invalid="null"/>
+            <argument type="service" id="Zx\Bus\Channel"/>
+            <argument>%zx_bus.services_file%</argument>
             <tag name="console.command"/>
         </service>
     </services>

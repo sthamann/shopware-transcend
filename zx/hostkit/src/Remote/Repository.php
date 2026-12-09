@@ -288,15 +288,6 @@ class Repository extends EntityRepository
 
     public function searchIds(Criteria $criteria, Context $context): IdSearchResult
     {
-        $known = Prefetched::ids($this->entityName, $criteria);
-        if ($known !== null) {
-            $rows = [];
-            foreach ($known as $id) {
-                $rows[$id] = ['primaryKey' => $id, 'data' => ['id' => $id]];
-            }
-
-            return new IdSearchResult(\count($rows), $rows, $criteria, $context);
-        }
         $reply = Host::shop()->admin('POST', '/search-ids/' . $this->path(), $this->body($criteria), self::headers($context));
         $rows = [];
         foreach ($reply['data'] ?? [] as $id) {

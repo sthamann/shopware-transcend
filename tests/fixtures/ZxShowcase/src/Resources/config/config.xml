@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/SystemConfig/Schema/config.xsd">
+    <card>
+        <title>Showcase</title>
+        <input-field type="int">
+            <name>fewLeft</name>
+            <label>Stock below which a product is marked as "few left"</label>
+            <defaultValue>20</defaultValue>
+        </input-field>
+        <input-field type="bool">
+            <name>hideSoldOut</name>
+            <label>Hide products without stock in listings</label>
+            <defaultValue>true</defaultValue>
+        </input-field>
+        <input-field type="float">
+            <name>charmFrom</name>
+            <label>Prices from this amount end in .99</label>
+            <defaultValue>50</defaultValue>
+        </input-field>
+    </card>
+</config>

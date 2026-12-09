@@ -1,0 +1,196 @@
+<?php declare(strict_types=1);
+
+/*
+ * The bus without a shop around it: the wire (trees, rebuild, diff, apply), the guard and the cart
+ * invariants, each against cases it must take and cases it must refuse. Needs Shopware's classes:
+ *
+ *   php zx/buskit/tests/bus.php /path/to/shopware/vendor/autoload.php
+ *
+ * Exit code 0 when every case behaves as stated.
+ */
+
+use Shopware\Core\Checkout\Cart\Cart;
+use Shopware\Core\Checkout\Cart\LineItem\LineItem;
+use Shopware\Core\Checkout\Cart\Price\Struct\AbsolutePriceDefinition;
+use Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice;
+use Shopware\Core\Checkout\Cart\Price\Struct\PercentagePriceDefinition;
+use Shopware\Core\Checkout\Cart\Price\Struct\QuantityPriceDefinition;
+use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTax;
+use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTaxCollection;
+use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRule;
+use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRuleCollection;
+use Shopware\Core\Framework\Struct\ArrayStruct;
+use Zx\Bus\Cart\CartInvariants;
+use Zx\Bus\Guard;
+use Zx\Bus\Wire\Changes;
+use Zx\Bus\Wire\Foreign;
+use Zx\Bus\Wire\Rebuild;
+use Zx\Bus\Wire\ShopPolicy;
+use Zx\Bus\Wire\Tree;
+use Zx\Bus\Wire\Trusted;
+use Zx\Bus\Wire\WireError;
+
+require $argv[1] ?? 'vendor/autoload.php';
+spl_autoload_register(static function (string $class): void {
+    if (str_starts_with($class, 'Zx\\Bus\\')) {
+        require __DIR__ . '/../ZxBus/src/' . str_replace('\\', '/', substr($class, 7)) . '.php';
+    }
+});
+
+$failed = 0;
+function check(string $name, bool $ok, string $note = ''): void
+{
+    global $failed;
+    $failed += $ok ? 0 : 1;
+    printf("%s %-58s %s\n", $ok ? 'ok  ' : 'FAIL', $name, $note);
+}
+
+function price(float $total, float $rate = 19.0): CalculatedPrice
+{
+    $tax = round($total - $total / (1 + $rate / 100), 2);
+
+    return new CalculatedPrice($total, $total, new CalculatedTaxCollection([new CalculatedTax($tax, $rate, $total)]), new TaxRuleCollection([new TaxRule($rate)]));
+}
+
+function cart(): Cart
+{
+    $cart = new Cart('t');
+    foreach ([['a', 60.0], ['b', 40.0]] as [$id, $total]) {
+        $item = new LineItem($id, LineItem::PRODUCT_LINE_ITEM_TYPE, $id, 1);
+        $item->setGood(true)->setStackable(true)->setRemovable(true);
+        $item->setPriceDefinition(new QuantityPriceDefinition($total, new TaxRuleCollection([new TaxRule(19)])));
+        $item->setPrice(price($total));
+        $cart->add($item);
+    }
+
+    return $cart;
+}
+
+function discount(string $id, string $type, float $total, mixed $definition, float $rate = 19.0): LineItem
+{
+    $item = new LineItem($id, $type, null, 1);
+    $item->setGood($type === LineItem::PRODUCT_LINE_ITEM_TYPE);
+    $item->setPriceDefinition($definition);
+    $item->setPrice(price($total, $rate));
+
+    return $item;
+}
+
+$none = static fn (string $e, ?string $c = null) => null;
+$trusted = new Trusted($none);
+
+/** Changes the shop's cart in the host: trees there, the plugin's change, the diff back, applied here. */
+function roundTrip(Cart $cart, Closure $change, Trusted $trusted): array
+{
+    $tree = new Tree();
+    $trees = ['cart' => json_decode((string) json_encode($tree->node($cart, ['cart']), JSON_PRESERVE_ZERO_FRACTION), true)];
+    $rebuild = new Rebuild($trusted);
+    $there = $rebuild->roots($trees);
+    $change($there['cart']);
+    $ops = json_decode((string) json_encode(Changes::diff($trees, $there, $rebuild->paths), JSON_PRESERVE_ZERO_FRACTION), true);
+    $live = ['cart' => $cart];
+    Changes::apply($live, $ops, $trusted);
+
+    return $ops;
+}
+
+// 1. the wire
+$cart = cart();
+$tree = (new Tree())->node($cart, ['cart']);
+$back = (new Rebuild($trusted))->value(json_decode((string) json_encode($tree, JSON_PRESERVE_ZERO_FRACTION), true), ['cart']);
+check('a cart crosses and comes back equal', $back == $cart);
+check('a float stays a float', is_float($back->getPrice()->getTotalPrice()));
+
+$cart = cart();
+$ops = roundTrip($cart, static function (Cart $c): void {
+    $c->getLineItems()->get('a')->setPayloadValue('zx', ['level' => 2]);
+}, $trusted);
+check('a payload change is one operation', count($ops) === 1 && $cart->getLineItems()->get('a')->getPayloadValue('zx') === ['level' => 2], json_encode(array_column($ops, 'p')));
+
+$cart = cart();
+roundTrip($cart, static function (Cart $c): void {
+    $c->add(discount('d', LineItem::DISCOUNT_LINE_ITEM, -5.0, new PercentagePriceDefinition(-5)));
+}, $trusted);
+check('an added line item arrives as an object of its class', $cart->getLineItems()->get('d') instanceof LineItem && $cart->getLineItems()->get('d')->getPrice()->getTotalPrice() === -5.0);
+
+$cart = cart();
+roundTrip($cart, static function (Cart $c): void {
+    $c->remove('b');
+}, $trusted);
+check('a removed line item is removed', !$cart->has('b') && $cart->has('a'));
+
+$cart = cart();
+$shared = new ArrayStruct(['x' => 1]);
+$cart->getLineItems()->get('a')->addExtension('one', $shared);
+roundTrip($cart, static function (Cart $c): void {
+    $c->getLineItems()->get('b')->addExtension('two', $c->getLineItems()->get('a')->getExtension('one'));
+}, $trusted);
+check('an object put at a second place is the same object', $cart->getLineItems()->get('b')->getExtension('two') === $shared);
+
+$cart = cart();
+$a = $cart->getLineItems()->get('a');
+roundTrip($cart, static function (Cart $c): void {
+    $c->getLineItems()->sort(static fn (LineItem $x, LineItem $y) => strcmp($y->getId(), $x->getId()));
+}, $trusted);
+check('a new order keeps the objects', array_keys($cart->getLineItems()->getElements()) === ['b', 'a'] && $cart->getLineItems()->get('a') === $a);
+
+$cart = cart();
+$ops = roundTrip($cart, static function (Cart $c): void {
+}, $trusted);
+check('no change, no operation', $ops === [], json_encode($ops));
+
+// a class only the plugin has: the shop gets a stand-in that keeps what the plugin serialized
+$node = ['o' => 'Vendor\\Plugin\\Teaser', 'id' => 1, 'p' => ['names' => ['l' => ['A', 'B']]], 'j' => ['names' => ['A', 'B'], 'apiAlias' => 'teaser'],
+    's' => ['Shopware\\Core\\Framework\\Struct\\Struct']];
+$built = (new Rebuild(new ShopPolicy($none)))->value($node, ['x']);
+check('a class of the plugin arrives as a Foreign stand-in', $built instanceof Foreign && $built->getNames() === ['A', 'B'] && $built->jsonSerialize()['apiAlias'] === 'teaser', $built::class);
+try {
+    (new Rebuild(new ShopPolicy($none)))->value(['o' => 'Symfony\\Component\\Process\\Process', 'id' => 1, 'p' => []], ['x']);
+    check('the shop builds no class that is not a struct', false);
+} catch (WireError $e) {
+    check('the shop builds no class that is not a struct', true, $e->getMessage());
+}
+
+// 2. the guard: where a hook may change
+$cartGuard = new Guard(['*/lineItems/**', '*/errors/**', '*/extensions/**', '*/data/**'], true);
+$eventGuard = new Guard(['event/**'], false);
+$guardCases = [
+    ['a payload',                           $cartGuard,  [['p' => ['toCalculate', 'lineItems', 'elements', 'a', 'payload', 'zx'], 's' => 1]], true],
+    ['an id',                               $cartGuard,  [['p' => ['toCalculate', 'lineItems', 'elements', 'a', 'id'], 's' => 'x']], false],
+    ['the context',                         $cartGuard,  [['p' => ['context', 'taxState'], 's' => 'net']], false],
+    ['the cart name, outside the kind',     $cartGuard,  [['p' => ['toCalculate', 'name'], 's' => 'x']], false],
+    ['an extension of the page',            $eventGuard, [['p' => ['event', 'page', 'extensions', 'zx'], 's' => null]], true],
+    ['a price, not registered for money',   $eventGuard, [['p' => ['event', 'page', 'product', 'calculatedPrice', 'unitPrice'], 's' => 1.0]], false],
+    ['a new value that carries a price',    $eventGuard, [['p' => ['event', 'page', 'extensions', 'zx'], 's' => ['o' => CalculatedPrice::class, 'p' => []]]], false],
+    ['an extension that holds a price key', $eventGuard, [['p' => ['event', 'page', 'extensions', 'zx'], 's' => ['o' => ArrayStruct::class, 'p' => ['price' => 3]]]], false],
+];
+foreach ($guardCases as [$name, $guard, $ops, $accepted]) {
+    $problem = $guard->refuse($ops);
+    check('guard: ' . $name . ($accepted ? ' is taken' : ' is refused'), ($problem === null) === $accepted, (string) $problem);
+}
+
+// 3. the cart invariants, on the dry run
+$invariantCases = [
+    'a 5 % discount'                    => [true,  static fn (Cart $c) => $c->add(discount('d', LineItem::DISCOUNT_LINE_ITEM, -5.0, new PercentagePriceDefinition(-5)))],
+    'a credit of 10'                    => [true,  static fn (Cart $c) => $c->add(discount('c', LineItem::CREDIT_LINE_ITEM_TYPE, -10.0, new AbsolutePriceDefinition(-10)))],
+    'a discount that adds money'        => [false, static fn (Cart $c) => $c->add(discount('d', LineItem::DISCOUNT_LINE_ITEM, 5.0, new AbsolutePriceDefinition(5)))],
+    'a product line item'               => [false, static fn (Cart $c) => $c->add(discount('p', LineItem::PRODUCT_LINE_ITEM_TYPE, 1.0, null))],
+    'removing a product'                => [false, static fn (Cart $c) => $c->remove('a')],
+    'changing a product\'s price'       => [false, static fn (Cart $c) => $c->getLineItems()->get('a')->setPrice(price(1.0))],
+    'more off than the goods are worth' => [false, static fn (Cart $c) => $c->add(discount('d', LineItem::DISCOUNT_LINE_ITEM, -150.0, new AbsolutePriceDefinition(-150)))],
+    'more than the percentage allows'   => [false, static fn (Cart $c) => $c->add(discount('d', LineItem::DISCOUNT_LINE_ITEM, -20.0, new PercentagePriceDefinition(-5)))],
+    'a tax rate the cart does not have' => [false, static fn (Cart $c) => $c->add(discount('d', LineItem::DISCOUNT_LINE_ITEM, -5.0, new PercentagePriceDefinition(-5), 7.0))],
+    'a negative cart, item by item'     => [false, static function (Cart $c): void {
+        $c->add(discount('d1', LineItem::DISCOUNT_LINE_ITEM, -60.0, new AbsolutePriceDefinition(-60)));
+        $c->add(discount('d2', LineItem::CREDIT_LINE_ITEM_TYPE, -60.0, new AbsolutePriceDefinition(-60)));
+    }],
+];
+foreach ($invariantCases as $name => [$accepted, $change]) {
+    $before = cart();
+    $after = unserialize(serialize($before)); // the dry run's two copies of one cart
+    $change($after);
+    $problem = (new CartInvariants())->check(['toCalculate' => $before], ['toCalculate' => $after]);
+    check('cart: ' . $name . ($accepted ? ' is taken' : ' is refused'), ($problem === null) === $accepted, (string) $problem);
+}
+
+exit($failed === 0 ? 0 : 1);

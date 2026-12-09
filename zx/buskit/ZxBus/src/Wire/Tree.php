@@ -1,0 +1,150 @@
+<?php declare(strict_types=1);
+
+namespace Zx\Bus\Wire;
+
+use Shopware\Core\Framework\DataAbstractionLayer\EntityDefinition;
+use Symfony\Component\HttpFoundation\Request;
+
+/**
+ * An object graph as JSON data, exact enough to build it again on the other side.
+ *
+ *   null, bool, int, float, string     themselves
+ *   {"l": [...]}  {"a": {k: v}}        a list, an array with keys
+ *   {"o": class, "p": {name: v}, "id": n}   an object with all its properties, private and protected ones too
+ *   {"r": n}                           the object with that id again (shared objects, cycles)
+ *   {"rp": [path]}                     an object the other side already has, at that place (in changes only)
+ *   {"e": class, "v": case}            an enum case
+ *   {"t": class, "v": time, "z": zone} a date
+ *   {"d": entity, "c": class}          an entity definition, by its entity name and class
+ *   {"q": {...}}                       a request: method, URI, parameters, headers, attributes
+ *   {"x": class}                       a service or handle: does not cross
+ *   {"b": base64}, {"f": "NAN"}        bytes that are no UTF-8, a float JSON cannot hold
+ *   {"j": json, "s": [types]}          added to an object of a class only the sender has: its jsonSerialize(),
+ *                                      and its parent classes and interfaces
+ *
+ * One Tree numbers the objects of everything it writes, so several roots written with the same Tree
+ * share objects. It remembers where it met each object first: `paths` (object id -> path), which is
+ * what a later diff needs to say "this object is the one you have at that place".
+ */
+final class Tree
+{
+    public const LIMIT = 400000;
+
+    /** @var array<int, int> spl_object_id -> wire id */
+    private array $ids = [];
+
+    /** @var array<int, list<int|string>> spl_object_id -> path where the object was met first */
+    public array $paths = [];
+
+    /** @var list<object> keeps the objects alive, so that their spl_object_id is not given to another */
+    private array $hold = [];
+
+    private int $next = 0;
+
+    private int $count = 0;
+
+    /**
+     * @param \Closure(object): bool|null $foreign classes the receiver does not have: their jsonSerialize() goes along
+     * @param array<int, list<int|string>> $known objects the receiver has (spl_object_id -> path): written as {"rp": path}
+     */
+    public function __construct(private readonly ?\Closure $foreign = null, private readonly array $known = [])
+    {
+    }
+
+    /** @param list<int|string> $path */
+    public function node(mixed $value, array $path): mixed
+    {
+        if (++$this->count > self::LIMIT) {
+            throw WireError::at($path, 'more than ' . self::LIMIT . ' values');
+        }
+        if ($value === null || \is_bool($value) || \is_int($value)) {
+            return $value;
+        }
+        if (\is_float($value)) {
+            return is_finite($value) ? $value : ['f' => is_nan($value) ? 'NAN' : ($value > 0 ? 'INF' : '-INF')];
+        }
+        if (\is_string($value)) {
+            return mb_check_encoding($value, 'UTF-8') ? $value : ['b' => base64_encode($value)];
+        }
+        if (\is_array($value)) {
+            $out = [];
+            foreach ($value as $k => $v) {
+                $out[$k] = $this->node($v, [...$path, $k]);
+            }
+
+            return array_is_list($value) ? ['l' => $out] : ['a' => $out];
+        }
+        if (!\is_object($value)) {
+            return ['x' => get_debug_type($value)];
+        }
+        if ($value instanceof \UnitEnum) {
+            return ['e' => $value::class, 'v' => $value->name];
+        }
+        $oid = spl_object_id($value);
+        if (isset($this->known[$oid])) {
+            return ['rp' => $this->known[$oid]];
+        }
+        if (isset($this->ids[$oid])) {
+            return ['r' => $this->ids[$oid]];
+        }
+        $id = $this->ids[$oid] = $this->next++;
+        $this->paths[$oid] = $path;
+        $this->hold[] = $value;
+        if ($value instanceof \DateTimeInterface) {
+            return ['t' => $value::class, 'v' => $value->format('Y-m-d\TH:i:s.uP'), 'z' => $value->getTimezone()->getName(), 'id' => $id];
+        }
+        if ($value instanceof EntityDefinition) {
+            return ['d' => $value->getEntityName(), 'c' => $value::class, 'id' => $id];
+        }
+        if ($value instanceof Request) {
+            return ['q' => $this->request($value, $path), 'id' => $id];
+        }
+        if (Opaque::is($value)) {
+            return ['x' => $value::class, 'id' => $id];
+        }
+        if ($value instanceof Foreign) {
+            $props = [];
+            foreach ($value->zxProperties() as $key => $v) {
+                $props[$key] = $this->node($v, [...$path, $key]);
+            }
+
+            return ['o' => $value->zxClass(), 'p' => $props, 'id' => $id];
+        }
+        $props = [];
+        foreach (Classes::carried($value) as $key => $p) {
+            if ($p->isInitialized($value)) {
+                $props[$key] = $this->node($p->getValue($value), [...$path, $key]);
+            }
+        }
+        $node = ['o' => $value::class, 'p' => $props, 'id' => $id];
+        if ($this->foreign !== null && $value instanceof \JsonSerializable && ($this->foreign)($value)) {
+            $node['j'] = json_decode((string) json_encode($value, \JSON_PRESERVE_ZERO_FRACTION | \JSON_PARTIAL_OUTPUT_ON_ERROR), true);
+            $node['s'] = array_values(array_merge(class_parents($value), class_implements($value)));
+        }
+
+        return $node;
+    }
+
+    /** @param list<int|string> $path */
+    private function request(Request $request, array $path): array
+    {
+        $attributes = [];
+        foreach ($request->attributes->all() as $k => $v) {
+            $attributes[$k] = $this->node($v, [...$path, 'attributes', $k]);
+        }
+
+        return ['m' => $request->getMethod(), 'u' => $request->getUri(), 'g' => $request->query->all(), 'p' => $request->request->all(),
+            'h' => $request->headers->all(), 'c' => $request->cookies->all(), 'a' => $attributes];
+    }
+
+    /** Several roots with one numbering. @param array<string, mixed> $roots @return array<string, mixed> */
+    public function roots(array $roots): array
+    {
+        $out = [];
+        foreach ($roots as $name => $value) {
+            $out[$name] = $this->node($value, [$name]);
+        }
+
+        return $out;
+    }
+}

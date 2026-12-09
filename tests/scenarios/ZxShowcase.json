@@ -1,0 +1,14 @@
+{
+  "plugin": "ZxShowcase",
+  "about": "One of each synchronous extension point: an entity-loaded event, a listing criteria event, a page event that reads through a repository and adds a struct of its own class, and a price calculator decorator.",
+  "requests": [
+    {"name": "product 495.95, 9 in stock", "kind": "api", "path": "/store-api/product/2a88d9b59d474c7e869d8071649be43c", "body": {}},
+    {"name": "product 950.00, 10 in stock", "kind": "api", "path": "/store-api/product/11dc680240b04f469ccba354cbf0b967", "body": {}},
+    {"name": "product 20.00, 50 in stock", "kind": "api", "path": "/store-api/product/3ac014f329884b57a2cce5a29f34779c", "body": {}},
+    {"name": "listing of the root category", "kind": "api", "path": "/store-api/product-listing/01a1a1777ccd7090a87ca1502551d7d0", "body": {"limit": 24}},
+    {"name": "search for product", "kind": "api", "path": "/store-api/search", "body": {"search": "product", "limit": 24}},
+    {"name": "product search by ids", "kind": "api", "path": "/store-api/product", "body": {"ids": ["2a88d9b59d474c7e869d8071649be43c", "1901dc5e888f4b1ea4168c2c5f005540", "3ac014f329884b57a2cce5a29f34779c"]}},
+    {"name": "detail page 495.95", "kind": "page", "path": "/detail/2a88d9b59d474c7e869d8071649be43c", "keep": "<main.*</main>"},
+    {"name": "detail page 20.00", "kind": "page", "path": "/detail/3ac014f329884b57a2cce5a29f34779c", "keep": "<main.*</main>"}
+  ]
+}

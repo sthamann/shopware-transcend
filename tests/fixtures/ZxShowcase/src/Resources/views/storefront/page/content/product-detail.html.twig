@@ -1,0 +1,11 @@
+{% sw_extends '@Storefront/storefront/page/content/product-detail.html.twig' %}
+
+{% block page_content %}
+    <div class="zx-showcase" data-zx-badge="{{ page.product.extensions.zxBadge.label }}">
+        <span class="zx-badge">{{ page.product.extensions.zxBadge.label }} ({{ page.product.extensions.zxBadge.stock }})</span>
+        {% if page.extensions.zxManufacturers %}
+            <span class="zx-teaser">Also from {{ page.extensions.zxManufacturers.names|join(', ') }} ({{ page.extensions.zxManufacturers.total }} in all)</span>
+        {% endif %}
+    </div>
+    {{ parent() }}
+{% endblock %}

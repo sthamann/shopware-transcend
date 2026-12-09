@@ -74,8 +74,21 @@ final class Host
     public static function leave(): void
     {
         self::$shop = null;
-        Remote\Prefetched::reset();
+        self::$bus = null;
         self::$linker?->resetRequestState();
+    }
+
+    private static ?BusChannel $bus = null;
+
+    /** The shop as a synchronous hook sees it, while one runs. */
+    public static function busChannel(): ?BusChannel
+    {
+        return self::$bus;
+    }
+
+    public static function useBus(?BusChannel $bus): void
+    {
+        self::$bus = $bus;
     }
 
     public static function shop(): ShopClient

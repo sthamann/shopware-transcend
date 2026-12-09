@@ -21,6 +21,15 @@ foreach (explode(':', getenv('ZX_VENDOR') ?: $root . '/vendor/autoload.php') as 
 }
 
 spl_autoload_register(static function (string $class): void {
+    if (str_starts_with($class, 'Zx\\Bus\\Wire\\')) {
+        // the wire format, the same files as in the shop's bus (zx/buskit/ZxBus/src/Wire)
+        $file = __DIR__ . '/wire/' . substr($class, \strlen('Zx\\Bus\\Wire\\')) . '.php';
+        if (is_file($file)) {
+            require $file;
+        }
+
+        return;
+    }
     if (str_starts_with($class, __NAMESPACE__ . '\\')) {
         $file = __DIR__ . '/src/' . str_replace('\\', '/', substr($class, \strlen(__NAMESPACE__) + 1)) . '.php';
         if (is_file($file)) {

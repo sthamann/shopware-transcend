@@ -11,11 +11,12 @@ use Zx\Bus\DependencyInjection\BusPass;
  * synchronous work, built here to be measured before it is proposed.
  *
  * Hooks are registered in var/zx-bus/hooks.json (`bin/console zx:bus:register <Name>.bus.json`, written by
- * `zx host`). Each registration names an installed app, the hook, the plugin service behind it and the
- * priority it had. For `cart.process` the bus puts a cart processor at exactly that priority. During a
- * calculation it sends the cart, the context and the configuration the handler reads to the app's host,
- * signed with the app's secret, and applies the answer only after checking it (PatchGuard). A hook that
- * cannot be asked behaves as registered: `closed` blocks the order, `open` leaves the cart as it is.
+ * `zx host`). Each registration names an installed app, the kind of hook (cart.process, event.sync,
+ * service.decorate), the plugin's code behind it and its priority. BusPass puts a hook there; Bus
+ * carries the objects to the app's host and the plugin's changes back (Wire), checks them (Guard,
+ * CartInvariants) and applies them. A hook that cannot be asked goes on as if the plugin were not
+ * installed; a fail-closed one (it writes money) also pauses ordering until it answers again
+ * (DegradedValidator). Reading never breaks because a host is down.
  */
 class ZxBus extends Plugin
 {

@@ -566,7 +566,7 @@ def _dedupe(items):
 
 
 # The hooks the bus serves, and the hook each synchronous entry point needs.
-SERVED_HOOKS = ("cart.process",)
+SERVED_HOOKS = ("cart.process", "event.sync", "service.decorate")
 
 
 def _hook_of(ep):
@@ -588,15 +588,34 @@ def _config_domains(reads):
     return sorted(out)
 
 
-def _failure(ep, writes):
-    """Money is fail-closed: if a hook that changes prices cannot be asked, the order must not go through
-    with the wrong total. Everything else is fail-open."""
+def _money(ep, writes):
+    """Does the handler decide about money? A cart processor that adds or prices line items, a decorator
+    of a service that calculates prices, a handler that writes a price anywhere."""
     for w in writes:
         if w["what"] == "cart" and w.get("op") in ("add", "remove", "setPrice", "addLineItems"):
-            return "closed"
-    if ep["kind"].startswith("payment."):
-        return "closed"
-    return "open"
+            return True
+        if "price" in json.dumps(w, default=str).lower():
+            return True
+    if ep["kind"] == "decorator" and "price" in str(ep.get("decorates") or "").lower():
+        return True
+    return ep["kind"].startswith("payment.")
+
+
+def _failure(ep, writes):
+    """Money is fail-closed: if a hook that changes prices cannot be asked, the order must not go through
+    with the wrong total, and a price must not be shown without the plugin's part. Everything else is
+    fail-open: the shop goes on as if the plugin were not installed."""
+    return "closed" if _money(ep, writes) else "open"
+
+
+def _decorated_type(cls, analysis):
+    """The type of the shop's service that a decorator stands in for: the Shopware class it extends or
+    the Shopware interface it implements."""
+    info = (analysis.get("classes") or {}).get(cls) or {}
+    for t in [info.get("extends")] + list(info.get("implements") or []):
+        if t and str(t).startswith("Shopware\\"):
+            return t
+    return info.get("extends") or ((info.get("implements") or [None])[0])
 
 
 def build(graph, files, analysis=None):
@@ -632,18 +651,39 @@ def build(graph, files, analysis=None):
         if h["timing"] != "sync":
             continue
         hook = _hook_of(ep)
-        if hook in SERVED_HOOKS:
-            hooks.append({
-                "hook": hook, "handler": h["id"], "service": ep["service"], "class": ep["class"],
-                "priority": ep.get("priority", 0), "collect": bool(ep.get("collector")),
-                "failure": _failure(ep, h["writes"]), "budgetMs": 250,
-                "prefetch": {"config": _config_domains(h["reads"])},
-                "callbacks": [{"entity": r.get("entity"), "op": r["op"], "fields": r["fields"], "associations": r["associations"]}
-                              for r in h["reads"] if r["what"] == "entity"],
+        kind = hook.split(":")[0]
+        if kind in SERVED_HOOKS:
+            reg = {
+                "hook": kind, "handler": h["id"], "service": ep["service"], "class": ep["class"],
+                "priority": ep.get("priority", 0), "failure": _failure(ep, h["writes"]), "money": _money(ep, h["writes"]),
+                "budgetMs": 250,
+                "reads": {"config": _config_domains(h["reads"]),
+                          "entities": sorted(set(str(r.get("entity")) for r in h["reads"] if r["what"] == "entity"))},
                 "writes": sorted(set("%s:%s" % (w["what"], w.get("op") or w.get("key") or "") for w in h["writes"])),
-            })
+            }
+            if kind == "cart.process":
+                own = set(w.get("key") for w in h["writes"] if w["what"] == "cart-data")
+                reg["collect"] = bool(ep.get("collector"))
+                reg["data"] = any(r["what"] == "cart-data" and r.get("key") not in own for r in h["reads"])
+            elif kind == "event.sync":
+                event = str(ep.get("event") or "")
+                reg["event"] = event[len("class:"):] if event.startswith("class:") else event
+                reg["method"] = ep["method"]
+                reg["handler"] = h["id"]
+            elif kind == "service.decorate":
+                same = [x for x in hooks if x["hook"] == kind and x["service"] == ep["service"]]
+                if same:
+                    same[0]["methods"] = sorted(set(same[0]["methods"] + [ep["method"]]))
+                    same[0]["money"] = same[0]["money"] or reg["money"]
+                    same[0]["failure"] = "closed" if same[0]["money"] else same[0]["failure"]
+                    continue
+                reg["decorates"] = ep.get("decorates")
+                reg["type"] = _decorated_type(ep["class"], analysis)
+                reg["methods"] = [ep["method"]]
+                reg["handler"] = "decorator:%s" % ep["class"]
+            hooks.append(reg)
         else:
-            entry = {"hook": hook, "handler": h["id"], "reason": "the bus has no %s hook yet" % hook.split(":")[0]}
+            entry = {"hook": hook, "handler": h["id"], "reason": "the bus has no %s hook yet" % kind}
             scope = ep.get("scope") or []
             if ep["kind"] == "route" and "storefront" in scope:
                 entry["servedBy"] = "context gateway of the PHP host (zx host)"

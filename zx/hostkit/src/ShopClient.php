@@ -116,6 +116,9 @@ final class ShopClient
      */
     public function admin(string $method, string $path, ?array $body = null, array $headers = []): mixed
     {
+        if (($bus = Host::busChannel()) !== null) {
+            return $bus->api('admin', $method, $path, $body, $headers);
+        }
         $all = ['Accept: application/json', 'Content-Type: application/json', 'Authorization: Bearer ' . $this->token()];
         foreach ($headers as $name => $value) {
             $all[] = "$name: $value";
@@ -191,6 +194,17 @@ final class ShopClient
     {
         if ($this->accessKey === null) {
             throw new Unlinked('The Store API needs the sales channel of a storefront request; this code ran without one.');
+        }
+        if (($bus = Host::busChannel()) !== null) {
+            $headers = ['sw-access-key' => $this->accessKey];
+            if ($this->contextToken !== null) {
+                $headers['sw-context-token'] = $this->contextToken;
+            }
+            if ($languageId !== null) {
+                $headers['sw-language-id'] = $languageId;
+            }
+
+            return $bus->api('store', $method, $path, $body, $headers);
         }
         $all = ['Accept: application/json', 'Content-Type: application/json', 'sw-access-key: ' . $this->accessKey];
         if ($this->contextToken !== null) {

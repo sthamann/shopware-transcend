@@ -30,10 +30,15 @@ final class StatsCommand extends Command
                 return $values === [] ? 0.0 : (float) $values[min(\count($values) - 1, (int) floor($p * \count($values)))];
             };
             $ms = array_column($calls, 'ms');
-            $output->writeln(sprintf('%s: %d calls, %d failed; total ms p50 %.1f p95 %.1f p99 %.1f max %.1f; host %.1f, plugin %.2f, shop calls per hook %.1f, %.0f bytes out',
+            $n = max(1, \count($calls));
+            $sum = static fn (string $k): float => (float) array_sum(array_map('floatval', array_column($calls, $k)));
+            $output->writeln(sprintf('%s: %d calls, %d failed; ms p50 %.1f p95 %.1f p99 %.1f max %.1f (host p50 %.1f, plugin %.2f, trees %.1f)',
                 $name, \count($calls), \count(array_filter($calls, static fn (array $c): bool => !$c['ok'])), $q($ms, .5), $q($ms, .95), $q($ms, .99), max($ms ?: [0]),
                 $q(array_map('floatval', array_column($calls, 'hostMs')), .5), $q(array_map('floatval', array_column($calls, 'pluginMs')), .5),
-                array_sum(array_column($calls, 'shopCalls')) / max(1, \count($calls)), array_sum(array_column($calls, 'bytesOut')) / max(1, \count($calls))));
+                $q(array_map('floatval', array_column($calls, 'treeMs')), .5)));
+            $output->writeln(sprintf('  per call: %.2f rounds, %.2f reads asked, %.2f reads learned, %.0f%% from the memo, %.0f bytes out, %.0f in, %.2f resent',
+                $sum('rounds') / $n, $sum('needs') / $n, $sum('learned') / $n, 100 * \count(array_filter($calls, static fn (array $c): bool => !empty($c['memo']))) / $n,
+                $sum('bytesOut') / $n, $sum('bytesIn') / $n, $sum('resent') / $n));
             foreach (array_unique(array_filter(array_column($calls, 'problem'))) as $problem) {
                 $output->writeln('  problem: ' . $problem);
             }

@@ -2450,8 +2450,9 @@ class LogicGraph(unittest.TestCase):
         [hook] = self.cart["hooks"]
         self.assertEqual((hook["hook"], hook["priority"], hook["collect"]), ("cart.process", 4500, True))
         self.assertEqual(hook["failure"], "closed", "a handler that changes money fails closed")
-        self.assertEqual(hook["prefetch"]["config"], ["ZxCartRule.config"])
-        self.assertEqual([(c["entity"], c["op"]) for c in hook["callbacks"]], [("product", "searchIds")])
+        self.assertTrue(hook["money"])
+        self.assertEqual(hook["reads"], {"config": ["ZxCartRule.config"], "entities": ["product"]})
+        self.assertIn("cart:add", hook["writes"])
         self.assertEqual(self.cart["unserved"], [])
 
     def test_entry_points_of_the_example_plugin(self):
@@ -2459,10 +2460,26 @@ class LogicGraph(unittest.TestCase):
         self.assertGreaterEqual(len(kinds), 10, kinds)
         sync = [h for h in self.example["handlers"] if h.get("timing") == "sync"]
         self.assertTrue(sync, "an in-request event or a decorator is synchronous")
-        open_ = [u for u in self.example["unserved"] if not u.get("servedBy")]
-        self.assertTrue(any(u["hook"].startswith("service.decorate:") for u in open_), open_)
+        self.assertEqual([u for u in self.example["unserved"] if not u.get("servedBy")], [], "every synchronous kind has a bus hook")
         served = [u for u in self.example["unserved"] if u.get("servedBy")]
         self.assertTrue(all(u["hook"].startswith("route") for u in served), served)
+        [decorator] = [h for h in self.example["hooks"] if h["hook"] == "service.decorate"]
+        self.assertEqual(decorator["decorates"], "Shopware\\Core\\Content\\Product\\SalesChannel\\Price\\ProductPriceCalculator")
+        self.assertIn("calculate", decorator["methods"])
+
+    def test_every_synchronous_kind_becomes_a_bus_hook(self):
+        g, files = graph(os.path.join(ROOT, "tests", "fixtures", "ZxShowcase"))
+        doc = logic.build(g, files)
+        hooks = sorted((h["hook"], h.get("event") or h.get("decorates"), h["priority"], h["failure"], h["money"]) for h in doc["hooks"])
+        self.assertEqual(hooks, [
+            ("event.sync", "Shopware\\Core\\Content\\Product\\Events\\ProductListingCriteriaEvent", -10, "open", False),
+            ("event.sync", "Shopware\\Storefront\\Page\\Product\\ProductPageLoadedEvent", 0, "open", False),
+            ("event.sync", "sales_channel.product.loaded", 0, "open", False),
+            ("service.decorate", "Shopware\\Core\\Content\\Product\\SalesChannel\\Price\\ProductPriceCalculator", 0, "closed", True),
+        ])
+        page = [h for h in doc["hooks"] if h.get("event", "").endswith("ProductPageLoadedEvent")][0]
+        self.assertIn("product_manufacturer", page["reads"]["entities"])
+        self.assertEqual(doc["unserved"], [])
 
     def test_trace_agrees_with_the_static_facts(self):
         with open(os.path.join(ROOT, "tests", "scenarios", "ZxCartRule.trace.jsonl")) as fh:

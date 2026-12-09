@@ -32,6 +32,7 @@ from .compile import compile_graph
 from .decompile import decompile, script_hook
 
 KIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hostkit")
+WIRE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "buskit", "ZxBus", "src", "Wire")   # shared with the shop's bus
 XSI = "http://www.w3.org/2001/XMLSchema-instance"
 MANIFEST_ORDER = ["meta", "setup", "admin", "storefront", "permissions", "allowed-hosts", "custom-fields", "webhooks",
                   "cookies", "payments", "shipping-methods", "rule-conditions", "tax", "gateways", "documents",
@@ -587,6 +588,10 @@ def _kit():
             rel = os.path.relpath(full, KIT).replace(os.sep, "/")
             with open(full, "rb") as fh:
                 out["public/index.php" if rel == "public/index.php" else "runtime/" + rel] = fh.read()
+    for name in sorted(os.listdir(WIRE)):
+        if name.endswith(".php"):
+            with open(os.path.join(WIRE, name), "rb") as fh:
+                out["runtime/wire/" + name] = fh.read()
     return out
 
 

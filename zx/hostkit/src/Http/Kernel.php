@@ -90,11 +90,11 @@ final class Kernel
 
             return [200, Call::gateway($shop, $payload), $shop->secret()];
         }
-        if ($method === 'POST' && $path === '/bus/cart') {
+        if ($method === 'POST' && $path === '/bus/call') {
             [$shop, $payload] = Shops::sender($body, $headers);
             Host::enter($shop);
 
-            return [200, Hook::cart($shop, $payload), $shop->secret()];
+            return [200, BusCall::handle($shop, $payload), $shop->secret()];
         }
         if ($method === 'POST' && str_starts_with($path, '/webhook/')) {
             [$shop, $payload] = Shops::sender($body, $headers);

@@ -93,7 +93,12 @@ final class Linker
             if ($this->container->initialized($id)) {
                 $service = $this->container->get($id);
                 if ($service instanceof \Symfony\Contracts\Service\ResetInterface) {
-                    $service->reset();
+                    try {
+                        $service->reset();
+                    } catch (\Throwable $e) {
+                        // one service that cannot reset does not take the worker down
+                        Host::log('reset of ' . $id . ' failed: ' . $e->getMessage());
+                    }
                 }
             }
         }
@@ -271,22 +276,24 @@ final class Linker
                 $decorated ??= $attribute->newInstance()->decorates;
             }
             if ($decorated !== null) {
-                // The shop never calls this object, so what it wraps there stays as it is. Here it wraps
-                // the host's answer for that service, so that the class can still be built and used.
-                $this->notes[] = sprintf('%s decorates %s. A service of the shop cannot be decorated from outside: the shop goes on using its own.', $id, $decorated);
+                // In the shop, the ZX bus puts a proxy where this decorator was and sends the calls of the
+                // methods it overrides here. What it wraps is then the shop's own service: a Relay, which
+                // asks the shop during such a call and is a trap outside one.
+                $this->notes[] = sprintf('%s decorates %s. Its inner service is the shop\'s, asked through the bus.', $id, $decorated);
                 $this->decorators[$id] = $decorated;
-                if (!$c->has($decorated) && !$this->answer($decorated, 0)) {
-                    $inner = null;
-                    foreach ($loadable ? ((new \ReflectionClass($class))->getConstructor()?->getParameters() ?? []) : [] as $parameter) {
-                        $type = $parameter->getType();
-                        if ($type instanceof \ReflectionNamedType && !$type->isBuiltin() && (!class_exists($decorated) && !interface_exists($decorated) || is_a($decorated, $type->getName(), true)) && Trap::possible($type->getName())) {
-                            $inner = $type->getName();
-                            break;
-                        }
+                $inner = null;
+                foreach ($loadable ? ((new \ReflectionClass($class))->getConstructor()?->getParameters() ?? []) : [] as $parameter) {
+                    $type = $parameter->getType();
+                    if ($type instanceof \ReflectionNamedType && !$type->isBuiltin() && (!class_exists($decorated) && !interface_exists($decorated) || is_a($decorated, $type->getName(), true)) && Trap::possible($type->getName())) {
+                        $inner = $type->getName();
+                        break;
                     }
-                    $inner !== null
-                        ? $c->register($decorated)->setClass($inner)->setFactory([Trap::class, 'of'])->setArguments([$inner])->setPublic(true)
-                        : $c->register($decorated, \stdClass::class)->setPublic(true);
+                }
+                if ($inner !== null) {
+                    $c->register($decorated)->setClass($inner)->setFactory([Relay::class, 'of'])->setArguments([$inner, $decorated])->setPublic(true);
+                    $this->answers[$decorated] = 'relay';
+                } elseif (!$c->has($decorated) && !$this->answer($decorated, 0)) {
+                    $c->register($decorated, \stdClass::class)->setPublic(true);
                     $this->answers[$decorated] = 'trap';
                 }
             }

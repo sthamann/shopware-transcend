@@ -28,18 +28,18 @@ class Client
     }
 
     /**
-     * @param array<string, mixed> $payload
+     * @param string $payload a JSON object, written by the caller (it carries trees already encoded)
      *
      * @return array{status: int, body: array<string, mixed>|null, ms: float, bytesOut: int, bytesIn: int, error: ?string}
      */
-    public function call(string $app, string $url, array $payload, int $budgetMs): array
+    public function call(string $app, string $url, string $payload, int $budgetMs): array
     {
         $info = $this->app($app);
         if ($info === null) {
             return ['status' => 0, 'body' => null, 'ms' => 0.0, 'bytesOut' => 0, 'bytesIn' => 0, 'error' => "the app $app is not installed or not active"];
         }
-        $payload = ['source' => ['url' => (string) ($_SERVER['APP_URL'] ?? getenv('APP_URL') ?: ''), 'shopId' => $this->shopId(), 'appVersion' => $info['version']]] + $payload;
-        $body = json_encode($payload, \JSON_UNESCAPED_SLASHES | \JSON_PRESERVE_ZERO_FRACTION | \JSON_INVALID_UTF8_SUBSTITUTE);
+        $source = json_encode(['url' => (string) ($_SERVER['APP_URL'] ?? getenv('APP_URL') ?: ''), 'shopId' => $this->shopId(), 'appVersion' => $info['version']], \JSON_UNESCAPED_SLASHES);
+        $body = '{"source":' . $source . ',' . substr(ltrim($payload), 1);
         $host = (string) parse_url($url, \PHP_URL_SCHEME) . '://' . parse_url($url, \PHP_URL_HOST) . ':' . (parse_url($url, \PHP_URL_PORT) ?? '');
         $curl = self::$handles[$host] ??= curl_init();
         curl_setopt_array($curl, [
@@ -89,6 +89,12 @@ class Client
     }
 
     /** @return array{secret: string, version: string}|null */
+    /** An app that is not installed or not active takes no part: its hooks are as if not there. */
+    public function active(string $app): bool
+    {
+        return $this->app($app) !== null;
+    }
+
     private function app(string $name): ?array
     {
         if (!\array_key_exists($name, $this->apps)) {
