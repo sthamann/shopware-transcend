@@ -60,7 +60,16 @@ final class BusCall
         foreach ((array) ($payload['parts'] ?? []) as $name => $part) {
             $hash = (string) ($part['h'] ?? '');
             if (\array_key_exists('v', (array) $part)) {
+                if (!isset(self::$trees[$hash])) {
+                    PartStore::instance()->put($hash, $part['v']);
+                }
                 self::keep($hash, $part['v']);
+            } elseif (!\array_key_exists($hash, self::$trees)) {
+                // another worker (or node) took it: the shared store has it
+                $shared = PartStore::instance()->get($hash);
+                if ($shared !== null) {
+                    self::keep($hash, $shared);
+                }
             }
             if (!\array_key_exists($hash, self::$trees)) {
                 $missing[] = (string) $name;

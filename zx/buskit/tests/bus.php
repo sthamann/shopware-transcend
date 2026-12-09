@@ -432,6 +432,14 @@ check('policy: with the privilege the Admin API asks to clear the cache', \Zx\Bu
 check('policy: the rest of the cache stays refused', \Zx\Bus\ServicePolicy::refused('cache.object', \Symfony\Component\Cache\Adapter\TagAwareAdapter::class) !== null);
 check('policy: any method of an ordinary service', \Zx\Bus\ServicePolicy::methods(\Shopware\Core\Checkout\Cart\CartCalculator::class) === null);
 
+// 9. the memo: a line item's random uniqueIdentifier does not make a call new
+$stable = new \ReflectionMethod(\Zx\Bus\Bus::class, 'stable');
+$one = '{"a":{"p":{"uniqueIdentifier":"01a25b9ab2927285b54ffad4b37546aa","label":"Fee"}}}';
+$two = '{"a":{"p":{"uniqueIdentifier":"01a25b9ab34e70a9bfbd7781b1d526bb","label":"Fee"}}}';
+check('memo: two passes that differ in uniqueIdentifier only are the same call', $stable->invoke(null, $one) === $stable->invoke(null, $two));
+check('memo: a changed label is not', $stable->invoke(null, $one) !== $stable->invoke(null, str_replace('Fee', 'Fees', $one)));
+check('memo: an id field of another name stays', $stable->invoke(null, '{"id":"01a25b9ab2927285b54ffad4b37546aa"}') !== $stable->invoke(null, '{"id":"01a25b9ab34e70a9bfbd7781b1d526bb"}'));
+
 array_map('unlink', glob($dir . '/standin/*.php') ?: []);
 @rmdir($dir . '/standin');
 @rmdir($dir);

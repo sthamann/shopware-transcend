@@ -163,7 +163,7 @@ class Bus implements ResetInterface
             if (isset($hook['method']) && \is_string($hook['method'])) {
                 $id .= '#' . $hook['method'] . (\is_array($hook['callable'] ?? null) ? ':' . ($hook['callable']['name'] ?? '') : '');
             }
-            $callKey = hash("xxh128", $id . "\0" . json_encode($full, \JSON_PRESERVE_ZERO_FRACTION | \JSON_UNESCAPED_SLASHES));
+            $callKey = hash("xxh128", $id . "\0" . self::stable((string) json_encode($full, \JSON_PRESERVE_ZERO_FRACTION | \JSON_UNESCAPED_SLASHES)));
             // what crosses: the view, with large objects outside the places this hook reads as ghosts
             // a route's request and context are read whole by the controller: nothing is left out
             $whole = ($registration['hook']['hook'] ?? null) === 'route.call';
@@ -187,7 +187,8 @@ class Bus implements ResetInterface
             $checked = hrtime(true);
             $ops = $answer['ops'];
             $problem = $guard->refuse($ops);
-            if ($problem === null && $check !== null && $ops !== []) {
+            // the same call answered the same way passed the dry run already: its input differed in nothing it can see
+            if ($problem === null && $check !== null && $ops !== [] && !($log['memo'] && ($this->memo[$callKey]['checked'] ?? false))) {
                 $trusted = new Trusted(fn (string $e, ?string $c = null) => $this->definition($e, $c));
                 // a dry run on copies built from the shop's own trees: all of them, as the roots refer to what was read;
                 // what it is compared with is the shop's own objects, which nothing has changed yet (the checks only read them)
@@ -197,6 +198,9 @@ class Bus implements ResetInterface
             }
             if ($problem !== null) {
                 return $this->done(new Outcome(false, 'refused: ' . $problem, null, $log), $started);
+            }
+            if (isset($this->memo[$callKey])) {
+                $this->memo[$callKey]['checked'] = true;
             }
             $log['checkMs'] = round((hrtime(true) - $checked) / 1e6, 3);
             $policy = $this->policy();
@@ -366,6 +370,17 @@ class Bus implements ResetInterface
             return ['ops' => (array) $answer['ops'], 'ret' => $answer['ret'] ?? null, 'effects' => (array) ($answer['effects'] ?? [])];
         }
         throw new Failed('the host did not take the trees');
+    }
+
+    /**
+     * The input as a memo sees it. A line item's uniqueIdentifier is a random id its constructor draws:
+     * a processor that adds its own line item draws a new one in every pass of a calculation, so the cart
+     * is never the same twice although nothing in it changed (passes 2 to 8 of an add-to-cart differed in
+     * nothing else). No plugin can depend on its value, so a call that differs only there is the same call.
+     */
+    private static function stable(string $json): string
+    {
+        return (string) preg_replace('/"uniqueIdentifier":"[0-9a-f]{32}"/', '"uniqueIdentifier":""', $json);
     }
 
     private function down(string $app): void
