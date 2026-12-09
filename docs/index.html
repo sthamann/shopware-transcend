@@ -243,6 +243,82 @@ pre.flow { background: var(--bg2); border: 1px solid var(--line); border-radius:
 .limits b { color: var(--text); }
 @media (max-width: 800px) { .limits { columns: 1; } }
 
+/* roles */
+.roles { display: grid; grid-template-columns: 1fr 1.25fr 1.25fr; gap: 18px; align-items: stretch; }
+.col { border-radius: 20px; border: 1px solid var(--line); background: var(--bg2); padding: 22px; display: flex; flex-direction: column; gap: 12px; }
+.col > .eyebrow { margin-bottom: 2px; }
+.col.read { border-color: #5b8cff40; } .col.model { border-color: #a78bfa44; } .col.run { border-color: #50e3c244; }
+.col.read > .eyebrow { color: var(--blue); } .col.model > .eyebrow { color: var(--violet); }
+.piece { border-radius: 12px; border: 1px solid var(--line); background: #ffffff05; padding: 14px 16px; }
+.piece b { display: block; font-size: 16px; }
+.piece code { font-size: 12px; }
+.piece span { display: block; color: var(--muted); font-size: 14.5px; line-height: 1.5; margin-top: 4px; }
+.col .note { color: var(--dim); font-size: 13.5px; margin-top: auto; }
+.split2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 18px; }
+.split2 .card h3 { font-size: 19px; }
+.ticks { list-style: none; padding: 0; margin: 12px 0 0; }
+.ticks li { padding: 6px 0 6px 26px; position: relative; color: var(--muted); font-size: 15.5px; border-top: 1px solid #ffffff0a; }
+.ticks li::before { position: absolute; left: 2px; top: 6px; font: 700 14px var(--mono); }
+.ticks.ed li::before { content: "✎"; color: var(--violet); } .ticks.cd li::before { content: "⚙"; color: var(--teal); }
+@media (max-width: 1000px) { .roles, .split2 { grid-template-columns: 1fr; } }
+.roles > *, .split2 > *, .tl > *, .hostg > *, .perf > *, .st > * { min-width: 0; }
+.run .head { flex-wrap: wrap; }
+.bars, .axis .ticks2 { margin-right: 46px; }
+
+/* pipeline */
+.tl { position: relative; display: grid; gap: 14px; counter-reset: st; }
+.tl::before { content: ""; position: absolute; left: 21px; top: 10px; bottom: 10px; width: 2px; background: linear-gradient(var(--blue), var(--violet), var(--teal)); opacity: .5; }
+.st { display: grid; grid-template-columns: 44px 1fr; gap: 16px; }
+.st .dot { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font: 700 14px var(--mono); background: var(--panel); border: 1px solid var(--line2); color: var(--teal); position: relative; z-index: 1; }
+.st .body { border: 1px solid var(--line); background: var(--bg2); border-radius: 14px; padding: 16px 20px; }
+.st .body h3 { font-size: 18px; margin: 0 0 4px; }
+.st .body p { color: var(--muted); margin: 0; font-size: 15.5px; }
+.st .body pre { margin: 12px 0 0; background: #0006; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 12.5px; color: #cfe9ff; overflow-x: auto; line-height: 1.6; }
+.st .body .k { color: var(--violet); } .st .body .s { color: var(--teal); } .st .body .c { color: var(--dim); }
+
+/* host */
+.hostg { display: grid; grid-template-columns: 1fr 1.1fr; gap: 22px; align-items: start; }
+.seq { background: radial-gradient(ellipse at top, #10201b, var(--bg2) 70%); border: 1px solid var(--line); border-radius: 20px; padding: 14px; }
+.seq svg { width: 100%; height: auto; display: block; }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 18px; }
+.fact { border: 1px solid var(--line); background: var(--bg2); border-radius: 14px; padding: 18px; }
+.fact .v { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+.fact p { color: var(--muted); margin: 4px 0 0; font-size: 14.5px; }
+@media (max-width: 1000px) { .hostg, .facts { grid-template-columns: 1fr; } }
+
+/* performance */
+.perf { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
+.chart { border: 1px solid var(--line); background: var(--bg2); border-radius: 18px; padding: 22px 22px 16px; position: relative; }
+.chart h3 { font-size: 17px; margin: 0; }
+.chart .cap { color: var(--dim); font-size: 13.5px; margin: 2px 0 14px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 14px; font-size: 13.5px; color: var(--muted); }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.grp { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: center; padding: 7px 0; border-top: 1px solid #ffffff08; }
+.grp:first-of-type { border-top: 0; }
+.grp .lab { color: var(--text); font-size: 14px; line-height: 1.3; }
+.bars { display: grid; gap: 2px; position: relative; }
+.bars::before { content: ""; position: absolute; left: 0; top: -2px; bottom: -2px; width: 1px; background: var(--line2); }
+.bar { height: 9px; border-radius: 0 4px 4px 0; width: 0; transition: width 1.2s cubic-bezier(.2,.8,.2,1); position: relative; }
+.bar .val { position: absolute; left: calc(100% + 6px); top: -4px; font: 11.5px var(--mono); color: var(--muted); white-space: nowrap; }
+.bar::after { content: ""; position: absolute; inset: -4px 0; }
+.tip { position: absolute; pointer-events: none; z-index: 5; background: #0b0d14f2; border: 1px solid var(--line2); border-radius: 10px; padding: 8px 11px; font-size: 13px; color: var(--text); white-space: nowrap; opacity: 0; transition: opacity .12s; box-shadow: 0 10px 30px -10px #000; }
+.tip b { font-family: var(--mono); }
+.axis { display: grid; grid-template-columns: 150px 1fr; gap: 12px; margin-top: 6px; }
+.axis .ticks2 { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--dim); }
+.delta { display: grid; grid-template-columns: 112px 1fr 1fr; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid #ffffff08; font-size: 14px; }
+.delta.head { border-top: 0; font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding-top: 0; }
+.delta .lab { color: var(--text); }
+.delta .track { position: relative; height: 9px; }
+.delta .bar { height: 9px; background: var(--teal); }
+.insights { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 18px; }
+.insights .card { padding: 20px; }
+.insights .card h3 { font-size: 16.5px; }
+.insights .card p { font-size: 14.5px; }
+details.tbl { margin-top: 14px; color: var(--muted); font-size: 14px; }
+details.tbl summary { cursor: pointer; color: var(--teal); }
+details.tbl table { margin-top: 10px; }
+@media (max-width: 1000px) { .perf, .insights { grid-template-columns: 1fr; } .grp, .axis { grid-template-columns: 110px 1fr; } }
+
 /* finale */
 .finale { text-align: center; padding: 120px 0 100px; }
 .finale h2 { margin: 0 auto 18px; }
@@ -270,10 +346,11 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       ZX
     </a>
     <ul>
-      <li><a href="#how">How it works</a></li>
-      <li><a href="#bus">The bus</a></li>
+      <li><a href="#roles">Who does what</a></li>
+      <li><a href="#pipeline">Plugin → app</a></li>
+      <li><a href="#host">The host</a></li>
       <li><a href="#proof">Proof</a></li>
-      <li><a href="#lean">Lean document</a></li>
+      <li><a href="#perf">Many apps</a></li>
       <li><a href="#start">Get started</a></li>
     </ul>
     <a class="btn" href="https://github.com/sthamann/shopwareLeanApps">GitHub</a>
@@ -298,9 +375,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
     </div>
 
     <div class="stats reveal">
-      <div class="stat"><div class="v" data-count="12">0</div><div class="l">community plugins read, from 1 to 205 classes</div></div>
-      <div class="stat"><div class="v"><span data-count="0">0</span></div><div class="l">entry points left unserved</div></div>
-      <div class="stat"><div class="v" data-count="4">0</div><div class="l">of them running in a shop as apps, unchanged</div></div>
+      <div class="stat"><div class="v" data-count="31">0</div><div class="l">open-source plugins read, up to 198 entry points each</div></div>
+      <div class="stat"><div class="v" data-count="9">0</div><div class="l">apps side by side on one shop, measured</div></div>
+      <div class="stat"><div class="v" data-count="6">0</div><div class="l">open-source plugins running as apps, unchanged</div></div>
       <div class="stat"><div class="v"><span data-count="93">0</span><small>/93</small></div><div class="l">order values equal on a 1,800-file plugin</div></div>
       <div class="stat"><div class="v" data-count="8">0</div><div class="l">kinds of bus hooks cover what plugins do inside a request</div></div>
     </div>
@@ -331,6 +408,58 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
         <ul>
           <li>The customer, the merchant and the Store API see what they see with the plugin installed.</li>
           <li>Proved by comparison, cart by cart and page by page.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="roles">
+  <div class="wrap">
+    <div class="eyebrow reveal">Who does what</div>
+    <h2 class="reveal">A runtime the shop meets. A model you work with.</h2>
+    <p class="sub reveal">ZX is two things that are easy to mix up. The runtime runs the plugin as an app: that is what a shop and its customers meet. The model describes the plugin, checks its migration and lets it be edited: that is where Lean and LeanUI live. A shop and a host run without them.</p>
+    <div class="roles">
+      <div class="col read reveal">
+        <div class="eyebrow">1 · Read</div>
+        <div class="piece"><b>zx decompile</b><span>Every file of the package becomes a capability: a kind, a tier, and whether it is lifted into the model, described or carried as bytes. Total, lossless, checked.</span></div>
+        <div class="piece"><b>zx logic</b><span>Parses the PHP. Per entry point: what it reads and writes, what it dispatches, and where it has to run, with the reason.</span></div>
+        <div class="note">Python, standard library; the PHP analyzer uses nikic/php-parser.</div>
+      </div>
+      <div class="col model reveal">
+        <div class="eyebrow">2 · Model · build time</div>
+        <div class="piece"><b>Lean document <code>.lean</code></b><span>The plugin as typed data, the migration as theorems: nothing native in the shop, no event lost, every read granted, nothing opaque. Lean decides which obligations hold; an open one is marked <code>OPEN</code>.</span></div>
+        <div class="piece"><b>LeanUI Studio: the visual builder</b><span>The same document as a graph with a Shopware view: settings cards, custom fields, entities, flow actions, rule conditions and modules as forms and tables on a canvas. <code>zx apply</code> writes an edit back into the package.</span></div>
+        <div class="piece"><b>Veyndo</b><span>A second target compiled from the same graph: a plugin understood once can move to another platform.</span></div>
+      </div>
+      <div class="col run reveal">
+        <div class="eyebrow">3 · Run · every request</div>
+        <div class="piece"><b>App <code>&lt;Name&gt;.host-app/</code></b><span>An ordinary Shopware app: manifest, permissions computed from the code, webhooks, custom entities, templates, configuration, and its bus hooks.</span></div>
+        <div class="piece"><b>Host <code>&lt;Name&gt;.host/</code></b><span>The cloud service with the plugin's PHP, byte for byte, linked against the shop's APIs. One per app, any number of shops.</span></div>
+        <div class="piece"><b>ZxBus</b><span>One plugin in the shop for all apps: calls the host at the plugin's place in a request, builds only data, checks every change before it is applied.</span></div>
+      </div>
+    </div>
+    <div class="split2">
+      <div class="card reveal">
+        <span class="tag t-blue" style="background:#a78bfa22;color:var(--violet)">Edited as data, in the Studio</span>
+        <h3>What a merchant or vendor configures</h3>
+        <p>Lifted into the model, shown as forms, regenerated when changed. Valid against Shopware's schemas.</p>
+        <ul class="ticks ed">
+          <li>Configuration cards, fields, defaults, options</li>
+          <li>Custom field sets and custom entities</li>
+          <li>Flow actions, rule conditions, CMS blocks</li>
+          <li>Admin modules, action buttons, payment and shipping methods</li>
+        </ul>
+      </div>
+      <div class="card reveal">
+        <span class="tag t-teal">Kept as code, in the host</span>
+        <h3>What the plugin does</h3>
+        <p>Shown in the Studio as services with their dependencies and handlers, read-only. Not rewritten: run as written.</p>
+        <ul class="ticks cd">
+          <li>Cart processors, collectors, validators</li>
+          <li>Listeners, decorators, controllers, Twig extensions</li>
+          <li>Migrations, SQL, scheduled tasks, commands</li>
+          <li>The Lean document says per capability which of the two it is, and whether the app is complete</li>
         </ul>
       </div>
     </div>
@@ -417,6 +546,92 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
   </div>
 </section>
 
+<section id="pipeline">
+  <div class="wrap">
+    <div class="eyebrow reveal">From a plugin to an app</div>
+    <h2 class="reveal">Seven steps, and none of them runs the plugin's code.</h2>
+    <p class="sub reveal">What <code>zx host</code> does with a plugin folder, zip or repository. It reads; the plugin's code runs only later, in the host.</p>
+    <div class="tl">
+      <div class="st reveal"><div class="dot">1</div><div class="body"><h3>Read the package</h3><p>The plugin in a zip, a folder or a repository; tool folders, lock files and tests beside it are named and left out. <code>composer.json</code> gives the name, the PSR-4 roots and the plugin class.</p></div></div>
+      <div class="st reveal"><div class="dot">2</div><div class="body"><h3>Decompile into the capability graph</h3><p>Services, entity definitions, migrations, templates, snippets, configuration, storefront scripts: each a capability with a tier (declarative, sandbox, native, inert). Service files are followed through imports, XML and YAML prototypes and autoconfiguration.</p></div></div>
+      <div class="st reveal"><div class="dot">3</div><div class="body"><h3>Analyse the PHP and place every entry point</h3><p>Reads (configuration keys, entities and the fields its criteria name, SQL tables, cart, context), writes, dispatched events. Event names resolved from constants, <code>::class</code>, extension points, static methods. Then each entry point is placed: <b>bus</b>, <b>host</b>, <b>webhook</b> or <b>unserved</b>, with a reason.</p></div></div>
+      <div class="st reveal"><div class="dot">4</div><div class="body"><h3>Project the app</h3><p>Manifest with name, labels and a higher version per build; permissions computed from what the code reads, association paths walked through the definitions; webhooks; its tables as custom entities; configuration turned into fields apps may use; templates, snippets, built storefront JavaScript. Checked against Shopware's own XSDs.</p></div></div>
+      <div class="st reveal"><div class="dot">5</div><div class="body"><h3>Write the host</h3><p>The plugin's files byte for byte in <code>plugin/</code>, the runtime in <code>runtime/</code>, the wire classes the shop uses too, a <code>Dockerfile</code>.</p></div></div>
+      <div class="st reveal"><div class="dot">6</div><div class="body"><h3>Write the bus hooks</h3><p>One entry per place in a request, with everything the shop needs to call it and check its answer. The order surcharge plugin's logistic fee:</p>
+<pre>{<span class="k">"hook"</span>: <span class="s">"cart.process"</span>, <span class="k">"service"</span>: <span class="s">"Act\\OrderSurcharges\\Cart\\LogisticSurchargeProcessor"</span>,
+ <span class="k">"priority"</span>: -5000, <span class="k">"failure"</span>: <span class="s">"closed"</span>, <span class="k">"money"</span>: true, <span class="k">"budgetMs"</span>: 250,
+ <span class="k">"reads"</span>: {<span class="k">"config"</span>: [<span class="s">"ActOrderSurcharges.config"</span>]},
+ <span class="k">"writes"</span>: [<span class="s">"cart:add"</span>, <span class="s">"cart:remove"</span>], <span class="k">"types"</span>: [<span class="s">"cod-fee"</span>, <span class="s">"logistic-surcharge"</span>]}
+<span class="c">// fail-closed: it writes money, so without its answer the shop takes no order
+// types: the only line items besides discounts it may add, never as goods</span></pre></div></div>
+      <div class="st reveal"><div class="dot">7</div><div class="body"><h3>Install</h3><p>The shop installs the app like any other. The host gets the signed registration and keeps the shop's credentials; ZxBus puts the hooks into the shop's container. On activation the host runs the plugin's migrations in its own database for that shop, and makes the rows they write into Shopware's tables in the shop, as the app.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="host">
+  <div class="wrap">
+    <div class="eyebrow reveal">The cloud service</div>
+    <h2 class="reveal">The host holds the plugin's PHP. The shop holds everything else.</h2>
+    <p class="sub reveal">A host is one long-running PHP process per app, started from the Dockerfile it is written with. It links the plugin once, then serves request after request from memory.</p>
+    <div class="hostg">
+      <div class="reveal">
+        <div class="tablebox">
+          <table class="t">
+            <thead><tr><th>It answers</th><th>For</th></tr></thead>
+            <tbody>
+              <tr><td><code>/register</code></td><td>a shop installing the app, signed; one entry per shop</td></tr>
+              <tr><td><code>/bus/call</code></td><td>a hook inside a shop's request: cart, event, decorator, tagged service, rule, Twig, route. Signed both ways</td></tr>
+              <tr><td><code>/webhook/…</code></td><td>asynchronous listeners; activation and update run the migrations</td></tr>
+              <tr><td><code>/gateway/context</code></td><td>a storefront route of the plugin, through the app's context gateway</td></tr>
+              <tr><td><code>/admin/…</code></td><td>the plugin's admin module, in Shopware's own administration in a frame</td></tr>
+              <tr><td><code>zx tasks · run · sql</code></td><td>scheduled tasks, console commands, SQL as its code runs it</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="color:var(--muted);font-size:15.5px;margin-top:18px">Every service the plugin asks Shopware for is linked: to the plugin's own, to a remote class that works through the shop's Admin or Store API (repositories, configuration, cart, state machine, mail), to Shopware's own class where it needs no kernel, or to a relay that runs a Shopware service in the shop for the app. Its SQL runs on a MySQL of the host, one database per shop, with the Shopware tables it names copied in before a statement runs.</p>
+      </div>
+      <div class="seq reveal">
+        <svg viewBox="0 0 560 470" role="img" aria-label="One bus call: the shop sends trees, the host runs the plugin, may ask for a read, and answers with changes the shop checks before applying">
+          <g font-family="ui-sans-serif,system-ui" font-size="13">
+            <rect x="20" y="12" width="190" height="40" rx="10" fill="#16203a" stroke="#2f4170"/><text x="115" y="37" fill="#e9ecf4" text-anchor="middle" font-weight="700">Shop + ZxBus</text>
+            <rect x="350" y="12" width="190" height="40" rx="10" fill="#11281f" stroke="#1f6b55"/><text x="445" y="37" fill="#e9ecf4" text-anchor="middle" font-weight="700">Host</text>
+            <line x1="115" y1="52" x2="115" y2="460" stroke="#2c3347" stroke-width="1"/>
+            <line x1="445" y1="52" x2="445" y2="460" stroke="#2c3347" stroke-width="1"/>
+            <text x="20" y="80" fill="#9aa3b8">Shopware calculates the cart and</text>
+            <text x="20" y="96" fill="#9aa3b8">reaches the plugin's priority</text>
+            <path d="M118 120 H440" stroke="#5b8cff" stroke-width="2" marker-end="url(#ab)"/>
+            <text x="280" y="113" fill="#cfe9ff" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="12">round 1: cart, context as trees</text>
+            <text x="280" y="138" fill="#6b748a" text-anchor="middle" font-size="12">known parts as hashes, big unread objects as placeholders</text>
+            <rect x="330" y="152" width="222" height="50" rx="9" fill="#50e3c214" stroke="#50e3c2"/>
+            <text x="441" y="173" fill="#e9ecf4" text-anchor="middle">rebuild with the plugin's classes,</text>
+            <text x="441" y="191" fill="#e9ecf4" text-anchor="middle">run its process()</text>
+            <path d="M442 222 H120" stroke="#50e3c2" stroke-width="2" marker-end="url(#ar)"/>
+            <text x="280" y="215" fill="#cfe9ff" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="12">need: a read the call did not carry</text>
+            <rect x="20" y="236" width="196" height="50" rx="9" fill="#5b8cff18" stroke="#5b8cff"/>
+            <text x="118" y="257" fill="#e9ecf4" text-anchor="middle">answered as the app,</text>
+            <text x="118" y="275" fill="#e9ecf4" text-anchor="middle">in-process, its ACL applies</text>
+            <path d="M118 306 H440" stroke="#5b8cff" stroke-width="2" marker-end="url(#ab)"/>
+            <text x="280" y="299" fill="#cfe9ff" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="12">round 2: the same, with the answer</text>
+            <text x="280" y="324" fill="#6b748a" text-anchor="middle" font-size="12">reads asked twice are sent along from then on</text>
+            <path d="M442 352 H120" stroke="#50e3c2" stroke-width="2" marker-end="url(#ar)"/>
+            <text x="280" y="345" fill="#cfe9ff" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="12">ops: add line item logistic-surcharge</text>
+            <rect x="20" y="372" width="196" height="78" rx="9" fill="#5b8cff18" stroke="#5b8cff"/>
+            <text x="118" y="394" fill="#e9ecf4" text-anchor="middle">guard: ids, context, money</text>
+            <text x="118" y="413" fill="#e9ecf4" text-anchor="middle">dry run on copies</text>
+            <text x="118" y="432" fill="#e9ecf4" text-anchor="middle">cart invariants → apply</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+    <div class="facts">
+      <div class="fact reveal"><div class="v grad">~180 ms</div><p>to link a plugin, once per process start; then every call is served from memory. Several processes share one port.</p></div>
+      <div class="fact reveal"><div class="v">1 DB / shop</div><p>for the plugin's tables, its migrations run once per shop; rows meant for Shopware's tables go to the shop as the app.</p></div>
+      <div class="fact reveal"><div class="v">Down ≠ broken</div><p>A stopped host is skipped for 5 s at a time: pages go on without the plugin, and only a hook that writes money stops orders.</p></div>
+    </div>
+  </div>
+</section>
+
 <section id="bus">
   <div class="wrap">
     <div class="eyebrow reveal">The bus</div>
@@ -446,7 +661,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
   <div class="wrap">
     <div class="eyebrow reveal">Proof, not a demo</div>
     <h2 class="reveal">Tested on plugins it was not built for.</h2>
-    <p class="sub reveal">Twelve open-source plugins of the <a href="https://github.com/FriendsOfShopware">FriendsOfShopware</a> community, taken from their repositories as they are. Four built as apps, installed next to the bus, and compared with themselves installed natively in the same shop.</p>
+    <p class="sub reveal">Thirty-one open-source plugins, taken from their repositories as they are: twelve of the <a href="https://github.com/FriendsOfShopware">FriendsOfShopware</a> community first, then nineteen more with payment, CMS, tax, B2B and surcharge plugins. Six built as apps and run in one shop, next to each other, compared with themselves installed natively where a native install was made.</p>
 
     <div class="runs">
       <div class="run a reveal">
@@ -484,6 +699,24 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
           <li><span>Entity in the shop</span><b class="yes">custom entity of the app</b></li>
         </ul>
       </div>
+      <div class="run a reveal">
+        <div class="head"><h3>OrderSurcharges</h3><span class="badge">MONEY IN THE CART</span></div>
+        <p>Two cart processors, fail-closed, adding line items of the plugin's own <code>LineItem</code> classes. They arrive in the shop as real line items and pass the cart's invariants as the plugin's own types.</p>
+        <ul class="checks">
+          <li><span>Logistic fee</span><b class="yes">+4.90 in the cart</b></li>
+          <li><span>Cash-on-delivery fee</span><b class="yes">+5.95 in the cart</b></li>
+          <li><span>Both switched off</span><b class="yes">carts equal, 9 of 9</b></li>
+        </ul>
+      </div>
+      <div class="run b reveal">
+        <div class="head"><h3>Mollie · PayPal · Adyen</h3><span class="badge">READ, PLACED</span></div>
+        <p>The three big payment plugins: payment handlers, flow actions, rule conditions, a cart collector, decorators, hundreds of routes. Every entry point placed; their payment flows were not run.</p>
+        <ul class="checks">
+          <li><span>Mollie</span><b>198 entry points · 0 unserved</b></li>
+          <li><span>PayPal</span><b>153 entry points · 0 unserved</b></li>
+          <li><span>Adyen</span><b>144 entry points · 0 unserved</b></li>
+        </ul>
+      </div>
     </div>
 
     <div class="tablebox reveal">
@@ -505,6 +738,24 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       </table>
     </div>
 
+    <h3 class="reveal" style="margin-top:36px;font-size:20px">The second round</h3>
+    <div class="tablebox reveal">
+      <table class="t">
+        <thead><tr><th>Plugin</th><th>Entry points</th><th>Where they run</th><th>Unserved</th></tr></thead>
+        <tbody>
+          <tr><td>Mollie</td><td class="n">198</td><td><span class="chip">93 route.call</span><span class="chip">34 event.sync</span><span class="chip">9 service.tagged</span><span class="chip">2 rule.match</span><span class="chip">1 cart.collect</span><span class="chip">1 twig.call</span><span class="chip">22 in host</span></td><td class="zero">0</td></tr>
+          <tr><td>PayPal</td><td class="n">153</td><td><span class="chip">66 route.call</span><span class="chip">50 event.sync</span><span class="chip">7 service.decorate</span><span class="chip">3 service.tagged</span></td><td class="zero">0</td></tr>
+          <tr><td>Adyen</td><td class="n">144</td><td><span class="chip">62 service.tagged</span><span class="chip">45 route.call</span><span class="chip">11 event.sync</span><span class="chip">1 service.decorate</span></td><td class="zero">0</td></tr>
+          <tr><td>OpenBlogware</td><td class="n">53</td><td><span class="chip">9 service.tagged</span><span class="chip">5 route.call</span><span class="chip">2 event.sync</span><span class="chip">1 service.decorate</span></td><td class="zero">0</td></tr>
+          <tr><td>FroshAI</td><td class="n">48</td><td><span class="chip">42 route.call</span><span class="chip">4 in host</span></td><td class="zero">0</td></tr>
+          <tr><td>ActPasskey</td><td class="n">31</td><td><span class="chip">23 route.call</span><span class="chip">4 event.sync</span><span class="chip">1 twig.call</span></td><td class="zero">0</td></tr>
+          <tr><td>ActOrderSurcharges</td><td class="n">2</td><td><span class="chip">2 cart.process, money</span></td><td class="zero">0</td></tr>
+          <tr><td>11 more</td><td class="n">1–12</td><td><span class="chip">price hiding, information bar, abandoned cart, quotes, B2B, mail tester, Mjml, Adminer, a tax provider, …</span></td><td class="zero">0</td></tr>
+          <tr><td>FroshDevelopmentHelper</td><td class="n">3</td><td><span class="chip">a Twig node visitor: changes how the shop compiles templates</span></td><td style="color:var(--amber);font-weight:700">1</td></tr>
+        </tbody>
+      </table>
+    </div>
+
     <h3 class="reveal" style="margin-top:46px;font-size:24px">Each plugin needed something new. Each became a rule, not a case.</h3>
     <div class="rules">
       <div class="rule reveal"><b>Event names from constants</b><span><code>ProductDefinition::ENTITY_NAME . '.written'</code>, constants of constants, Shopware's own read from its source by version.</span></div>
@@ -515,6 +766,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <div class="rule reveal"><b>Computed migrations</b><span><code>JSON_MERGE_PATCH</code> runs on the host's copy and the result is written back to the shop as the app.</span></div>
       <div class="rule reveal"><b>Config for apps</b><span>Components only plugins may use become the input field of the same kind.</span></div>
       <div class="rule reveal"><b>Real paths</b><span>Links through the app script endpoint are the plugin's own paths again: <code>/compare</code>.</span></div>
+      <div class="rule reveal"><b>Extension points and methods</b><span><code>ExtensionDispatcher::post(X::NAME)</code>, a static <code>getName()</code>, <code>X::class</code> in constants and concatenations: all event names.</span></div>
+      <div class="rule reveal"><b>YAML, imports, named arguments</b><span>Mollie's YAML prototype, Adyen's nine imported service files, <code>key="$repository"</code> naming a repository's entity.</span></div>
+      <div class="rule reveal"><b>The plugin's own line items</b><span>A <code>LineItem</code> subclass arrives as a real <code>LineItem</code>, in the shop and in other apps' hosts; its types may be added, never as goods.</span></div>
       <div class="rule reveal"><b>Version honesty</b><span>A plugin whose composer.json excludes the shop's version is named before install: <code>SHOPWARE_VERSION_EXCLUDED</code>.</span></div>
     </div>
 
@@ -534,17 +788,52 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
   </div>
 </section>
 
+<section id="perf">
+  <div class="wrap">
+    <div class="eyebrow reveal">Many apps on one shop</div>
+    <h2 class="reveal">Nine apps, nine hosts, one shop. What it costs.</h2>
+    <p class="sub reveal">The six open-source apps, the closed-source plugin and two fixtures, on one Shopware 6.7 shop in development mode on Docker Desktop: absolute times are high, the difference is what counts. Median of 25 requests after warm-up, <code>tools/bus_latency.py</code>.</p>
+    <div class="perf">
+      <div class="chart reveal" id="lat">
+        <h3>Response time by request</h3>
+        <div class="cap">median, milliseconds; hover a bar for its value</div>
+        <div class="legend" id="latLegend"></div>
+        <div id="latBars"></div>
+        <div class="axis"><span></span><div class="ticks2" id="latAxis"></div></div>
+        <div class="tip" id="tip"></div>
+      </div>
+      <div class="chart reveal" id="dlt">
+        <h3>Each app alone, against no app</h3>
+        <div class="cap">added median, milliseconds</div>
+        <div class="delta head"><span>App</span><span>Product page</span><span>Add to cart</span></div>
+        <div id="dltRows"></div>
+      </div>
+    </div>
+    <div class="insights">
+      <div class="card reveal"><h3>The cost is per call</h3><p>2 to 20 ms per bus call here. A page asks a handful; a listing of 24 products no more than one product: hooks run once per event, not per item.</p></div>
+      <div class="card reveal"><h3>Apps add up</h3><p>The product page with eight apps is close to the base plus each app alone. One large app alone costs 30 to 60 ms on a request.</p></div>
+      <div class="card reveal"><h3>The cart multiplies</h3><p>Shopware calculates a cart up to eight times per request, and every cart hook runs each time. A fixture that changes the kept cart forces all eight: 64 bus calls instead of 20.</p></div>
+      <div class="card reveal"><h3>Plugins' code is the small part</h3><p>On a cart, 30 of 771 ms are the plugins' own code. The rest is trees, dry runs and round trips: one call per pass for all of an app's hooks is the next step.</p></div>
+    </div>
+    <details class="tbl reveal">
+      <summary>Show the numbers as a table</summary>
+      <div class="tablebox"><table class="t" id="latTable"></table></div>
+    </details>
+  </div>
+</section>
+
 <section id="lean">
   <div class="wrap">
     <div class="eyebrow reveal">Around the runtime</div>
     <h2 class="reveal">The extension as a Lean 4 document. The migration as theorems that close.</h2>
+    <p class="sub reveal">The model half: where a vendor or an agent sees what is left to do, and where the parts of an app that are configuration are edited visually.</p>
     <div class="lean">
       <div class="reveal">
         <ul>
-          <li><b>A logic graph</b> says for every entry point what it reads, writes and calls, where it has to run, and why.</li>
-          <li><b>A Lean 4 document</b> with a visual Shopware view: typed data a person, an editor or an agent can change.</li>
-          <li><b>Proof obligations</b>: a migration is done when its theorems close and its comparisons are equal.</li>
-          <li><b>Compilers back</b>: the Shopware package byte for byte, a cloud app, an app backend, a Veyndo app.</li>
+          <li><b>A Lean 4 document</b>: every capability one definition with kind, tier, verdict, events, needs and grants. <code>zxSource</code> is the plugin as read, <code>zxTarget</code> the app it becomes.</li>
+          <li><b>Proof obligations</b>: <code>target_is_cloud_safe</code>, <code>no_event_is_lost</code>, <code>data_access_is_granted</code>, <code>migration_is_complete</code>, <code>round_trip_is_lossless</code>. Marking work done without doing it makes Lean say false.</li>
+          <li><b>LeanUI Studio, the visual builder</b>: the same document as a graph and a Shopware view; edit a settings card, an entity or a flow action on the canvas, run <code>zx apply</code>, read which obligations are still open.</li>
+          <li><b>Compilers back</b>: the Shopware package byte for byte, a cloud app, an app backend, a Veyndo app. The runtime does not need any of it.</li>
         </ul>
         <pre class="flow">app or plugin ──decompile──▶ capability graph ──▶ Lean document
                                   ▲                     │ edit
@@ -598,7 +887,8 @@ bin/console app:install --activate Plugin</pre>
       <li><b>SQL that writes to tables of Shopware</b> is refused with its text; a plugin's own tables are written through, by id.</li>
       <li><b>A kernel listener without a guard</b> runs in the host only, and is named as such.</li>
       <li><b>One shop, one version tested:</b> Shopware 6.7.16 in development mode; no 6.6 shop, no production cluster.</li>
-      <li><b>Of the twelve community plugins, four ran in the shop.</b> The others were read and built, not called.</li>
+      <li><b>Of 31 open-source plugins, six ran in the shop.</b> The others, the payment plugins among them, were read and built, not called.</li>
+      <li><b>A cart is as fast as the shop calculates it often:</b> every cart hook runs in every pass; with nine apps adding a product took 1.1 s against 0.13 s without apps, in a development shop.</li>
       <li><b>The administration acts as the app,</b> not as the person who opened it.</li>
       <li><b>A template that calls a method</b> on a plugin's object fails: the object arrives as its JSON.</li>
     </ul>
@@ -619,7 +909,7 @@ bin/console app:install --activate Plugin</pre>
 <footer>
   <div class="wrap">
     <span>ZX · Shopware plugins and apps as one Lean 4 document, and as cloud apps that run unchanged.</span>
-    <span>Plugins shown: <a href="https://github.com/FriendsOfShopware">FriendsOfShopware</a>, MIT. Shopware is a trademark of shopware AG.</span>
+    <span>Plugins shown are their authors' open-source work under their own licenses (<a href="https://github.com/FriendsOfShopware">FriendsOfShopware</a>, Mollie, PayPal, Adyen, OpenBlogware, Actualize, …). Shopware is a trademark of shopware AG.</span>
   </div>
 </footer>
 
@@ -653,6 +943,56 @@ bin/console app:install --activate Plugin</pre>
     requestAnimationFrame(step);
   }
 
+  // performance charts
+  var REQ = ['Home page', 'Product page', 'Store API product', 'Store API listing (24)', 'Store API: add to cart', 'Storefront cart page'];
+  var CFG = [
+    { name: 'No app', color: '#2c6b5f', v: [260, 342, 138, 138, 134, 319] },
+    { name: 'Closed-source app alone', color: '#36a18a', v: [302, 391, 169, 166, 197, 373] },
+    { name: '8 apps', color: '#50e3c2', v: [455, 860, 293, 257, 452, 741] },
+    { name: 'All 9', color: '#bff7ea', v: [471, 977, 298, 261, 1142, 1436] }
+  ];
+  var MAX = 1500, tip = document.getElementById('tip'), lat = document.getElementById('lat');
+  document.getElementById('latLegend').innerHTML = CFG.map(function (c) { return '<span><i style="background:' + c.color + '"></i>' + c.name + '</span>'; }).join('');
+  document.getElementById('latAxis').innerHTML = [0, 500, 1000, 1500].map(function (t) { return '<span>' + t + '</span>'; }).join('');
+  document.getElementById('latBars').innerHTML = REQ.map(function (r, i) {
+    return '<div class="grp"><div class="lab">' + r + '</div><div class="bars">' + CFG.map(function (c, k) {
+      var label = (k === 0 || k === CFG.length - 1) ? '<span class="val">' + c.v[i].toLocaleString('en') + '</span>' : '';
+      return '<div class="bar" style="background:' + c.color + '" data-w="' + (c.v[i] / MAX * 100) + '" data-tip="<b>' + c.v[i].toLocaleString('en') + ' ms</b> · ' + c.name + ' · ' + r + '">' + label + '</div>';
+    }).join('') + '</div></div>';
+  }).join('');
+  var APPS = [['ZxShowcase', 165, 68], ['HtmlMinify', 86, 0], ['ProductCompare', 80, 46], ['Closed-source', 42, 63], ['InformationBar', 25, 0], ['OrderSurcharges', 0, 106], ['ZxCartRule', 0, 234], ['Altcha', 10, 0], ['ShareBasket', 6, 0]];
+  var DMAX = 290;
+  document.getElementById('dltRows').innerHTML = APPS.map(function (a) {
+    function cell(v, what) { return '<div class="track"><div class="bar" data-w="' + Math.max(v / DMAX * 100, 0.6) + '" data-tip="<b>+' + v + ' ms</b> · ' + a[0] + ' · ' + what + '"><span class="val">+' + v + '</span></div></div>'; }
+    return '<div class="delta"><span class="lab">' + a[0] + '</span>' + cell(a[1], 'product page') + cell(a[2], 'add to cart') + '</div>';
+  }).join('');
+  document.getElementById('latTable').innerHTML = '<thead><tr><th>Request</th>' + CFG.map(function (c) { return '<th>' + c.name + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    REQ.map(function (r, i) { return '<tr><td>' + r + '</td>' + CFG.map(function (c) { return '<td class="n">' + c.v[i].toLocaleString('en') + ' ms</td>'; }).join('') + '</tr>'; }).join('') + '</tbody>';
+  function grow(root) { root.querySelectorAll('.bar[data-w]').forEach(function (b) { b.style.width = b.dataset.w + '%'; }); }
+  ['lat', 'dlt'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!io || reduce) { grow(el); return; }
+    var o = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { grow(el); o.disconnect(); } }); }, { threshold: 0.2 });
+    o.observe(el);
+  });
+  document.querySelectorAll('#perf .bar[data-tip]').forEach(function (b) {
+    b.addEventListener('mouseenter', function () {
+      var host = b.closest('.chart'); host.appendChild(tip);
+      tip.innerHTML = b.dataset.tip; tip.style.opacity = 1;
+      var hr = host.getBoundingClientRect(), br = b.getBoundingClientRect();
+      tip.style.left = Math.min(br.right - hr.left + 8, hr.width - tip.offsetWidth - 8) + 'px';
+      tip.style.top = (br.top - hr.top - 34) + 'px';
+    });
+    b.addEventListener('mouseleave', function () { tip.style.opacity = 0; });
+  });
+
+  // copy buttons
+  document.querySelectorAll('.copy').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy);
+      b.textContent = 'copied'; setTimeout(function () { b.textContent = 'copy'; }, 1400);
+    });
+  });
   // terminal
   var lines = [
     ['p', '$ '], ['', 'python3 -m zx logic FroshProductCompare -o out\n'],
@@ -688,13 +1028,6 @@ bin/console app:install --activate Plugin</pre>
   }
   setTimeout(tick, 500);
 
-  // copy buttons
-  document.querySelectorAll('.copy').forEach(function (b) {
-    b.addEventListener('click', function () {
-      if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy);
-      b.textContent = 'copied'; setTimeout(function () { b.textContent = 'copy'; }, 1400);
-    });
-  });
 })();
 </script>
 </body>

@@ -16,10 +16,13 @@ written, a page being loaded) and takes back the plugin's changes, checked, befo
 them. The shop runs no foreign code. The customer, the merchant and the Store API see what they see
 with the plugin installed, and the tools here prove it, cart by cart and page by page.
 
-It is not built around one plugin. Twelve open-source plugins of the
-[FriendsOfShopware](https://github.com/FriendsOfShopware) community, from a one-file listener to
-FroshTools with 205 classes and 88 entry points, are read with every entry point placed and none left
-unserved. Four of them run in a real shop as apps, without a line changed:
+It is not built around one plugin. Thirty-one open-source plugins, from a one-file listener to the
+payment plugins of Mollie, PayPal and Adyen with 144 to 198 entry points each, are read with every
+entry point placed and one left unserved (a Twig node visitor, which changes how the shop compiles
+templates). Six of them run in a real shop as apps, next to each other, without a line changed. An
+order surcharge plugin adds its logistic fee and cash-on-delivery fee to the shop's carts from the
+host, as its own line items. Four of the six are from the
+[FriendsOfShopware](https://github.com/FriendsOfShopware) community:
 [HtmlMinify](#tested-on-plugins-it-was-not-built-for) minifies every page the shop renders
 (133,642 to 87,910 bytes) from a `kernel.response` listener in the host; ProductCompare's compare
 pages are byte for byte what the plugin installed renders; ShareBasket saves a cart and restores it
@@ -72,6 +75,49 @@ of code the shop runs on behalf of all apps, and builds nothing but data from wh
 - **Other platforms as targets.** The same graph compiles to Veyndo today. A plugin understood once
   is a plugin that can move.
 
+## The pieces and who does what
+
+ZX is two things that are easy to mix up: a **runtime** that runs a plugin as an app, and a **model**
+of the plugin in which its migration is described, checked and edited. The runtime is what a shop and
+its customers meet. The model is what a vendor, an agent or a reviewer works with. Lean and LeanUI
+belong to the model: a shop and a host run without them.
+
+| Piece | What it is | Its job |
+|---|---|---|
+| `zx` (this repository, Python) | decompiler, logic graph, compilers | reads a plugin or app into a capability graph, says for every entry point what it reads and writes and where it has to run, and writes everything below from that graph |
+| Host (`<Name>.host/`, PHP) | the plugin's PHP, byte for byte, and a runtime | the cloud service that holds the plugin's code: one per app, any number of shops |
+| App (`<Name>.host-app/`) | an ordinary Shopware app | what the shop installs: manifest, permissions, webhooks, custom entities, templates, configuration, and the list of bus hooks |
+| ZxBus (`zx/buskit/ZxBus`, a Shopware plugin) | the shop's side, once per shop, for all apps | calls the host at the plugin's place inside a request, builds only data from the answer, checks every change before it is applied |
+| Lean document (`<Name>.lean`) | the plugin as typed data, the migration as theorems | the contract: what the app has to satisfy (nothing native in the shop, no event lost, every read granted, nothing opaque); Lean decides which obligations hold |
+| LeanUI SpecGraph (`<Name>.leanui.json`) and LeanUI Studio | the same document as a graph, with a Shopware view | the visual builder: the app's configuration cards, custom fields, entities, flow actions, rule conditions and modules as forms and tables on a canvas, edited there and written back into the package by `zx apply` |
+| Veyndo | another commerce platform | a second target compiled from the same graph |
+
+```
+BUILD TIME, once per plugin version                         RUN TIME, every request
+
+plugin ──zx decompile──▶ capability graph ──zx logic──▶ logic graph
+                              │      ▲                      │  entry points, reads, writes,
+                              │      └── zx apply ◀──┐      │  where each one runs, and why
+                              ▼                      │      ▼
+                     Lean document ◀──── LeanUI Studio, editor, agent
+                     (obligations open / closed)
+                              │
+             zx host ─────────┴──────────────┐
+                ▼                            ▼
+     <Name>.host-app/  ──app:install──▶  shop + ZxBus  ◀──bus/call, signed──▶  <Name>.host/  (zx serve)
+     manifest, hooks                     builds data only                      the plugin's PHP
+```
+
+The visual builder is where the parts of an app that are configuration live: a merchant-facing
+settings card, a custom field set, an entity, a flow action's parameters. Those are lifted into the
+model, shown as editable forms, and regenerated when changed. The parts that are code (a cart
+processor, a subscriber) are shown as services with their dependencies and handlers, read-only: they
+are not rewritten, they run in the host as they are. So the Studio and the host divide the plugin
+between them: what can be edited as data is edited as data, what is code keeps running as code, and
+the Lean document says, per capability, which of the two it is and whether the app is complete.
+[The Lean document](#the-lean-document) and [the Shopware view](#the-shopware-view-in-leanui-studio)
+have the details.
+
 ## What works today
 
 ZX takes an existing Shopware plugin, unchanged, and runs it with a shop that executes no foreign
@@ -94,6 +140,88 @@ python3 -m zx host  path/to/Plugin -o out --url https://host.example
 | `<Name>.host/` | a container next to the shop (`php runtime/bin/zx serve`) | the plugin's own files, byte for byte, and a runtime that links them against the shop's APIs instead of Shopware's kernel |
 | `<Name>.host-app/` | the shop, as an app (`bin/console app:install`) | manifest, permissions, webhooks, custom entities, templates, snippets, configuration, storefront files, the bridge for storefront routes, the administration module, and `Resources/zx-bus.json`: one bus hook per place where the plugin works inside a request |
 | `<Name>.bus.json` | optional (`bin/console zx:bus:register`) | the same hooks, for a shop where the app is installed without them |
+
+### How a plugin becomes an app, step by step
+
+What `zx host` does with a plugin, in order. Nothing in it runs the plugin's code; it reads.
+
+1. **Read the package.** A zip, a folder or a repository with a plugin in it (tool folders, lock
+   files and tests beside the plugin are named and left out). Its `composer.json` gives the name,
+   the PSR-4 roots and the plugin class.
+2. **Decompile** into the capability graph: every file becomes a capability with a kind (service,
+   entity definition, migration, template, snippet, configuration card, storefront script, ...), a
+   tier (declarative, sandbox, native, inert) and a fidelity (lifted into the model, described,
+   or carried as bytes). Service files are followed through their imports, prototypes
+   (`<prototype>`, `Acme\:` with `resource:` in YAML, `$services->load()`) and autoconfiguration.
+3. **Analyse the PHP** (`zx logic`, nikic/php-parser): per entry point, what it reads (configuration
+   keys, entities and the fields its criteria name, SQL tables, cart, context), what it writes, what
+   it dispatches. Event names are resolved from constants, `::class`, concatenations, Shopware's
+   extension points and static methods, against Shopware's own constants by version. Each entry point
+   is then placed: **bus** (it works inside a request of the shop), **host** (only the plugin's own
+   code reaches it), **webhook** (it may run after the request), or **unserved**, each with a reason.
+4. **Project the app.** The manifest gets the plugin's name, labels and version (a higher app version
+   for every build); the permissions it needs, computed from what the code reads, with association
+   paths walked through the definitions; the webhooks for its asynchronous listeners and the app's
+   lifecycle; its tables as custom entities; its configuration, with components only plugins may use
+   turned into the input fields apps may use; templates, snippets and built storefront JavaScript.
+   The files are checked against Shopware's own XSDs of the target version.
+5. **Write the host**: the plugin's files byte for byte in `plugin/`, the runtime in `runtime/`, the
+   wire classes the shop uses too in `runtime/wire/`, a `Dockerfile`, and `host.json` with the app's
+   name and its shop-facing routes.
+6. **Write the bus hooks** into the app (`Resources/zx-bus.json`): one entry per place in a request,
+   with everything the shop needs to call it and to check its answer. The two hooks of the order
+   surcharge plugin:
+
+   ```json
+   {"hook": "cart.process", "service": "Act\\OrderSurcharges\\Cart\\LogisticSurchargeProcessor",
+    "priority": -5000, "failure": "closed", "money": true, "budgetMs": 250,
+    "reads": {"config": ["ActOrderSurcharges.config"], "entities": []},
+    "writes": ["cart:add", "cart:remove"], "types": ["cod-fee", "logistic-surcharge"]}
+   ```
+
+   `failure: closed` because it writes money: without its answer the shop takes no order. `types` are
+   the line item types the plugin brings, the only ones besides discounts it may add to a cart.
+   Shopware services the plugin calls that no API mirrors are listed in `services`
+   (`QuantityPriceCalculator` here) and run in the shop for the app.
+7. **Install.** The shop installs the app like any other. The host gets the registration, signed with
+   the app's secret, and keeps the shop's credentials. ZxBus reads `zx-bus.json` and puts the hooks
+   into the shop's container. On activation the host runs the plugin's migrations in its own database
+   for that shop and makes the rows they write into Shopware's tables in the shop, as the app.
+
+### The host: the cloud service with the plugin's code
+
+A host is one long-running PHP process per app (`php runtime/bin/zx serve`), started from the
+`Dockerfile` it is written with. At start it builds a Symfony container from the plugin's own service
+configuration and links every service the plugin asks Shopware for: to a service of the plugin, to a
+remote class that does the work through the shop's Admin or Store API, to Shopware's own class where
+it needs nothing of the kernel, or to a relay that runs a Shopware service in the shop
+([PHP host](#php-host) has the table). That takes about 0.2 s, once; then the process serves request
+after request from memory. Several processes can share one port.
+
+| It answers | For |
+|---|---|
+| `GET /register`, signed | the shop installing the app; the host keeps one entry per shop |
+| `POST /bus/call`, signed both ways | a bus hook inside a shop's request: cart, event, decorated service, tagged service, rule, Twig call, route |
+| `POST /webhook/...` | the plugin's asynchronous listeners, the app's lifecycle (migrations on activation and update) |
+| `POST /gateway/context` | a storefront route of the plugin, through the app's context gateway |
+| `/admin/...` | the plugin's administration module, in Shopware's own administration in a frame |
+| `zx tasks`, `zx run`, `zx sql` | its scheduled tasks, console commands, SQL as its code would run it |
+
+A bus call is a short conversation. The shop sends the objects the plugin works on (the cart, the
+event, the method's arguments) as trees: everything the plugin's code may read, objects it does not
+read as placeholders it can ask for, parts the host already holds as a hash. The host rebuilds them
+with the plugin's own classes, runs the plugin's method, and answers with the operations that change
+what it changed. If the code reads something the call did not carry (a repository search, a
+configuration value, a service of the shop), the host answers with what it needs instead; the shop
+gets it as the app, in its own process, and the host runs the method again with the answer. Each
+round's SQL on the plugin's tables is one transaction, kept only when the round answers. The shop
+then checks the operations, tries them on copies, checks the cart's invariants, and applies them.
+
+Each shop has its own database in the host for the plugin's tables (`ZX_DATABASE_URL`), and a copy
+of the Shopware tables the plugin's SQL names, brought up to date through the Admin API before a
+statement runs. The host holds no state the shop needs: stopped, the shop goes on as if the plugin
+were not installed, and only where it decides about money does the shop stop taking orders until it
+answers.
 
 ### What of a plugin runs, and how
 
@@ -186,6 +314,116 @@ of 485 services linked, 71 of 71 migrations; three orders placed with the app an
 installed natively from the same snapshot leave 93 of 93 compared values equal, with `ZxCartRule`
 and `ZxShowcase` still equal on the same shop.
 
+#### A second round: payment, CMS, tax, B2B and surcharge plugins
+
+Nineteen more open-source plugins were taken from their repositories as they are: the payment
+plugins of Mollie, PayPal (Shopware's own) and Adyen, the blog of OpenBlogware, a tax provider,
+five more FriendsOfShopware plugins, an abandoned-cart plugin and eight of Actualize (passkeys, B2B
+registration, quote documents, price hiding, order surcharges, ...).
+
+| Plugin | Entry points | Bus hooks | In the host | Unserved |
+|---|---|---|---|---|
+| Mollie | 198: 93 routes, 61 listeners, 29 tagged services, 6 commands, 5 jobs, 2 rules, 1 cart collector, 1 Twig extension | 93 `route.call`, 34 `event.sync`, 9 `service.tagged`, 2 `rule.match`, 1 `cart.collect`, 1 `twig.call` | 22 | 0 |
+| PayPal | 153: 66 routes, 57 listeners, 11 decorators, 11 jobs, 4 tagged, 4 commands | 66 `route.call`, 50 `event.sync`, 7 `service.decorate`, 3 `service.tagged` | 3 | 0 |
+| Adyen | 144: 77 tagged services, 45 routes, 12 listeners, 5 commands, 4 jobs, 1 decorator | 62 `service.tagged` (payment handlers among them), 45 `route.call`, 11 `event.sync`, 1 `service.decorate` | 1 | 0 |
+| OpenBlogware | 53: 34 tagged services (CMS resolvers, ...), 13 listeners, 5 routes, 1 decorator | 9 `service.tagged`, 5 `route.call`, 2 `event.sync`, 1 `service.decorate` | 2 | 0 |
+| FroshAI | 48: 42 routes, 4 listeners, 2 jobs | 42 `route.call` | 4 | 0 |
+| ActPasskey | 31: 23 routes, 7 listeners, 1 Twig extension | 23 `route.call`, 4 `event.sync`, 1 `twig.call` | 1 | 0 |
+| ActPriceHide | 12: 11 listeners, 1 command | 8 `event.sync` | 3 | 0 |
+| 10 more (InformationBar, abandoned cart, MailAddressTester, Mjml, Adminer, QuoteDocument, NewsletterCheckout, PrimaryOrderRefs, B2bRegistration, a Canadian tax provider) | 1 to 8 each | 0 to 6 each | 0 | 0 |
+| ActOrderSurcharges | 2 cart processors | 2 `cart.process` | 0 | 0 |
+| FroshDevelopmentHelper | 3: a command, a Twig node visitor, a listener | none | 1 | 1: the node visitor changes how Twig compiles, which the shop does itself |
+
+In all, 679 entry points, 503 of them bus hooks. Two ran as apps next to the seven already in the shop:
+
+| Plugin | What was checked | Result |
+|---|---|---|
+| ActOrderSurcharges | a cart with a product, the logistic fee and the cash-on-delivery fee switched on in its configuration | the cart has both fees (4.90 and 5.95) as the plugin's own line items, in the Store API and on the storefront's cart page; switched off, carts equal to the shop without it (9 of 9) |
+| ActInformationBar | installed and active, its configuration without its display-only component | pages and carts as without it (the page comparisons differ only in stock counts that orders of earlier runs had moved) |
+
+What this round added, again as rules:
+
+- **More ways to name an event**: `ExtensionDispatcher::post(CmsSlotsDataResolveExtension::NAME)`
+  is `cms-slots-data.resolve.post`; a static method of the plugin that returns a literal
+  (`RefundOrderAction::getName()`); a constant holding `X::class`; `'subscription.' . X::class`. The
+  constants of every `*Events` class of Shopware are in the tables.
+- **An event class of the plugin's own** is dispatched by its own code in the host and is listened
+  to there, not on the bus.
+- **Service configuration in YAML** (`Mollie\Shopware\: {resource: ...}`), service files that
+  `services.xml` imports, and named arguments (`<argument key="$repository" .../>`), which give the
+  entity of a repository.
+- **`#[AutoconfigureTag('flow.action', ['key' => ..., 'priority' => 900])]`**: the tag's attributes
+  too, so a flow action is found under its key.
+- **A plugin's own `LineItem` class** arrives in the shop as a real `LineItem` that keeps the
+  plugin's class name and properties (`Zx\Bus\Wire\Of\...LineItem`), so the shop's code that asks
+  `instanceof LineItem` gets one, and a stored cart reads it back. Another app's host that does not
+  have the class gets the same.
+- **Line items of the plugin's own types** may be added, changed and removed by its hook, never as
+  goods; Shopware's own types stay refused.
+- **A configuration component of the plugin's administration that only shows something** (an info
+  box) is left out of the app's configuration; a card left empty goes with it.
+
+### Many apps on one shop: what it costs
+
+Nine apps on one Shopware 6.7 shop: the six open-source plugins above, the closed-source plugin, and
+the two fixtures (`ZxCartRule`, a cart processor; `ZxShowcase`, three listeners and a price
+decorator). Nine hosts, one process each, in one container on the same Docker network. The shop runs
+in development mode on Docker Desktop, so absolute times are high; what matters is the difference.
+Median of 25 requests after warm-up (`tools/bus_latency.py`):
+
+| Request | No app | Closed-source app alone | 8 apps (without `ZxCartRule`) | All 9 |
+|---|---|---|---|---|
+| Home page | 260 ms | 302 ms | 455 ms | 471 ms |
+| Product page | 342 ms | 391 ms | 860 ms | 977 ms |
+| Store API product | 138 ms | 169 ms | 293 ms | 298 ms |
+| Store API listing, 24 products | 138 ms | 166 ms | 257 ms | 261 ms |
+| Store API: add a product to a cart | 134 ms | 197 ms | 452 ms | 1,142 ms |
+| Storefront cart page | 319 ms | 373 ms | 741 ms | 1,436 ms |
+
+Where it goes, per request with all nine (`zx:bus:stats` reads the same log):
+
+| Request | Bus calls | Time in bus calls | Of it in the hosts | Of it in the plugins' code |
+|---|---|---|---|---|
+| Home page | 10 | 136 ms | 89 ms | 78 ms |
+| Product page | 19 | 221 ms | 114 ms | 83 ms |
+| Store API product | 9 | 64 ms | 20 ms | 3 ms |
+| Store API: add a product to a cart | 64 | 771 ms | 223 ms | 30 ms |
+| Storefront cart page | 83 | 1,087 ms | 394 ms | 186 ms |
+
+Each app alone, against no app (median, product page / adding to a cart):
+
+| App | Product page | Add to cart | What it does there |
+|---|---|---|---|
+| ZxShowcase | +165 ms | +68 ms | three page and entity events, a price decorator called per price |
+| HtmlMinify | +86 ms | 0 | the whole HTML response to the host and back, minified |
+| ProductCompare | +80 ms | +46 ms | its page listeners |
+| Closed-source plugin | +42 ms | +63 ms | tagged services, decorators, a cart processor, collector and validator |
+| ActInformationBar | +25 ms | 0 | a page listener |
+| ActOrderSurcharges | 0 | +106 ms | two cart processors, money, fail-closed |
+| ZxCartRule | 0 | +234 ms | one cart processor, see below |
+| Altcha, ShareBasket | 10 ms or less | 0 | listeners only where they act |
+
+What the numbers say:
+
+- **The cost is per call, and the number of calls is what the shop asks for.** A bus call costs 2 to
+  20 ms here; a page asks a handful of them, and a listing of 24 products no more than a single
+  product (the hooks are called once per event, not per product). Apps add up about linearly: the product
+  page with eight apps is close to the base plus the sum of each app alone.
+- **The cart is where it grows.** Shopware calculates a cart again until its rules and line items no
+  longer change, at most eight times per request (`CartRuleLoader`), and every cart hook is called
+  each time. `ZxCartRule` takes its discount out of the cart Shopware keeps, so Shopware sees a
+  change in every pass and calculates eight times, installed natively as well; with it, adding a
+  product makes 64 bus calls, without it 20. A pass whose input is the same as before is answered
+  from memory, but these passes are not the same.
+- **Code of the plugins is the smaller part.** On a cart, 30 of 771 ms are the plugins' own code,
+  223 ms the hosts; the rest is the shop building trees, the dry run and the HTTP round trip.
+- **A host is small.** Resident memory of the nine host processes after the runs: 60 to 205 MB each,
+  515 MB for the closed-source plugin (1,800 files, 485 services linked).
+
+What would bring it down, not done yet: one call per cart pass for all hooks of an app instead of
+one per hook, memory across the passes of one calculation keyed by what the hook reads rather than
+the whole cart, and a host next to the shop instead of across a network.
+
 ### What the shop can rely on
 
 - **No foreign code in the shop's process.** The shop builds only data objects (`Struct`) from what
@@ -194,7 +432,8 @@ and `ZxShowcase` still equal on the same shop.
   changed by an app; prices and amounts only by a hook registered for money (the logic graph sets
   that when the plugin writes money); everything else only at the places of the hook's kind. A cart
   change is first applied to copies, where the invariants of a cart must hold (no product line item
-  touched, discounts take off no more than the goods are worth, taxes add up, total at or above 0).
+  touched, discounts take off no more than the goods are worth, taxes add up, total at or above 0;
+  besides discounts, only line items of the types the plugin brings, never as goods).
 - **Reads go through the app's rights.** A hook that reads entities or configuration is answered by
   the shop as the app: the ACL of its integration applies, inside the request.
 - **A host that is down does not take the shop down.** Pages, listings and the API go on as if the
@@ -939,7 +1178,10 @@ hook registered for money; everything else only at the places of the hook's kind
 changes are first applied to copies, where `CartInvariants` must hold: no product line item added,
 changed or removed; a discount or credit takes money off, never more than the goods are worth or
 the percentage allows; taxes add up and use rates the goods have; the cart total stays at or above
-0. A hook of an app that is not installed or not active is skipped.
+0. Besides discounts, credits and promotions, a hook may add, change and remove line items only of
+the types its plugin brings (`types` in its registration: the `TYPE` of its own `LineItem` classes and
+its constants named for a line item type), never marked as goods. A hook of an app that is not
+installed or not active is skipped.
 
 **Failure.** A hook that cannot be asked, times out or is refused acts as if the plugin were not
 installed: pages, listings and the Store API go on. A fail-closed hook (one that writes money) also
@@ -975,7 +1217,8 @@ Docker network, each plugin compared with itself installed in the shop:
 | Host stopped | pages and API equal to the shop without the plugin, no request waits for the host; carts carry `zx-bus-degraded-…`; back to equal when it answers |
 | The closed-source plugin with `ZxCartRule` and `ZxShowcase` on one shop: orders through the Store API | placed; 17 hooks of the three apps called, none failed; p50 about 9 ms per call, order persister 4 rounds, about 160 ms |
 | ProductCompare, HtmlMinify, ShareBasket, AltchaCaptcha as apps on the same shop | see [Tested on plugins it was not built for](#tested-on-plugins-it-was-not-built-for) |
-| Wire, guard and invariants without a shop | 61 cases, `php zx/buskit/tests/bus.php <shopware>/vendor/autoload.php` |
+| Nine apps on one shop, each request with all of them | [Many apps on one shop](#many-apps-on-one-shop-what-it-costs) (`tools/bus_latency.py`) |
+| Wire, guard and invariants without a shop | 68 cases, `php zx/buskit/tests/bus.php <shopware>/vendor/autoload.php` |
 
 ## Commands
 
@@ -1029,6 +1272,7 @@ three fixtures:
 | `zx/tracekit/ZxTrace/` | Shopware plugin for test shops: records what a plugin's handlers read and write |
 | `tools/cart_scenarios.py` | Runs cart scenarios against the Store API and compares two runs |
 | `tools/build_plugin_js.sh` | Builds a plugin's administration and storefront JavaScript with Shopware's own build |
+| `tools/bus_latency.py` | Times a shop's pages, Store API reads and carts, and counts the bus calls each makes |
 | `zx/shopware/` | Shopware's XML schemas and symbol table, one folder per Shopware version; schema check |
 | `tools/shopware_symbols.py` | Rebuilds `zx/shopware/` from a Shopware checkout |
 | `zx/validate.py`, `zx/report.py`, `zx/cli.py` | Findings, reports, command line |
@@ -1376,6 +1620,17 @@ the view as in the screenshot above.
   (minified HTML, a compare button), the closed-source plugin's portal page included; the page,
   cart and order comparisons were run with those two deactivated and were equal (8 of 8, 9 of 9,
   93 of 93).
+- **Of the nineteen plugins of the second round, two ran in the shop.** Mollie, PayPal, Adyen,
+  OpenBlogware and the others were read and their apps and hosts built; none of their payment flows,
+  blog pages or routes was called. The surcharge plugin was checked on carts with both fees, not on
+  an order, and its labels: it sets them with Shopware's translator, which in the host returns the
+  snippet key; the storefront's cart page translates the key, the Store API gives it as it is.
+- **A cart is as fast as the shop calculates it often.** Every cart hook is called in every pass of
+  Shopware's cart calculation (up to eight per request); a pass with the same input is answered
+  from memory, a changed one is asked again. With nine apps, adding a product to a cart took 1.1 s
+  against 0.13 s without apps, in a development shop (see
+  [Many apps on one shop](#many-apps-on-one-shop-what-it-costs)). Batching the hooks of an app per
+  pass is not built.
 - **A stand-in is not the plugin's class.** It has the plugin's name, Shopware's type and the
   plugin's interfaces (written into the shop as interfaces of the same name, with the signatures the
   code gives), not the plugin's parent classes or traits: Shopware code that checks for a class of the
