@@ -167,6 +167,9 @@ final class Changes
             if ($id !== null) {
                 $this->visited[$id] = true;
             }
+            if (Classes::untouched($value)) {
+                return; // a ghost nobody read: as it came
+            }
             if ($value instanceof Request || $value instanceof EntityDefinition || Opaque::is($value)) {
                 return; // not compared: changes to these do not cross
             }
@@ -180,7 +183,7 @@ final class Changes
 
                 return;
             }
-            $class = $value instanceof Foreign ? $value->zxClass() : $value::class;
+            $class = $value instanceof Foreign ? $value->zxClass() : Classes::name($value);
             if (!\is_array($before) || ($before['o'] ?? null) !== $class) {
                 $this->set($path, $value);
 
@@ -258,6 +261,7 @@ final class Changes
             } elseif ($at instanceof Foreign && !Classes::property($at, (string) $step)) {
                 $at = $at->zxProperties()[(string) $step] ?? throw WireError::at(\array_slice($path, 0, $i + 1), 'no such property');
             } elseif (\is_object($at)) {
+                Classes::touch($at);
                 $p = Classes::property($at, (string) $step) ?? throw WireError::at(\array_slice($path, 0, $i + 1), 'no such property of ' . $at::class);
                 if (!$p->isInitialized($at)) {
                     throw WireError::at(\array_slice($path, 0, $i + 1), 'not initialized');
@@ -297,6 +301,7 @@ final class Changes
             throw WireError::at($full, 'neither object nor array on the way');
         }
         $key = (string) $step;
+        Classes::touch($at);
         if ($at instanceof Foreign && !Classes::property($at, $key)) {
             if ($last) {
                 $at->zxSet($key, $unset ? null : $value);

@@ -44,7 +44,13 @@ final class DecoratorHook
         };
         $registration = $this->registration;
         $registration['hook']['method'] = $method;
-        $outcome = $this->bus->run($registration, $roots, $given, Guard::of($this->registration, self::ALLOW), null, $run);
+        $first = null;
+        if (\in_array($method, (array) ($this->registration['hook']['innerFirst'] ?? []), true)) {
+            // The plugin's method begins with the inner call, arguments unchanged (logic graph): the shop
+            // runs its own service now and sends what came of it, instead of waiting to be asked.
+            $first = ['method' => $method, 'result' => $run($method, $arguments)];
+        }
+        $outcome = $this->bus->run($registration, $roots, $given, Guard::of($this->registration, self::ALLOW), null, $run, $first);
         if ($outcome->ok) {
             return $outcome->returned;
         }

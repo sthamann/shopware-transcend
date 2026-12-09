@@ -20,8 +20,14 @@ final class Rebuild
     /** @var list<object> */
     private array $hold = [];
 
-    /** @param \Closure(list<int|string>): mixed|null $resolve finds an object the receiver has ({"rp": path}) */
-    public function __construct(private readonly Policy $policy, private readonly ?\Closure $resolve = null)
+    /** @var array<int, array{0: array<string, mixed>, 1: list<int|string>}> wire id -> defining node, for references met before it */
+    private array $index = [];
+
+    /**
+     * @param \Closure(list<int|string>): mixed|null $resolve finds an object the receiver has ({"rp": path})
+     * @param \Closure(string, int, list<int|string>): object|null $ghost builds a lazy object for {"g": class, "id": n}
+     */
+    public function __construct(private readonly Policy $policy, private readonly ?\Closure $resolve = null, private readonly ?\Closure $ghost = null)
     {
     }
 
@@ -41,11 +47,27 @@ final class Rebuild
             return $out;
         }
         if (isset($node['r'])) {
-            if (!isset($this->objects[$node['r']])) {
-                throw WireError::at($path, 'reference to an object not yet seen: ' . $node['r']);
+            $id = (int) $node['r'];
+            if (!isset($this->objects[$id])) {
+                if (!isset($this->index[$id])) {
+                    throw WireError::at($path, 'reference to an object not yet seen: ' . $id);
+                }
+                // its definition comes later in the trees (a view moved it): built now, met there again
+                $this->value($this->index[$id][0], $this->index[$id][1]);
             }
 
-            return $this->objects[$node['r']];
+            return $this->objects[$id];
+        }
+        if (isset($node['id']) && isset($this->objects[(int) $node['id']])) {
+            return $this->objects[(int) $node['id']];
+        }
+        if (isset($node['g'])) {
+            if ($this->ghost === null) {
+                throw WireError::at($path, 'an object that was not sent: ' . $node['g']);
+            }
+            $class = $this->policy->build((string) $node['g'], [], $path);
+
+            return $this->keep($node, ($this->ghost)($class, (int) $node['id'], $path), $path);
         }
         if (isset($node['rp'])) {
             if ($this->resolve === null) {
@@ -166,11 +188,38 @@ final class Rebuild
     /** Several roots, built with one numbering. @param array<string, mixed> $roots @return array<string, mixed> */
     public function roots(array $roots): array
     {
+        foreach ($roots as $name => $node) {
+            $this->indexDefinitions($node, [$name]);
+        }
         $out = [];
         foreach ($roots as $name => $node) {
             $out[$name] = $this->value($node, [$name]);
         }
 
         return $out;
+    }
+
+    /** @param list<int|string> $path */
+    private function indexDefinitions(mixed $node, array $path): void
+    {
+        if (!\is_array($node)) {
+            return;
+        }
+        if (\array_key_exists('l', $node) || \array_key_exists('a', $node)) {
+            foreach ((array) ($node['l'] ?? $node['a']) as $k => $v) {
+                $this->indexDefinitions($v, [...$path, $k]);
+            }
+
+            return;
+        }
+        if (isset($node['id']) && !isset($node['r']) && !isset($this->index[(int) $node['id']])) {
+            $this->index[(int) $node['id']] = [$node, $path];
+        }
+        foreach ((array) ($node['p'] ?? []) as $k => $v) {
+            $this->indexDefinitions($v, [...$path, (string) $k]);
+        }
+        foreach ((array) ($node['q']['a'] ?? []) as $k => $v) {
+            $this->indexDefinitions($v, [...$path, 'attributes', $k]);
+        }
     }
 }

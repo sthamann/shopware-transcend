@@ -24,6 +24,7 @@ use Zx\Bus\Cart\CartInvariants;
 use Zx\Bus\Guard;
 use Zx\Bus\Wire\Changes;
 use Zx\Bus\Wire\Foreign;
+use Zx\Bus\Wire\Lazy;
 use Zx\Bus\Wire\Rebuild;
 use Zx\Bus\Wire\ShopPolicy;
 use Zx\Bus\Wire\Tree;
@@ -149,6 +150,43 @@ try {
     check('the shop builds no class that is not a struct', false);
 } catch (WireError $e) {
     check('the shop builds no class that is not a struct', true, $e->getMessage());
+}
+
+// lazy views: a large object crosses as a ghost and is sent when it is read
+$shared = new ArrayStruct(['name' => 'shared']);
+$big = new ArrayStruct(['text' => str_repeat('x', 5000), 'shared' => $shared]);
+$small = new ArrayStruct(['n' => 1, 'shared' => $shared]);
+$root = new ArrayStruct(['big' => $big, 'small' => $small]);
+$full = ['root' => (new Tree())->node($root, ['root'])];
+$lazy = new Lazy($full, [], static fn (string $c) => true);
+$view = $lazy->view();
+$bigNode = $view['root']['p']['data']['a']['big'];
+check('a large object is sent as a ghost', isset($bigNode['g']) && strlen((string) json_encode($view)) < 2000, (string) strlen((string) json_encode($view)));
+check('what it held first moves to where the view meets it', isset($view['root']['p']['data']['a']['small']['p']['data']['a']['shared']['o']));
+[$nodes] = $lazy->expand([(int) $bigNode['id']]);
+$filled = Lazy::fill($view, $nodes);
+check('its node, sent later, refers to what was sent', isset($filled['root']['p']['data']['a']['big']['p']['data']['a']['shared']['r']));
+$back = (new Rebuild($trusted))->roots($filled)['root'];
+check('built again with references in any order, it is the same graph', $back == $root && $back['big']['shared'] === $back['small']['shared']);
+$ghostClass = 'ZxTestGhost';
+eval('class ' . $ghostClass . \Symfony\Component\VarExporter\ProxyHelper::generateLazyGhost(new ReflectionClass(ArrayStruct::class)));
+$touched = [];
+$ghosts = static function (string $class, int $id, array $path) use ($ghostClass, &$touched): object {
+    return $ghostClass::createLazyGhost(static function () use ($id, &$touched): void {
+        $touched[] = $id;
+        throw new RuntimeException('needs ' . $id);
+    });
+};
+$rebuild = new Rebuild($trusted, null, $ghosts);
+$there = $rebuild->roots($view);
+$there['root']['small']['n'] = 2;
+$ops = Changes::diff($view, $there, $rebuild->paths);
+check('a ghost nobody read stays out of the changes', $touched === [] && count($ops) === 1, json_encode(array_column($ops, 'p')));
+try {
+    $there['root']['big']['text'];
+    check('reading a ghost asks for it', false);
+} catch (RuntimeException $e) {
+    check('reading a ghost asks for it', $touched === [(int) $bigNode['id']], $e->getMessage());
 }
 
 // 2. the guard: where a hook may change

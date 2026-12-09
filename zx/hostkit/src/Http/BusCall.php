@@ -8,10 +8,13 @@ use Shopware\Core\Checkout\Cart\LineItem\CartDataCollection;
 use Shopware\Core\Framework\Struct\Struct;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Zx\Bus\Wire\Changes;
+use Zx\Bus\Wire\Classes;
+use Zx\Bus\Wire\Lazy;
 use Zx\Bus\Wire\Rebuild;
 use Zx\Bus\Wire\Tree;
 use Zx\Bus\Wire\Trusted;
 use Zx\Host\BusChannel;
+use Zx\Host\Ghosts;
 use Zx\Host\Host;
 use Zx\Host\Pending;
 use Zx\Host\Refused;
@@ -79,16 +82,50 @@ final class BusCall
                 return $registry->getByEntityName($entity);
             }
         });
-        $rebuild = new Rebuild($trusted);
+        // what the shop left out comes as ghosts; what it sent since replaces them before anything is built
+        $trees = Lazy::fill($trees, (array) ($payload['nodes'] ?? []));
+        $early = [];
+        $ghost = static function (string $class, int $id, array $path) use (&$early): object {
+            $object = Ghosts::make($class, static function () use ($id, $path): void {
+                Host::busChannel()?->needNode($id, $path);
+                throw new Pending('the shop\'s object at ' . implode('/', $path));
+            });
+            if ($object === null) {
+                $early[$id] = $path; // no lazy object of this class: asked for at once
+
+                return (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+            }
+
+            return $object;
+        };
+        $rebuild = new Rebuild($trusted, null, $ghost);
         $objects = $rebuild->roots($trees);
         $built = hrtime(true);
-        $rootNames = array_values(array_filter((array) ($payload['roots'] ?? []), static fn ($n) => \array_key_exists($n, $objects)));
-        self::customer($shop, $objects);
+        if ($early !== []) {
+            $needs = [];
+            foreach ($early as $id => $path) {
+                $needs['node:' . $id] = ['kind' => 'node', 'id' => $id, 'path' => $path];
+            }
 
-        $foreign = static fn (object $o): bool => !self::shopHas($o::class);
+            return ['need' => $needs, 'used' => [], 'ms' => round((hrtime(true) - $started) / 1e6, 3), 'pluginMs' => 0.0];
+        }
+        $rootNames = array_values(array_filter((array) ($payload['roots'] ?? []), static fn ($n) => \array_key_exists($n, $objects)));
+        if (isset($payload['customer']['accessKey'])) {
+            $shop->accessKey = (string) $payload['customer']['accessKey'];
+            $shop->contextToken = isset($payload['customer']['token']) ? (string) $payload['customer']['token'] : null;
+        } else {
+            try {
+                self::customer($shop, $objects);
+            } catch (Pending) {
+                // the context's sales channel was not sent; the shop names the customer along from now on
+            }
+        }
+
+        $foreign = static fn (object $o): bool => !self::shopHas(Classes::name($o));
         $channel = new BusChannel((array) ($payload['supplied'] ?? []), array_intersect_key($trees, array_flip($rootNames)),
             array_diff_key($trees, array_flip($rootNames)), $rebuild, $foreign, $trusted);
         $channel->roots = array_intersect_key($objects, array_flip($rootNames));
+        $channel->innerFirst = isset($payload['innerFirst']['method']) ? (array) $payload['innerFirst'] : null;
         $given = array_diff_key($objects, $channel->roots);
 
         Host::useBus($channel);
@@ -160,6 +197,7 @@ final class BusCall
                     $arguments[(int) substr((string) $name, 1)] = $value;
                 }
                 ksort($arguments);
+                $channel->arguments = array_values($arguments);
 
                 return $object->$method(...array_values($arguments));
         }

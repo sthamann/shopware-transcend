@@ -29,6 +29,14 @@ final class BusChannel
     /** @var array<string, mixed> the roots, as the plugin's code holds them */
     public array $roots = [];
 
+    /** @var array{method: string, ret: mixed}|null the shop ran the inner service before it asked (logic graph: the plugin begins with that call) */
+    public ?array $innerFirst = null;
+
+    /** @var list<mixed> the decorator's arguments as the shop passed them */
+    public array $arguments = [];
+
+    private bool $innerCalled = false;
+
     /** @var array<string, true> supplied answers the plugin's code took: the shop learns from them which reads to send along */
     public array $used = [];
 
@@ -45,6 +53,12 @@ final class BusChannel
         private readonly \Closure $foreign,
         private readonly Trusted $trusted
     ) {
+    }
+
+    /** A ghost was touched: the shop sends that object's node (Zx\Bus\Wire\Lazy). @param list<int|string> $path */
+    public function needNode(int $id, array $path): void
+    {
+        $this->needs['node:' . $id] = ['kind' => 'node', 'id' => $id, 'path' => $path];
     }
 
     /** @param array<mixed>|null $body @param array<string, string> $headers */
@@ -79,6 +93,20 @@ final class BusChannel
             'ops' => Changes::diff($this->trees, $this->roots, $paths, $this->foreign, $this->read),
             'args' => (new Tree($this->foreign, $paths))->node($arguments, ['args']),
         ];
+        if ($this->innerFirst !== null && !$this->innerCalled) {
+            $this->innerCalled = true;
+            $unchanged = (new Tree($this->foreign, $paths))->node(array_values($this->arguments), ['args']);
+            if ($method !== $this->innerFirst['method'] || $call['ops'] !== [] || $call['args'] != $unchanged) {
+                throw new \LogicException('the decorator did not begin with ' . $this->innerFirst['method'] . ' and its own arguments; the shop has run it already');
+            }
+            $this->used['inner-first'] = true;
+            if (($this->innerFirst['ret'] ?? null) === null) {
+                return null;
+            }
+            $roots = $this->roots;
+
+            return (new Rebuild($this->trusted, static fn (array $path) => Changes::at($roots, $path)))->value($this->innerFirst['ret'], ['return']);
+        }
         $key = sha1((string) json_encode($call, \JSON_PRESERVE_ZERO_FRACTION | \JSON_UNESCAPED_SLASHES));
         if (!\array_key_exists($key, $this->supplied)) {
             $this->needs[$key] = $call;

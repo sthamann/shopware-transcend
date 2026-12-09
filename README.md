@@ -41,8 +41,8 @@ python3 -m zx host  path/to/Plugin -o out --url https://host.example
 | Output | Goes to | What it does |
 |---|---|---|
 | `<Name>.host/` | a container next to the shop (`php runtime/bin/zx serve`) | the plugin's own files, byte for byte, and a runtime that links them against the shop's APIs instead of Shopware's kernel |
-| `<Name>.host-app/` | the shop, as an app (`bin/console app:install`) | manifest, permissions, webhooks, custom entities, templates, snippets, configuration, storefront files, the bridge for storefront routes, the administration module |
-| `<Name>.bus.json` | the shop's bus plugin (`bin/console zx:bus:register`) | one hook per place where the plugin works inside a request |
+| `<Name>.host-app/` | the shop, as an app (`bin/console app:install`) | manifest, permissions, webhooks, custom entities, templates, snippets, configuration, storefront files, the bridge for storefront routes, the administration module, and `Resources/zx-bus.json`: one bus hook per place where the plugin works inside a request |
+| `<Name>.bus.json` | optional (`bin/console zx:bus:register`) | the same hooks, for a shop where the app is installed without them |
 
 ### What of a plugin runs, and how
 
@@ -74,8 +74,14 @@ python3 -m zx host  path/to/Plugin -o out --url https://host.example
   the shop as the app: the ACL of its integration applies, inside the request.
 - **A host that is down does not take the shop down.** Pages, listings and the API go on as if the
   plugin were not installed. Where the plugin decides about money, ordering pauses until its host
-  answers again; carts carry a blocking error meanwhile.
-- **Deactivating the app switches its hooks off**, without a container rebuild.
+  answers again; carts carry a blocking error meanwhile. After a host failed to answer, its hooks
+  are skipped for 5 s, so that requests do not each wait for it; then one request tries again.
+- **Every call has a hard budget**: the hook's `budgetMs` per round, three times that for all rounds
+  together, at most 8 MB per message.
+- **Installing the app installs its hooks**; deactivating it switches them off without a container
+  rebuild, removing it removes them.
+- **Only what the plugin reads crosses.** Large objects outside the places a hook reads are sent as
+  placeholders and filled when the plugin's code touches them; the places are learned per hook.
 - **Everything is measured.** Every bus call is logged with time, rounds, reads, bytes and the
   outcome (`bin/console zx:bus:stats`).
 
@@ -638,14 +644,27 @@ only data classes (`Struct`); an object of a class only the plugin has arrives a
 keeps its getters, array access and the JSON the plugin's class wrote, so templates and the Store
 API show it as the plugin would.
 
-**Protocol.** One call is a conversation of up to six rounds on `POST /bus/call`, signed with the
+**Lazy parts.** The shop does not send what the plugin does not read. `Wire/Lazy` measures the full
+trees and sends a view: an object larger than 2 KB, below the top level and outside the places this
+hook read before, becomes `{"g": class, "id": n}`. The host builds such a node as a lazy ghost (a
+subclass of the shop's class made with Symfony's `ProxyHelper`); when the plugin's code touches it,
+the host answers `need` of kind `node`, and the shop sends that object one level deep, together with
+every sibling of the same pattern (ids become `*`), and remembers the pattern for the next call. A
+ghost nobody touched causes no operation. The page loaded event of a product page went from 145 KB
+to 51 KB per call, its host time from 69 ms to 13 ms.
+
+**Protocol.** One call is a conversation of up to ten rounds on `POST /bus/call`, signed with the
 app's secret both ways. Parts the host already holds are sent as their hash (it keeps 64 MB of
 trees); a part it lacks it asks for again. When the plugin's code reads through the Admin or Store
 API, the host answers `need`: the shop makes the call as the app in-process (a sub-request with the
 app's integration, so its ACL applies), and the host runs the code again with the answer. A read
 the hook made the same way in two calls is sent along before the host asks, for as long as the
 plugin uses it. A decorator's inner service is a need too: the shop runs its own service and sends
-the changes and the return value. A call that writes is an effect, made by the shop as the app after
+the changes and the return value. Where the logic graph shows that the decorator's method begins
+with that call, with its own arguments unchanged (`innerFirst` in the registration), the shop runs
+the inner service before it asks and sends the result with the first round; the host checks that
+the plugin really makes that call first and refuses the answer otherwise. The showcase's price
+decorator went from two rounds to one, p50 from 15 ms to 6 ms. A call that writes is an effect, made by the shop as the app after
 the changes are applied. Within a request, an input seen before is answered from memory.
 
 **Checks.** `Guard` checks every operation before anything is applied: identities (ids, versions,
@@ -660,11 +679,19 @@ the percentage allows; taxes add up and use rates the goods have; the cart total
 installed: pages, listings and the Store API go on. A fail-closed hook (one that writes money) also
 pauses ordering: until it succeeds again (or for 120 s), every cart carries a blocking error, so
 that no order is placed on what the app would have changed. Reading never breaks because a host is
-down.
+down. A host that did not answer (refused, unreachable, over the budget) is not asked for 5 s: with
+both hosts stopped, 3 of 130 hook calls tried to connect, product pages took less time than with the
+hosts running.
 
-**Registration.** `zx host` writes `<Name>.bus.json` next to the host; `bin/console
-zx:bus:register <Name>.bus.json` registers it, and the next container build puts the hooks in
-place. `bin/console zx:bus:stats` reads `var/log/zx-bus.jsonl` (time, rounds, reads asked and
+**Registration.** `zx host` puts the hooks into the app (`Resources/zx-bus.json`). When the app is
+installed, updated or removed, the bus plugin clears the container cache, and the next container
+build puts the hooks in place; an app registers hooks for itself only (the bundle's name is its
+folder). `bin/console zx:bus:register <Name>.bus.json` registers hooks by file
+(`var/zx-bus/hooks.json`); an app's own file wins. What the bus learns (degraded marks, reads and
+places per hook, which parts a host holds) lives in the pool `zx_bus.cache`, by default files in
+`var/zx-bus/state` that outlive a deploy; on several nodes, point it at a shared pool (Redis).
+
+`bin/console zx:bus:stats` reads `var/log/zx-bus.jsonl` (time, rounds, reads asked and
 learned, memory hits, bytes); `bin/console zx:bus:selftest` sends the shop's own cart, context,
 products and product page through the wire and back and changes them in eight ways.
 
@@ -676,11 +703,11 @@ Docker network, each plugin compared with itself installed in the shop:
 | `ZxCartRule`: carts equal to the plugin installed (cart hook) | 9 of 9 (`tools/cart_scenarios.py --compare`) |
 | `ZxShowcase`: Store API and storefront equal (three events, one decorator) | 8 of 8 (`tools/page_compare.py --compare`): product, listing, search, ids, two product pages |
 | Both apps on one shop, carts equal to both plugins installed | 9 of 9 (the showcase's price decorator is on the cart's path) |
-| Time per call, cart hook | p50 about 30 ms, p95 about 80 ms; 1.2 to 1.6 rounds |
-| Time per call, events / decorator | p50 about 25 ms / 15 ms; the decorator answers half its calls from memory |
-| Product page, showcase active | about 600 to 800 ms against about 360 ms with the plugin installed: five bus calls, about 150 ms of them, the largest the page event (145 KB) |
-| Host stopped | pages and API equal to the shop without the plugin; carts carry `zx-bus-degraded-…`; back to equal when it answers |
-| Wire, guard and invariants without a shop | 28 cases, `php zx/buskit/tests/bus.php <shopware>/vendor/autoload.php` |
+| Time per call, cart hook | p50 about 20 to 24 ms, p95 about 50 ms; 2 rounds where the plugin searches per cart |
+| Time per call, events / decorator | p50 about 18 ms / 6 ms; one round each; the decorator answers half its calls from memory |
+| Product page, showcase active | about 520 to 630 ms (was 600 to 800 ms) against about 360 ms with the plugin installed; the page event 51 KB (was 145 KB) |
+| Host stopped | pages and API equal to the shop without the plugin, no request waits for the host; carts carry `zx-bus-degraded-…`; back to equal when it answers |
+| Wire, guard and invariants without a shop | 34 cases, `php zx/buskit/tests/bus.php <shopware>/vendor/autoload.php` |
 
 ## Commands
 
@@ -728,8 +755,8 @@ three fixtures:
 | `zx/host.py` | Plugin to PHP host and bridged app: scripts, bridge, manifest, read rights |
 | `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine, `Replica.php` for SQL), `Http/` (gateway call, template variables, `Admin.php` and `admin.html` for the administration), `Shops.php` (app protocol) |
 | `zx/logic.py`, `zx/analyzer/` | Logic graph: PHP syntax facts (php-parser), entry points, reads and writes, bus hooks, trace comparison |
-| `zx/hostkit/src/Http/BusCall.php`, `BusChannel.php`, `Relay.php`, `Worker.php` | Bus side of the host: runs a hook of any kind, answers reads from what the shop sent, the decorated service through the shop, persistent worker |
-| `zx/buskit/ZxBus/` | Shopware plugin: `Bus`, `Wire/` (shared with the host), `Guard`, hooks per kind, `CartInvariants`, `DegradedValidator`, `zx:bus:register`, `zx:bus:stats`, `zx:bus:selftest` |
+| `zx/hostkit/src/Http/BusCall.php`, `BusChannel.php`, `Relay.php`, `Ghosts.php`, `Worker.php` | Bus side of the host: runs a hook of any kind, answers reads from what the shop sent, the decorated service through the shop, lazy objects for parts not sent yet, persistent worker |
+| `zx/buskit/ZxBus/` | Shopware plugin: `Bus`, `Wire/` (shared with the host; `Lazy` for the parts sent later), `Guard`, hooks per kind, `CartInvariants`, `DegradedValidator`, `AppLifecycle` (hooks carried by apps), `zx:bus:register`, `zx:bus:stats`, `zx:bus:selftest` |
 | `tools/cart_scenarios.py`, `tools/page_compare.py` | Compare carts, Store API answers and storefront pages of a shop with an earlier capture |
 | `zx/tracekit/ZxTrace/` | Shopware plugin for test shops: records what a plugin's handlers read and write |
 | `tools/cart_scenarios.py` | Runs cart scenarios against the Store API and compares two runs |
@@ -948,18 +975,19 @@ the view as in the screenshot above.
 - **Lean is looked up** in `$ZX_LEAN`, `PATH`, `~/.elan/bin`, `./.lean/*/bin` and
   `~/.elan/toolchains/*/bin`; a binary that does not answer `--version` (elan's shim without a
   default toolchain) is skipped. Without one, the tests check the Python evaluation of each theorem.
-- **Events and decorators carry the whole object.** The page loaded event of a product page is
-  about 145 KB; the plugin reads a few fields of it. Not done: sending only the paths the logic graph
-  shows the handler reads, and the rest when the host asks for it.
-- **A decorator that calls its inner service costs a round** (the shop runs the inner service when
-  the host asks). Not done: running it first where the logic graph shows the plugin calls it first,
-  with the arguments unchanged.
+- **A lazy part is a subclass.** Plugin code that compares `get_class($object)` with a class name,
+  or a class that is final, readonly or has a destructor, sees the difference: such objects are
+  sent whole. The first call of a hook learns its places, so it takes a round more.
+- **A decorator that changes its arguments before calling its inner service** still costs a round;
+  only one that begins with the call, arguments unchanged, gets the result with the first round.
 - **Store API routes of a plugin** are served by the host as before, not through the bus.
+- **A read that depends on the cart** (a search for the products in it) is asked each time: learning
+  sends along a read only when the same read was asked twice.
 - **Once the inner service ran, what it did stands**, also if the plugin fails afterwards; what the
   plugin changed before calling it has passed the guard.
-- **The bus registration is a file** (`var/zx-bus/hooks.json`) read when the container is built, not
-  part of the app system. Each host is called with the app's secret; there is no isolation between
-  hosts beyond the network.
+- **Isolation between hosts** is one process (and container) per app and the app's own secret on
+  every message; there is no per-host limit on CPU or memory in the runtime itself. On several shop
+  nodes the bus state must be a shared pool; that setup was not run, only one node.
 - **Lean documents of published plugins** were generated and read back, but not sent through a Lean
   kernel. Only the fixtures and the synthetic plugin were.
 - **The latest additions have not been through a Lean kernel or the public Studio.** The theorem

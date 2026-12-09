@@ -282,6 +282,7 @@ final class MethodReader
         $this->walk($method->stmts ?? []);
 
         return [
+            'first' => self::first($method),
             'line' => $method->getStartLine(),
             'end' => $method->getEndLine(),
             'visibility' => $method->isPublic() ? 'public' : ($method->isProtected() ? 'protected' : 'private'),
@@ -294,6 +295,36 @@ final class MethodReader
             'internal' => array_values(array_unique($this->internal)),
             'returnValues' => $this->returns,
         ];
+    }
+
+    /**
+     * The method's first statement, when it hands on to a service it holds: `$this->x->m($a, $b)`,
+     * `return $this->x->m(...)` or `$this->getDecorated()->m(...)`. A decorator that does this calls
+     * its inner service first, with the arguments it got (when they are the same variables).
+     */
+    private static function first(Stmt\ClassMethod $method): ?array
+    {
+        $stmt = ($method->stmts ?? [])[0] ?? null;
+        $expr = $stmt instanceof Stmt\Expression || $stmt instanceof Stmt\Return_ ? $stmt->expr : null;
+        if (!$expr instanceof Expr\MethodCall || !$expr->name instanceof Node\Identifier) {
+            return null;
+        }
+        $on = $expr->var;
+        if ($on instanceof Expr\PropertyFetch && $on->var instanceof Expr\Variable && $on->var->name === 'this' && $on->name instanceof Node\Identifier) {
+            $holder = $on->name->toString();
+        } elseif ($on instanceof Expr\MethodCall && $on->var instanceof Expr\Variable && $on->var->name === 'this'
+            && $on->name instanceof Node\Identifier && $on->name->toString() === 'getDecorated' && $on->args === []) {
+            $holder = '@getDecorated';
+        } else {
+            return null;
+        }
+        $args = [];
+        foreach ($expr->args as $arg) {
+            $args[] = $arg instanceof Node\Arg && !$arg->unpack && !$arg->byRef && $arg->name === null
+                && $arg->value instanceof Expr\Variable && is_string($arg->value->name) ? $arg->value->name : null;
+        }
+
+        return ['holder' => $holder, 'method' => $expr->name->toString(), 'args' => $args, 'returns' => $stmt instanceof Stmt\Return_];
     }
 
     private function walk(mixed $nodes): void

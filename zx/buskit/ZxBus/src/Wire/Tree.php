@@ -19,6 +19,7 @@ use Symfony\Component\HttpFoundation\Request;
  *   {"q": {...}}                       a request: method, URI, parameters, headers, attributes
  *   {"x": class}                       a service or handle: does not cross
  *   {"b": base64}, {"f": "NAN"}        bytes that are no UTF-8, a float JSON cannot hold
+ *   {"g": class, "id": n}              an object not sent yet (Lazy): the receiver asks for it when it is read
  *   {"j": json, "s": [types]}          added to an object of a class only the sender has: its jsonSerialize(),
  *                                      and its parent classes and interfaces
  *
@@ -102,6 +103,9 @@ final class Tree
         if (Opaque::is($value)) {
             return ['x' => $value::class, 'id' => $id];
         }
+        if (Classes::untouched($value)) {
+            return ['g' => Classes::name($value), 'id' => $id];
+        }
         if ($value instanceof Foreign) {
             $props = [];
             foreach ($value->zxProperties() as $key => $v) {
@@ -116,7 +120,7 @@ final class Tree
                 $props[$key] = $this->node($p->getValue($value), [...$path, $key]);
             }
         }
-        $node = ['o' => $value::class, 'p' => $props, 'id' => $id];
+        $node = ['o' => Classes::name($value), 'p' => $props, 'id' => $id];
         if ($this->foreign !== null && $value instanceof \JsonSerializable && ($this->foreign)($value)) {
             $node['j'] = json_decode((string) json_encode($value, \JSON_PRESERVE_ZERO_FRACTION | \JSON_PARTIAL_OUTPUT_ON_ERROR), true);
             $node['s'] = array_values(array_merge(class_parents($value), class_implements($value)));

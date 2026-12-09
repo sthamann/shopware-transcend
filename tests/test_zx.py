@@ -2480,6 +2480,20 @@ class LogicGraph(unittest.TestCase):
         page = [h for h in doc["hooks"] if h.get("event", "").endswith("ProductPageLoadedEvent")][0]
         self.assertIn("product_manufacturer", page["reads"]["entities"])
         self.assertEqual(doc["unserved"], [])
+        [decorator] = [h for h in doc["hooks"] if h["hook"] == "service.decorate"]
+        self.assertEqual(decorator["innerFirst"], ["calculate"])
+
+    def test_a_decorator_runs_inner_first_only_with_its_own_arguments(self):
+        def analysis(first, params=("products", "context")):
+            return {"classes": {"D": {"extends": "Shopware\\X", "properties": {"inner": "Shopware\\X"},
+                                      "methods": {"calculate": {"params": {p: None for p in params}, "first": first}}}}}
+        same = {"holder": "inner", "method": "calculate", "args": ["products", "context"], "returns": False}
+        self.assertTrue(logic._inner_first("D", "calculate", "Shopware\\X", analysis(same)))
+        self.assertTrue(logic._inner_first("D", "calculate", "Shopware\\X", analysis(dict(same, holder="@getDecorated"))))
+        self.assertFalse(logic._inner_first("D", "calculate", "Shopware\\X", analysis(dict(same, args=["other", "context"]))))
+        self.assertFalse(logic._inner_first("D", "calculate", "Shopware\\X", analysis(dict(same, method="reset"))))
+        self.assertFalse(logic._inner_first("D", "calculate", "Shopware\\X", analysis(dict(same, holder="cache"))))
+        self.assertFalse(logic._inner_first("D", "calculate", "Shopware\\X", analysis(None)))
 
     def test_trace_agrees_with_the_static_facts(self):
         with open(os.path.join(ROOT, "tests", "scenarios", "ZxCartRule.trace.jsonl")) as fh:

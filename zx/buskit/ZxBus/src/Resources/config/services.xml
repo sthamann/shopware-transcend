@@ -5,11 +5,14 @@
     <services>
         <!-- What the bus learns between requests: which parts a host has, which reads a hook makes.
              A pool of its own, as the shop's object cache may live for one request only (an array
-             adapter in development). Per node: a host that lacks a part asks for it again. -->
+             adapter in development), outside the container cache so that it outlives a deploy.
+             On several nodes, point this id at a shared pool (Redis): the degraded marks, learned
+             reads and learned places are then the same everywhere. Which parts a host has may stay
+             per node: a host that lacks a part asks for it again. -->
         <service id="zx_bus.cache" class="Symfony\Component\Cache\Adapter\FilesystemAdapter">
             <argument>zx_bus</argument>
             <argument>0</argument>
-            <argument>%kernel.cache_dir%/zx-bus</argument>
+            <argument>%kernel.project_dir%/var/zx-bus/state</argument>
         </service>
         <service id="Zx\Bus\Client">
             <argument type="service" id="Doctrine\DBAL\Connection"/>
@@ -34,6 +37,11 @@
         <service id="Zx\Bus\Cart\DegradedValidator">
             <argument type="service" id="Zx\Bus\Bus"/>
             <tag name="shopware.cart.validator"/>
+        </service>
+        <service id="Zx\Bus\AppLifecycle">
+            <argument type="service" id="Shopware\Core\Framework\Adapter\Cache\CacheClearer"/>
+            <argument>%kernel.project_dir%</argument>
+            <tag name="kernel.event_subscriber"/>
         </service>
         <service id="Zx\Bus\Command\RegisterCommand">
             <argument>%kernel.project_dir%</argument>

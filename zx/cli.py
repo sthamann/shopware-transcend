@@ -145,6 +145,14 @@ def cmd_host(a):
         return 2
     app_files, host_files, plan, info = host.build(g, a.url, a.dev_secret, a.grant or (), a.admin_url)
     base = os.path.join(a.out, info["app"])
+    try:
+        found = logic.build(g, _open_files(a.source)[1])
+    except logic.AnalyzerMissing as e:
+        found, missing = None, e
+    if found is not None and found["hooks"]:
+        # the app carries its bus hooks: the shop's ZxBus plugin finds them when the app is installed
+        app_files["Resources/zx-bus.json"] = json.dumps({"app": info["app"], "url": a.url.rstrip("/"), "hooks": found["hooks"]},
+                                                        indent=1, ensure_ascii=False).encode("utf-8")
     write(base + ".host", host_files)
     write(base + ".host-app", app_files)
     _save(base + ".host-app.zip", zip_bytes(app_files, info["app"]))
@@ -167,12 +175,9 @@ def cmd_host(a):
             print("    xsd     %-22s %s" % (r["file"], e))
     if xsd is not None and not any(r["errors"] for r in xsd):
         print("  schemas       %d file(s) valid against Shopware %s" % (len(xsd), sw.version()))
-    try:
-        found = logic.build(g, _open_files(a.source)[1])
-    except logic.AnalyzerMissing as e:
-        found = None
-        print("  bus           not written: %s" % e)
-    if found is not None:
+    if found is None:
+        print("  bus           not written: %s" % missing)
+    else:
         _save(base + ".logic.json", json.dumps(found, indent=1, ensure_ascii=False).encode("utf-8"))
         _save(base + ".bus.json", json.dumps({"app": info["app"], "url": a.url.rstrip("/"), "hooks": found["hooks"]},
                                               indent=1, ensure_ascii=False).encode("utf-8"))

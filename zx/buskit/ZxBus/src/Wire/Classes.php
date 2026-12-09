@@ -19,6 +19,26 @@ final class Classes
     /** @var array<class-string, \Closure> */
     private static array $erasers = [];
 
+    /** The class an object is of on the wire: for a lazy ghost (Lazy), the class it stands in for. */
+    public static function name(object $object): string
+    {
+        return $object instanceof \Symfony\Component\VarExporter\LazyObjectInterface ? (get_parent_class($object) ?: $object::class) : $object::class;
+    }
+
+    /** A lazy ghost the code has not touched: it is as it came, and nothing of it is read. */
+    public static function untouched(object $object): bool
+    {
+        return $object instanceof \Symfony\Component\VarExporter\LazyObjectInterface && !$object->isLazyObjectInitialized();
+    }
+
+    /** Before reading or writing a property from outside: a ghost is built first (and may ask the shop). */
+    public static function touch(object $object): void
+    {
+        if (self::untouched($object)) {
+            $object->initializeLazyObject();
+        }
+    }
+
     /**
      * Every instance property, by its wire name: the name, or Parent::name for one private to a parent.
      *
@@ -55,7 +75,7 @@ final class Classes
      */
     public static function carried(object $object): array
     {
-        $all = self::properties($object::class);
+        $all = self::properties(self::name($object));
         if ($object instanceof \Throwable) {
             $all = array_filter($all, static fn (\ReflectionProperty $p) => $p->getName() !== 'trace');
         }
@@ -68,7 +88,7 @@ final class Classes
 
     public static function property(object $object, string $key): ?\ReflectionProperty
     {
-        return self::properties($object::class)[$key] ?? null;
+        return self::properties(self::name($object))[$key] ?? null;
     }
 
     public static function assign(object $object, string $key, mixed $value): void

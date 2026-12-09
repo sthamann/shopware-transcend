@@ -618,6 +618,24 @@ def _decorated_type(cls, analysis):
     return info.get("extends") or ((info.get("implements") or [None])[0])
 
 
+def _inner_first(cls, method, decorated, analysis):
+    """The decorator's method begins by calling the same method of its inner service with the
+    arguments it got, unchanged: the shop may run its own service before it asks the host, which saves
+    the round in which the host would ask for it."""
+    info = (analysis.get("classes") or {}).get(cls) or {}
+    m = (info.get("methods") or {}).get(method) or {}
+    first = m.get("first")
+    if not first or first.get("method") != method:
+        return False
+    if list(first.get("args") or []) != list((m.get("params") or {}).keys()):
+        return False
+    holder = first.get("holder")
+    if holder == "@getDecorated":
+        return True
+    held = (info.get("properties") or {}).get(holder)
+    return bool(held) and (held == decorated or str(held).startswith("Shopware\\"))
+
+
 def build(graph, files, analysis=None):
     """L1 graph and package files -> the logic graph (a dict, written as <name>.logic.json)."""
     analysis = analysis if analysis is not None else analyze(files)
@@ -674,12 +692,15 @@ def build(graph, files, analysis=None):
                 same = [x for x in hooks if x["hook"] == kind and x["service"] == ep["service"]]
                 if same:
                     same[0]["methods"] = sorted(set(same[0]["methods"] + [ep["method"]]))
+                    if _inner_first(ep["class"], ep["method"], same[0]["type"], analysis):
+                        same[0]["innerFirst"] = sorted(set(same[0]["innerFirst"] + [ep["method"]]))
                     same[0]["money"] = same[0]["money"] or reg["money"]
                     same[0]["failure"] = "closed" if same[0]["money"] else same[0]["failure"]
                     continue
                 reg["decorates"] = ep.get("decorates")
                 reg["type"] = _decorated_type(ep["class"], analysis)
                 reg["methods"] = [ep["method"]]
+                reg["innerFirst"] = [m for m in [ep["method"]] if _inner_first(ep["class"], m, reg["type"], analysis)]
                 reg["handler"] = "decorator:%s" % ep["class"]
             hooks.append(reg)
         else:

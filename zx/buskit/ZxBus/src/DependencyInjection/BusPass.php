@@ -2,6 +2,7 @@
 
 namespace Zx\Bus\DependencyInjection;
 
+use Symfony\Component\Config\Resource\DirectoryResource;
 use Symfony\Component\Config\Resource\FileResource;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -27,12 +28,19 @@ final class BusPass implements CompilerPassInterface
 {
     public function process(ContainerBuilder $container): void
     {
-        $file = Registry::file((string) $container->getParameter('kernel.project_dir'));
+        $project = (string) $container->getParameter('kernel.project_dir');
+        $file = Registry::file($project);
         if (is_file($file)) {
             $container->addResource(new FileResource($file));
         }
+        foreach (Registry::appFiles($project) as $appFile) {
+            $container->addResource(new FileResource($appFile));
+        }
+        if (is_dir($project . '/custom/apps')) {
+            $container->addResource(new DirectoryResource($project . '/custom/apps', '/zx-bus\.json$/'));
+        }
         $cache = (string) $container->getParameter('kernel.cache_dir') . '/zx-bus';
-        foreach (Registry::read($file) as $i => $registration) {
+        foreach (Registry::all($project) as $i => $registration) {
             $hook = $registration['hook'];
             switch ($hook['hook'] ?? null) {
                 case 'cart.process':

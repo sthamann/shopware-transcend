@@ -7,6 +7,7 @@ use Shopware\Core\Framework\DataAbstractionLayer\DefinitionInstanceRegistry;
 use Symfony\Contracts\Service\ResetInterface;
 use Zx\Bus\Wire\Calls;
 use Zx\Bus\Wire\Changes;
+use Zx\Bus\Wire\Lazy;
 use Zx\Bus\Wire\Opaque;
 use Zx\Bus\Wire\Rebuild;
 use Zx\Bus\Wire\ShopPolicy;
@@ -36,7 +37,16 @@ use Zx\Bus\Wire\WireError;
  */
 class Bus implements ResetInterface
 {
-    private const ROUNDS = 6;
+    private const ROUNDS = 10;
+
+    /** a hook's budgetMs is for one round; the whole call, all rounds, has this many times that */
+    private const BUDGET_ROUNDS = 3;
+
+    /** no call sends more than this (the host takes 16 MB) */
+    private const MAX_BYTES = 8 * 1024 * 1024;
+
+    /** after a host did not answer, its hooks are skipped (as failed) this long, so pages do not each wait for it */
+    public const DOWN = 5;
 
     private const INLINE = 4096;
 
@@ -72,12 +82,12 @@ class Bus implements ResetInterface
      * @param \Closure(array, array): ?string|null $check the kind's own check: (roots before, roots after) -> problem
      * @param \Closure(string, list<mixed>): mixed|null $inner runs the decorated service's method
      */
-    public function run(array $registration, array $roots, array $given, Guard $guard, ?\Closure $check = null, ?\Closure $inner = null): Outcome
+    public function run(array $registration, array $roots, array $given, Guard $guard, ?\Closure $check = null, ?\Closure $inner = null, ?array $first = null): Outcome
     {
         if (!$this->client->active($registration['app'])) {
             return new Outcome(false, 'the app is not active', null, [], true);
         }
-        $outcome = $this->attempt($registration, $roots, $given, $guard, $check, $inner);
+        $outcome = $this->attempt($registration, $roots, $given, $guard, $check, $inner, $first);
         if (($registration['hook']['failure'] ?? 'closed') === 'closed') {
             $this->settle($registration, $outcome);
         }
@@ -129,7 +139,7 @@ class Bus implements ResetInterface
     }
 
     /** @see run() */
-    private function attempt(array $registration, array $roots, array $given, Guard $guard, ?\Closure $check, ?\Closure $inner): Outcome
+    private function attempt(array $registration, array $roots, array $given, Guard $guard, ?\Closure $check, ?\Closure $inner, ?array $first = null): Outcome
     {
         $started = hrtime(true);
         $hook = $registration['hook'];
@@ -138,21 +148,25 @@ class Bus implements ResetInterface
         try {
             // 1. trees: what is read first, so that its numbering does not depend on what changes
             $tree = new Tree();
-            $parts = [];
+            $full = [];
             foreach ($given + $roots as $name => $value) {
-                $parts[$name] = (string) json_encode($tree->node($value, [$name]), \JSON_PRESERVE_ZERO_FRACTION | \JSON_UNESCAPED_SLASHES);
+                $full[$name] = $tree->node($value, [$name]);
             }
-            $hashes = array_map('sha1', $parts);
             $all = $given + $roots;
             $id = (string) ($hook['handler'] ?? ($hook['hook'] . ':' . ($hook['service'] ?? '')));
-            $callKey = sha1($id . "\0" . implode("\0", array_map(static fn ($k, $h) => $k . '=' . $h, array_keys($hashes), $hashes)));
+            $callKey = hash("xxh128", $id . "\0" . json_encode($full, \JSON_PRESERVE_ZERO_FRACTION | \JSON_UNESCAPED_SLASHES));
+            // what crosses: the view, with large objects outside the places this hook reads as ghosts
+            $lazy = new Lazy($full, $this->wanted($id), fn (string $class): bool => self::ghostable($class));
+            $parts = array_map(static fn ($v) => (string) json_encode($v, \JSON_PRESERVE_ZERO_FRACTION | \JSON_UNESCAPED_SLASHES), $lazy->view());
+            $hashes = array_map('sha1', $parts);
+            $log['ghosts'] = \count($lazy->ghosts());
             $log['treeMs'] = round((hrtime(true) - $started) / 1e6, 3);
 
             if (isset($this->memo[$callKey])) {
                 $log['memo'] = true;
                 $answer = $this->memo[$callKey];
             } else {
-                $answer = $this->ask($registration, $parts, $hashes, array_keys($roots), $all, $roots, $tree, $inner, $log, $id, $guard);
+                $answer = $this->ask($registration, $parts, $hashes, array_keys($roots), $all, $roots, $tree, $inner, $log, $id, $guard, $lazy, $first);
                 if ($answer['effects'] === []) {
                     $this->memo[$callKey] = ['ops' => $answer['ops'], 'ret' => $answer['ret'], 'effects' => []];
                 }
@@ -164,7 +178,7 @@ class Bus implements ResetInterface
             if ($problem === null && $check !== null && $ops !== []) {
                 $trusted = new Trusted(fn (string $e, ?string $c = null) => $this->definition($e, $c));
                 // a dry run on copies built from the shop's own trees: all of them, as the roots refer to what was read
-                $trees = array_map(static fn (string $json) => json_decode($json, true), $parts);
+                $trees = $full;
                 $before = (new Rebuild($trusted))->roots($trees);
                 $after = (new Rebuild($trusted))->roots($trees);
                 Changes::apply($after, $ops, $trusted);
@@ -206,10 +220,15 @@ class Bus implements ResetInterface
      *
      * @return array{ops: list<array<string, mixed>>, ret: mixed, effects: list<array<string, mixed>>}
      */
-    private function ask(array $registration, array $parts, array $hashes, array $rootNames, array $all, array $roots, Tree $tree, ?\Closure $inner, array &$log, string $id, Guard $guard): array
+    private function ask(array $registration, array $parts, array $hashes, array $rootNames, array $all, array $roots, Tree $tree, ?\Closure $inner, array &$log, string $id, Guard $guard, Lazy $lazy, ?array $first = null): array
     {
         $app = $registration['app'];
         $hook = $registration['hook'];
+        if ($this->isDown($app)) {
+            throw new Failed('the host did not answer a moment ago; not asked again for ' . self::DOWN . ' s');
+        }
+        $budget = (int) ($hook['budgetMs'] ?? 250) * self::BUDGET_ROUNDS;
+        $deadline = hrtime(true) / 1e6 + $budget;
         $supplied = [];
         $learned = $this->learned($id);
         foreach ($learned as $key => $call) {
@@ -219,21 +238,46 @@ class Bus implements ResetInterface
         $asked = [];
         $full = [];
         $answered = [];
+        $nodes = [];
+        $patterns = [];
+        $customer = self::customer($all);
+        $innerFirst = null;
+        if ($first !== null) {
+            $snapshot = new Tree();
+            foreach ($roots as $name => $value) {
+                $snapshot->node($value, [$name]);
+            }
+            $innerFirst = ['method' => $first['method'], 'ret' => $first['result'] === null ? null : (new Tree(null, $snapshot->paths))->node($first['result'], ['return'])];
+        }
         for ($round = 1; $round <= self::ROUNDS + 2; ++$round) {
             $body = '{"hook":' . json_encode($hook, \JSON_UNESCAPED_SLASHES | \JSON_PRESERVE_ZERO_FRACTION) . ',"roots":' . json_encode($rootNames) . ',"parts":{';
-            $first = true;
+            $lead = true;
             foreach ($parts as $name => $json) {
                 $send = isset($full[$name]) || \strlen($json) < self::INLINE || !$this->delivered($app, $hashes[$name]);
                 $log['parts'][$name] = [\strlen($json), $send, substr($hashes[$name], 0, 8)];
-                $body .= ($first ? '' : ',') . json_encode((string) $name) . ':{"h":"' . $hashes[$name] . '"' . ($send ? ',"v":' . $json : '') . '}';
-                $first = false;
+                $body .= ($lead ? '' : ',') . json_encode((string) $name) . ':{"h":"' . $hashes[$name] . '"' . ($send ? ',"v":' . $json : '') . '}';
+                $lead = false;
             }
-            $body .= '},"supplied":' . ($supplied === [] ? '{}' : json_encode($supplied, \JSON_UNESCAPED_SLASHES | \JSON_PRESERVE_ZERO_FRACTION)) . '}';
-            $reply = $this->client->call($app, $registration['url'] . '/bus/call', $body, (int) ($hook['budgetMs'] ?? 250));
+            $body .= '},"supplied":' . ($supplied === [] ? '{}' : json_encode($supplied, \JSON_UNESCAPED_SLASHES | \JSON_PRESERVE_ZERO_FRACTION))
+                . ',"nodes":' . json_encode((object) $nodes, \JSON_UNESCAPED_SLASHES | \JSON_PRESERVE_ZERO_FRACTION)
+                . ($customer !== null ? ',"customer":' . json_encode($customer) : '')
+                . ($innerFirst !== null ? ',"innerFirst":' . json_encode($innerFirst, \JSON_UNESCAPED_SLASHES | \JSON_PRESERVE_ZERO_FRACTION) : '') . '}';
+            if (\strlen($body) > self::MAX_BYTES) {
+                throw new Failed(sprintf('the call would send %d bytes, more than %d', \strlen($body), self::MAX_BYTES));
+            }
+            // one budget for the whole call, all rounds together: a round gets what is left of it
+            $left = (int) floor($deadline - hrtime(true) / 1e6);
+            if ($left < 5) {
+                throw new Failed(sprintf('over the budget of %d ms after %d round(s)', $budget, $round - 1));
+            }
+            $reply = $this->client->call($app, $registration['url'] . '/bus/call', $body, $left);
             ++$log['rounds'];
             $log['bytesOut'] += $reply['bytesOut'];
             $log['bytesIn'] += $reply['bytesIn'];
             if ($reply['error'] !== null) {
+                if ($reply['status'] === 0) {
+                    $this->down($app); // unreachable or too slow: the next requests do not wait for it
+                }
                 throw new Failed('host: ' . $reply['error']);
             }
             $answer = (array) $reply['body'];
@@ -254,7 +298,12 @@ class Bus implements ResetInterface
                 if ($round > self::ROUNDS) {
                     throw new Failed('the host still needs answers after ' . self::ROUNDS . ' rounds');
                 }
+                $ghosts = [];
                 foreach ((array) $answer['need'] as $key => $need) {
+                    if (($need['kind'] ?? '') === 'node') {
+                        $ghosts[] = (int) $need['id'];
+                        continue;
+                    }
                     $log['needs']++;
                     if (($need['kind'] ?? 'api') === 'inner') {
                         $log['asked'][] = substr((string) $key, 0, 8) . ' inner ' . ($need['method'] ?? '');
@@ -266,16 +315,109 @@ class Bus implements ResetInterface
                         $log['asked'][] = substr((string) $key, 0, 8) . ' ' . ($call['method'] ?? '') . ' ' . ($call['path'] ?? '');
                     }
                 }
+                if ($ghosts !== []) {
+                    [$expanded, $found] = $lazy->expand($ghosts);
+                    $nodes += $expanded;
+                    foreach ($found as $pattern) {
+                        $patterns[implode('/', $pattern)] = $pattern;
+                    }
+                    $log['nodes'] = ($log['nodes'] ?? 0) + \count($expanded);
+                }
                 continue;
             }
             if (!isset($answer['ops'])) {
                 throw new Failed('the host gave no answer the bus understands');
             }
+            if ($innerFirst !== null && !\in_array('inner-first', (array) ($answer['used'] ?? []), true)) {
+                // the shop ran the inner service for a call the plugin did not make: its answer cannot stand
+                throw new Failed('the plugin did not begin with its inner service, as the logic graph said');
+            }
             $this->learn($id, $asked, $learned, array_flip(array_map('strval', (array) ($answer['used'] ?? []))));
+            $this->learnWanted($id, $patterns);
 
             return ['ops' => (array) $answer['ops'], 'ret' => $answer['ret'] ?? null, 'effects' => (array) ($answer['effects'] ?? [])];
         }
         throw new Failed('the host did not take the trees');
+    }
+
+    private function down(string $app): void
+    {
+        if ($this->cache !== null) {
+            $this->cache->save($this->cache->getItem('zx_bus_down_' . sha1($app))->set(time())->expiresAfter(self::DOWN));
+        }
+    }
+
+    private function isDown(string $app): bool
+    {
+        return $this->cache !== null && $this->cache->getItem('zx_bus_down_' . sha1($app))->isHit();
+    }
+
+    /** @return list<list<string>> places this hook read in earlier calls: sent whole (Lazy) */
+    private function wanted(string $id): array
+    {
+        $item = $this->cache?->getItem('zx_bus_wanted_' . sha1($id));
+
+        return $item !== null && $item->isHit() ? array_values(array_column((array) $item->get(), 'p')) : [];
+    }
+
+    /** @param array<string, list<string>> $patterns */
+    private function learnWanted(string $id, array $patterns): void
+    {
+        if ($patterns === [] || $this->cache === null) {
+            return;
+        }
+        $item = $this->cache->getItem('zx_bus_wanted_' . sha1($id));
+        $all = $item->isHit() ? (array) $item->get() : [];
+        foreach ($patterns as $key => $pattern) {
+            $all[$key] = ['p' => $pattern, 'n' => ($all[$key]['n'] ?? 0) + 1];
+        }
+        if (\count($all) > 64) {
+            uasort($all, static fn ($a, $b) => $b['n'] <=> $a['n']);
+            $all = \array_slice($all, 0, 64, true);
+        }
+        $this->cache->save($item->set($all));
+    }
+
+    /** @var array<string, bool> */
+    private static array $ghostable = [];
+
+    /** Can the host stand in for an object of this class lazily (a subclass that fills itself)? */
+    private static function ghostable(string $class): bool
+    {
+        if (!isset(self::$ghostable[$class])) {
+            $ok = class_exists($class);
+            if ($ok) {
+                $r = new \ReflectionClass($class);
+                $ok = !$r->isFinal() && !$r->isAbstract() && !(\PHP_VERSION_ID < 80300 && $r->isReadOnly()) && !$r->hasMethod('__destruct');
+                for ($c = $r; $ok && $c !== false; $c = $c->getParentClass()) {
+                    $ok = !$c->isInternal();
+                }
+            }
+            self::$ghostable[$class] = $ok;
+        }
+
+        return self::$ghostable[$class];
+    }
+
+    /**
+     * The customer of the request, for Store API calls of the plugin: named along, as the host may not
+     * have the context's sales channel.
+     *
+     * @param array<string, mixed> $all
+     *
+     * @return array{accessKey: string, token: string}|null
+     */
+    private static function customer(array $all): ?array
+    {
+        foreach ($all as $value) {
+            $context = $value instanceof \Shopware\Core\System\SalesChannel\SalesChannelContext ? $value
+                : (\is_object($value) && method_exists($value, 'getSalesChannelContext') ? $value->getSalesChannelContext() : null);
+            if ($context instanceof \Shopware\Core\System\SalesChannel\SalesChannelContext) {
+                return ['accessKey' => $context->getSalesChannel()->getAccessKey(), 'token' => $context->getToken()];
+            }
+        }
+
+        return null;
     }
 
     /** Has the host taken this tree before? Remembered across requests, so that a large tree is sent once. */
