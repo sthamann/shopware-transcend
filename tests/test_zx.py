@@ -2871,3 +2871,72 @@ class S implements EventSubscriberInterface {
                                  b"use Shopware\\Core\\System\\SystemConfig\\SystemConfigService;\n"
                                  b"class Page { public function __construct(private ProductReviewLoader $reviews, SystemConfigService $config) {} }\n"}
         self.assertEqual(hostgen.service_reads(files), ["language:read", "locale:read", "product:read", "product_review:read"])
+
+
+class PaymentAndCmsPlugins(unittest.TestCase):
+    """What the payment, CMS, tax and surcharge plugins of the second round needed (Mollie, PayPal,
+    Adyen, OpenBlogware, an order surcharge plugin, a tax provider)."""
+
+    plugin = staticmethod(MorePlugins.plugin)
+
+    def events(self, php, xml=b'<service id="Acme\\X\\S"><tag name="kernel.event_subscriber"/></service>', extra=None):
+        files = self.plugin({"src/Resources/config/services.xml": b'<?xml version="1.0"?>\n<container xmlns="http://symfony.com/schema/dic/services"><services>'
+                                                                  + xml + b'</services></container>', "src/S.php": php, **(extra or {})})
+        found = [n.config["events"] for n in decompile(files, "x").nodes.values() if n.config.get("events")]
+        return [e["event"] for e in found[0]] if found else []
+
+    def test_event_names_of_extension_points_static_methods_and_class_constants(self):
+        php = b"""<?php
+namespace Acme\\X;
+use Shopware\\Core\\Framework\\Extensions\\ExtensionDispatcher;
+use Shopware\\Core\\Content\\Cms\\Extension\\CmsSlotsDataResolveExtension;
+use Symfony\\Component\\EventDispatcher\\EventSubscriberInterface;
+class S implements EventSubscriberInterface {
+    public const OWN = Filter::class;
+    public static function getSubscribedEvents(): array {
+        return [ExtensionDispatcher::post(CmsSlotsDataResolveExtension::NAME) => 'a', self::OWN => 'b',
+                'subscription.' . Filter::class => 'c', Action::getName() => 'd'];
+    }
+}
+"""
+        action = b"<?php\nnamespace Acme\\X;\nclass Action { public static function getName(): string { return 'action.acme.ship'; } }\n"
+        self.assertEqual(self.events(php, extra={"src/Action.php": action}),
+                         ["cms-slots-data.resolve.post", "Acme\\X\\Filter", "subscription.Acme\\X\\Filter", "action.acme.ship"])
+
+    def test_services_of_a_yaml_prototype_and_the_attributes_of_autoconfigure_tag(self):
+        files = {"src/Resources/config/services.yaml": b"services:\n    _defaults:\n        autoconfigure: true\n\n"
+                                                       b"    Acme\\X\\:\n        resource: '../../'\n"}
+        analysis = {"classes": {"Acme\\X\\Refund": {"kind": "class", "attributes": [{
+            "name": "Symfony\\Component\\DependencyInjection\\Attribute\\AutoconfigureTag",
+            "args": ["flow.action", {"array": ["action.acme.refund", 900], "keys": ["key", "priority"]}]}]}}}
+        tag = logic._autoconfigured({}, analysis, files)["Acme\\X\\Refund"]["tags"][0]
+        self.assertEqual((tag["name"], tag["priority"], tag["attrs"]), ("flow.action", 900, {"key": "action.acme.refund"}))
+
+    def test_service_files_imported_by_services_xml_and_named_arguments(self):
+        head = b'<?xml version="1.0"?>\n<container xmlns="http://symfony.com/schema/dic/services">'
+        files = self.plugin({
+            "src/Resources/config/services.xml": head + b'<imports><import resource="services/*.xml"/></imports></container>',
+            "src/Resources/config/services/repositories.xml": head + b'<services><service id="Acme\\X\\Repo">'
+                b'<argument key="$repository" type="service" id="acme_attempt.repository"/></service></services></container>',
+            "src/Repo.php": b"<?php\nnamespace Acme\\X;\nuse Shopware\\Core\\Framework\\DataAbstractionLayer\\EntityRepository;\n"
+                            b"class Repo { public function __construct(private EntityRepository $repository) {} }\n"})
+        services = logic._services(decompile(files, "x"))
+        self.assertEqual(services["Acme\\X\\Repo"]["named"], {"repository": "acme_attempt.repository"})
+        reader = logic.Reader({"classes": {"Acme\\X\\Repo": {"methods": {"__construct": {"params": {"repository": {}}}}}}}, services, {})
+        self.assertEqual(reader.repository_entity("Acme\\X\\Repo", "repository"), "acme_attempt")
+
+    def test_a_config_component_of_the_plugin_that_only_shows_something_is_left_out(self):
+        from zx.cloud import app_config
+        out = app_config(b'<config><card><title>Info</title><component name="acme-info"><name>info</name></component></card>'
+                         b'<card><title>B</title><component name="acme-picker"><name>pick</name><label>Pick</label></component></card></config>').decode()
+        self.assertNotIn("acme-info", out)
+        self.assertNotIn("<title>Info</title>", out)
+        self.assertIn('<input-field type="text"><name>pick</name><label>Pick</label></input-field>', out)
+
+    def test_the_line_item_types_a_plugin_brings(self):
+        analysis = {"classes": {
+            "Acme\\X\\FeeItem": {"kind": "class", "extends": "Shopware\\Core\\Checkout\\Cart\\LineItem\\LineItem", "constants": {"TYPE": "acme-fee"}},
+            "Acme\\X\\Processor": {"kind": "class", "constants": {"SURCHARGE_LINE_ITEM_TYPE": "acme-surcharge", "OTHER": "x"}},
+            "Acme\\X\\Fake": {"kind": "class", "extends": "Shopware\\Core\\Checkout\\Cart\\LineItem\\LineItem", "constants": {"TYPE": "product"}},
+        }}
+        self.assertEqual(logic._own_line_item_types(analysis, logic._constants(analysis)), ["acme-fee", "acme-surcharge"])

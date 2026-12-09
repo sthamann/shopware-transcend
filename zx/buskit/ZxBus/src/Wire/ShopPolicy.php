@@ -2,27 +2,17 @@
 
 namespace Zx\Bus\Wire;
 
-use Shopware\Core\Framework\DataAbstractionLayer\Entity;
-use Shopware\Core\Framework\DataAbstractionLayer\EntityCollection;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityDefinition;
-use Shopware\Core\Framework\Struct\Collection;
 use Shopware\Core\Framework\Struct\Struct;
 
 /**
  * What the shop builds from a host's tree. The host runs code the shop does not trust, so only data
  * classes are built: Shopware's structs (entities, collections, prices, line items, errors) and dates.
  * No other class of the shop, whatever its constructor or destructor does. A class the shop does not
- * have (the plugin's own) becomes the nearest of Foreign*.
+ * have (the plugin's own) becomes the nearest one it has: see ForeignOf.
  */
 final class ShopPolicy implements Policy
 {
-    private const FOREIGN = [
-        EntityCollection::class => ForeignEntityCollection::class,
-        Collection::class => ForeignCollection::class,
-        Entity::class => ForeignEntity::class,
-        Struct::class => ForeignStruct::class,
-    ];
-
     /** @param \Closure(string, ?string): ?EntityDefinition $definitions */
     public function __construct(private readonly \Closure $definitions)
     {
@@ -40,12 +30,7 @@ final class ShopPolicy implements Policy
 
             return $class;
         }
-        foreach (self::FOREIGN as $base => $foreign) {
-            if (\in_array($base, $types, true)) {
-                return $foreign;
-            }
-        }
-        throw WireError::at($path, $class . ' is unknown in the shop and no struct');
+        return ForeignOf::nearest($types) ?? throw WireError::at($path, $class . ' is unknown in the shop and no struct');
     }
 
     /**

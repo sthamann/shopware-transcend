@@ -598,6 +598,16 @@ def _kebab(name):
     return _snake(name).replace("_", "-")
 
 
+def _normpath(path):
+    out = []
+    for part in path.split("/"):
+        if part == "..":
+            out and out.pop()
+        elif part not in ("", "."):
+            out.append(part)
+    return "/".join(out)
+
+
 def _make_service(graph, entry, tag, cfg):
     cls = (cfg.get("class") or cfg.get("id") or "service").lstrip("\\")
     nid = "php:" + cls
@@ -641,6 +651,22 @@ def _lift_plugin(ctx):
     g.meta["resources"] = res
 
     ctx.lift_xml(res + "config/services.xml", schemas.SERVICES, _make_service)
+    # files services.xml imports (`<import resource="services/repositories.xml"/>`, globs too), and theirs
+    todo, done = [res + "config/services.xml"], set()
+    while todo:
+        path = todo.pop(0)
+        if path in done or path not in ctx.files:
+            continue
+        done.add(path)
+        base = path.rsplit("/", 1)[0]
+        for ref in re.findall(r"<import\b[^>]*\bresource=\"([^\"]+)\"", ctx.text(path)):
+            if not ref.endswith(".xml") or ref.startswith(("/", "@")):
+                continue
+            pattern = re.compile("^" + re.escape(_normpath(base + "/" + ref)).replace("\\*\\*/", "(?:.*/)?").replace("\\*", "[^/]*") + "$")
+            for found in sorted(p for p in ctx.files if pattern.match(p)):
+                if found not in done:
+                    ctx.lift_xml(found, schemas.SERVICES, _make_service)
+                    todo.append(found)
 
     index, scanned = {}, []
     for path in sorted(ctx.left):
@@ -669,20 +695,25 @@ def _lift_plugin(ctx):
         grew = False
         for fq, (_, cls, pf) in index.items():
             for k, v in cls.consts.items():
-                if fq + "::" + k in consts or not (isinstance(v, dict) and "$concat" in v):
+                if fq + "::" + k in consts or not (isinstance(v, dict) and ("$concat" in v or "$const" in v)):
                     continue
                 out = []
-                for part in v["$concat"]:
+                for part in v["$concat"] if "$concat" in v else [v]:
                     if isinstance(part, (str, int)):
                         out.append(str(part))
                         continue
                     c = const_name(part) or ""
                     holder, _, member = c.rpartition("::")
-                    ref = (fq if holder.lower() in ("self", "static") else pf.resolve(holder)) + "::" + member
-                    if ref not in consts:
+                    owner = fq if holder.lower() in ("self", "static") else pf.resolve(holder)
+                    if member == "class":
+                        out.append(owner.lstrip("\\"))     # `X::class`: the class's name, as Symfony names its event
+                        continue
+                    ref = owner + "::" + member
+                    known = (sw.symbols().get("eventConstants") or {}).get(ref)
+                    if ref not in consts and not isinstance(known, str):
                         out = None
                         break
-                    out.append(consts[ref])
+                    out.append(consts.get(ref, known))
                 if out is not None:
                     consts[fq + "::" + k] = "".join(out)
                     grew = True
@@ -972,7 +1003,7 @@ def _events(cls, pf, consts, index=None):
     val = phpscan.returned_value(method) if method else None
     if isinstance(val, Arr):
         for key, v in val:
-            name, via = _event_name(key, cls, owner_pf, consts, owner)
+            name, via = _event_name(key, cls, owner_pf, consts, owner, index)
             handlers = []
             if isinstance(v, str):
                 handlers = [(v, 0)]
@@ -1003,12 +1034,14 @@ def _events(cls, pf, consts, index=None):
     return out
 
 
-def _event_name(key, cls, pf, consts, owner=None):
+def _event_name(key, cls, pf, consts, owner=None, index=None):
     """-> (event name, how it was established). `static::` is `cls`, `self::` the class that wrote the
     expression (`owner`, a parent of `cls` or `cls` itself)."""
     owner = owner or cls
     if isinstance(key, str):
         return key, "literal"
+    if isinstance(key, dict) and "$expr" in key:
+        return _event_call(key["$expr"], cls, pf, consts, owner, index)
     if isinstance(key, dict) and "$concat" in key:
         # `Definition::ENTITY_NAME . '.written'`: each part a literal or a constant that resolves to one
         out = []
@@ -1016,7 +1049,12 @@ def _event_name(key, cls, pf, consts, owner=None):
             if isinstance(part, (str, int)):
                 out.append(str(part))
                 continue
-            name, via = _event_name(part, cls, pf, consts, owner)
+            name, via = _event_name(part, cls, pf, consts, owner, index)
+            if name.startswith("class:") or via == "known-class":
+                c = const_name(part) or ""
+                if c.endswith("::class"):           # `'subscription.' . X::class`: the class's own name
+                    h = c[:-len("::class")]
+                    name, via = (cls.fqcn if h.lower() == "static" else owner.fqcn if h.lower() == "self" else pf.resolve(h)).lstrip("\\"), "literal"
             if via not in ("literal", "constant", "known-constant", "shopware-constant", "inferred-constant") or name.startswith(("class:", "const:")) or name == "?":
                 name = _entity_constant(part, cls, pf)
                 if name is None:
@@ -1048,6 +1086,37 @@ def _event_name(key, cls, pf, consts, owner=None):
             if base.endswith(suffix):
                 return base[:-len(suffix)] + suffix.replace("_", "."), "inferred-constant"
     return "const:%s::%s" % (fq, member), "symbolic"
+
+
+_CALL = re.compile(r"^\\?\s*([\\\w]+(?:\s*\\\s*\w+)*)\s*::\s*(\w+)\s*\(\s*(.*?)\s*\)$")
+
+
+def _event_call(text, cls, pf, consts, owner, index):
+    """An event named by a call: `ExtensionDispatcher::post(X::NAME)` (Shopware's extension points:
+    the extension's name and `.pre`, `.post` or `.error`), or a static method of the plugin that
+    returns a literal (`self::getName()` of a flow action)."""
+    m = _CALL.match(text.strip())
+    if not m:
+        return "?", "dynamic"
+    holder, method, arg = m.group(1).replace(" ", ""), m.group(2), m.group(3).replace(" ", "")
+    fq = cls.fqcn if holder.lower() == "static" else owner.fqcn if holder.lower() == "self" else pf.resolve(holder)
+    if fq.split("\\")[-1] == "ExtensionDispatcher" and method in ("pre", "post", "error"):
+        if "::" not in arg:
+            return "?", "dynamic"
+        name, via = _event_name({"$const": arg}, cls, pf, consts, owner, index)
+        if name == "?" or name.startswith(("class:", "const:")):
+            return "?", "dynamic"
+        return name + "." + method, "extension-point"
+    target = cls if fq == cls.fqcn else owner if fq == owner.fqcn else (index or {}).get(fq, (None, None, None))[1]
+    seen = set()
+    while target is not None and method not in target.methods and target.extends and target.fqcn not in seen:
+        seen.add(target.fqcn)
+        target = (index or {}).get(target.extends[0].lstrip("\\"), (None, None, None))[1]
+    if target is not None and method in target.methods and not arg:
+        val = phpscan.returned_value(target.methods[method])
+        if isinstance(val, str):
+            return val, "method"
+    return "?", "dynamic"
 
 
 def _entity_constant(part, cls, pf):

@@ -34,7 +34,8 @@ use Zx\Bus\Wire\WireError;
 require $argv[1] ?? 'vendor/autoload.php';
 spl_autoload_register(static function (string $class): void {
     if (str_starts_with($class, 'Zx\\Bus\\')) {
-        require __DIR__ . '/../ZxBus/src/' . str_replace('\\', '/', substr($class, 7)) . '.php';
+        $file = __DIR__ . '/../ZxBus/src/' . str_replace('\\', '/', substr($class, 7)) . '.php';
+        is_file($file) && require $file;
     }
 });
 
@@ -145,6 +146,16 @@ $node = ['o' => 'Vendor\\Plugin\\Teaser', 'id' => 1, 'p' => ['names' => ['l' => 
     's' => ['Shopware\\Core\\Framework\\Struct\\Struct']];
 $built = (new Rebuild(new ShopPolicy($none)))->value($node, ['x']);
 check('a class of the plugin arrives as a Foreign stand-in', $built instanceof Foreign && $built->getNames() === ['A', 'B'] && $built->jsonSerialize()['apiAlias'] === 'teaser', $built::class);
+// a line item of the plugin's own class: a real LineItem in the shop, the plugin's class kept, stored and read back
+$node = ['o' => 'Vendor\\Plugin\\SurchargeLineItem', 'id' => 1, 'p' => ['id' => 'fee', 'type' => 'fee', 'quantity' => 1, 'icon' => 'box'],
+    's' => [LineItem::class, 'Shopware\\Core\\Framework\\Struct\\Struct']];
+$built = (new Rebuild(new ShopPolicy($none)))->value($node, ['x']);
+$again = unserialize(serialize($built));
+check('a plugin\'s LineItem arrives as a LineItem', $built instanceof LineItem && $built instanceof Foreign && $built->getId() === 'fee' && $built->icon === 'box'
+    && $built->zxClass() === 'Vendor\\Plugin\\SurchargeLineItem', $built::class);
+check('a plugin\'s LineItem is stored and read back', $again instanceof LineItem && $again->getId() === 'fee' && $again->icon === 'box');
+$items = new \Shopware\Core\Checkout\Cart\LineItem\LineItemCollection([$built]);
+check('the dry run builds it too', (new Rebuild($trusted))->value($node, ['x']) instanceof LineItem && $items->has('fee'));
 try {
     (new Rebuild(new ShopPolicy($none)))->value(['o' => 'Symfony\\Component\\Process\\Process', 'id' => 1, 'p' => []], ['x']);
     check('the shop builds no class that is not a struct', false);
@@ -287,16 +298,25 @@ $invariantCases = [
     'more off than the goods are worth' => [false, static fn (Cart $c) => $c->add(discount('d', LineItem::DISCOUNT_LINE_ITEM, -150.0, new AbsolutePriceDefinition(-150)))],
     'more than the percentage allows'   => [false, static fn (Cart $c) => $c->add(discount('d', LineItem::DISCOUNT_LINE_ITEM, -20.0, new PercentagePriceDefinition(-5)))],
     'a tax rate the cart does not have' => [false, static fn (Cart $c) => $c->add(discount('d', LineItem::DISCOUNT_LINE_ITEM, -5.0, new PercentagePriceDefinition(-5), 7.0))],
+    'the app\'s own surcharge'          => [true,  static fn (Cart $c) => $c->add(discount('fee', 'surcharge', 4.9, new AbsolutePriceDefinition(4.9)))],
+    'a surcharge of another type'       => [false, static fn (Cart $c) => $c->add(discount('fee', 'other-fee', 4.9, new AbsolutePriceDefinition(4.9)))],
+    'its own type marked as a good'     => [false, static function (Cart $c): void {
+        $item = discount('fee', 'surcharge', 4.9, new AbsolutePriceDefinition(4.9));
+        $item->setGood(true);
+        $c->add($item);
+    }],
+    'its own type as product'           => [false, static fn (Cart $c) => $c->add(discount('p', LineItem::PRODUCT_LINE_ITEM_TYPE, 1.0, null)), ['product']],
     'a negative cart, item by item'     => [false, static function (Cart $c): void {
         $c->add(discount('d1', LineItem::DISCOUNT_LINE_ITEM, -60.0, new AbsolutePriceDefinition(-60)));
         $c->add(discount('d2', LineItem::CREDIT_LINE_ITEM_TYPE, -60.0, new AbsolutePriceDefinition(-60)));
     }],
 ];
-foreach ($invariantCases as $name => [$accepted, $change]) {
+foreach ($invariantCases as $name => $case) {
+    [$accepted, $change] = $case;
     $before = cart();
     $after = unserialize(serialize($before)); // the dry run's two copies of one cart
     $change($after);
-    $problem = (new CartInvariants())->check(['toCalculate' => $before], ['toCalculate' => $after]);
+    $problem = (new CartInvariants())->check(['toCalculate' => $before], ['toCalculate' => $after], $case[2] ?? ['surcharge']);
     check('cart: ' . $name . ($accepted ? ' is taken' : ' is refused'), ($problem === null) === $accepted, (string) $problem);
 }
 

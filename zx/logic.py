@@ -280,6 +280,10 @@ class Reader(object):
         params = list((ctor.get("params") or {}).keys())
         svc = self.services.get(cls) or {}
         args = svc.get("args") or []
+        named = (svc.get("named") or {}).get(prop)
+        if isinstance(named, str) and named.endswith(".repository"):
+            ent = named[:-len(".repository")]
+            return ent[len("sales_channel."):] if ent.startswith("sales_channel.") else ent
         if prop in params:
             i = params.index(prop)
             if i < len(args) and isinstance(args[i], str) and args[i].endswith(".repository"):
@@ -472,9 +476,13 @@ def _services(graph):
         di = n.config.get("di") or {}
         if not cls or not (svc or di):
             continue
-        args = []
+        args, named = [], {}
         for a in (svc.get("argument") if isinstance(svc.get("argument"), list) else [svc.get("argument")] if svc.get("argument") else []):
-            args.append(a.get("@id") if isinstance(a, dict) and a.get("@type") == "service" else None)
+            ref = a.get("@id") if isinstance(a, dict) and a.get("@type") == "service" else None
+            if isinstance(a, dict) and isinstance(a.get("@key"), str) and a["@key"].startswith("$"):
+                named[a["@key"][1:]] = ref         # `<argument key="$repository" .../>`: by the parameter's name
+                continue
+            args.append(ref)
         if not args and di.get("refs"):
             args = list(di.get("refs"))
         tags = []
@@ -487,7 +495,7 @@ def _services(graph):
                 tags.append({"name": t, "priority": 0})
         for t in di.get("tags") or []:
             tags.append({"name": t if isinstance(t, str) else t.get("name"), "priority": 0 if isinstance(t, str) else int(t.get("priority") or 0)})
-        out[cls] = {"id": svc.get("id") or di.get("id") or cls, "args": args, "tags": tags, "node": n.id,
+        out[cls] = {"id": svc.get("id") or di.get("id") or cls, "args": args, "named": named, "tags": tags, "node": n.id,
                     "decorates": n.config.get("decorates")}
     return out
 
@@ -526,6 +534,27 @@ AUTOCONFIGURE = {
 }
 _PROTOTYPE_XML = re.compile(r"<prototype\b[^>]*\bnamespace=\"([^\"]+)\"")
 _PROTOTYPE_PHP = re.compile(r"->load\(\s*['\"]([^'\"]+)['\"]")
+_PROTOTYPE_YAML = re.compile(r"^\s+['\"]?([A-Za-z_][\w\\]*\\)['\"]?\s*:\s*\n\s+resource\s*:", re.M)
+
+
+# line item types of Shopware itself: no app adds one of these as its own
+_SHOP_LINE_ITEM_TYPES = {"product", "credit", "custom", "promotion", "discount", "container", "quantity"}
+
+
+def _own_line_item_types(analysis, consts):
+    """The line item types the plugin brings: the TYPE of its own LineItem classes and its constants named
+    for a line item type (`LINE_ITEM_TYPE`, `COD_FEE_LINE_ITEM_TYPE`). The shop lets an app add, change and
+    remove those (CartInvariants), and no other."""
+    out = set()
+    for cls, info in (analysis.get("classes") or {}).items():
+        if "Shopware\\Core\\Checkout\\Cart\\LineItem\\LineItem" in _ancestors(cls, analysis):
+            value = consts.get(cls + "::TYPE")
+            if isinstance(value, str):
+                out.add(value)
+        for name, value in (info.get("constants") or {}).items():
+            if isinstance(value, str) and re.search(r"LINE_?ITEM_?TYPE$", name):
+                out.add(value)
+    return sorted(t for t in out if t and t not in _SHOP_LINE_ITEM_TYPES and re.match(r"^[\w.-]+$", t))
 
 
 def _ancestors(cls, analysis):
@@ -549,27 +578,35 @@ def _autoconfigured(services, analysis, files):
     texts = [b.decode("utf-8", "replace") for p, b in files.items() if "/Resources/config/" in p and p.endswith((".xml", ".php", ".yaml", ".yml"))]
     if not any("autoconfigure" in t for t in texts):
         return services
-    prefixes = [m.group(1).replace("\\\\", "\\").rstrip("\\") + "\\" for t in texts for rx in (_PROTOTYPE_XML, _PROTOTYPE_PHP) for m in rx.finditer(t)]
+    prefixes = [m.group(1).replace("\\\\", "\\").rstrip("\\") + "\\" for t in texts for rx in (_PROTOTYPE_XML, _PROTOTYPE_PHP, _PROTOTYPE_YAML) for m in rx.finditer(t)]
     for cls, info in (analysis.get("classes") or {}).items():
         if info.get("kind") != "class" or info.get("abstract"):
             continue
         if cls not in services and not any(cls.startswith(p) for p in prefixes):
             continue
-        tags = [AUTOCONFIGURE[t] for t in _ancestors(cls, analysis) if t in AUTOCONFIGURE]
+        tags = [(AUTOCONFIGURE[t], {}) for t in _ancestors(cls, analysis) if t in AUTOCONFIGURE]
         for attr in info.get("attributes") or []:
             if str(attr.get("name", "")).split("\\")[-1] == "AutoconfigureTag":
                 args = attr.get("args") or {}
                 args = dict(enumerate(args)) if isinstance(args, list) else args
                 name = args.get("name", args.get("0", args.get(0)))
+                extra = args.get("attributes", args.get("1", args.get(1)))
+                try:
+                    extra = _literal_value(extra, {}) if isinstance(extra, dict) else {}
+                except KeyError:
+                    extra = {}
                 if isinstance(name, str):
-                    tags.append(name)
+                    # the attribute's tag replaces the one of the same name the type would give
+                    tags = [t for t in tags if t[0] != name] + [(name, extra if isinstance(extra, dict) else {})]
         if not tags and cls not in services:
             continue
         svc = services.setdefault(cls, {"id": cls, "args": [], "tags": [], "node": None, "decorates": None, "autoconfigured": True})
         have = set(t["name"] for t in svc["tags"])
-        for tag in tags:
+        for tag, extra in tags:
             if tag not in have:
-                svc["tags"].append({"name": tag, "priority": 0, "attrs": {}})
+                attrs = {k: v for k, v in extra.items() if k != "priority"}
+                prio = extra.get("priority") if isinstance(extra.get("priority"), int) else 0
+                svc["tags"].append({"name": tag, "priority": prio, "attrs": attrs})
                 have.add(tag)
     return services
 
@@ -830,6 +867,9 @@ def _rule_meta(cls, analysis, consts):
     name = (info.get("constants") or {}).get("RULE_NAME")
     if not isinstance(name, str):
         name = consts.get(cls + "::RULE_NAME")
+    if not isinstance(name, str):
+        # a rule that names itself by getName() (Rule::getName returns RULE_NAME; a subclass may say it)
+        name = _constant_methods(cls, analysis, consts).get("getName")
     props = {k: v for k, v in (info.get("properties") or {}).items() if not k.startswith("_")}
     return name, props
 
@@ -1053,6 +1093,11 @@ def build(graph, files, analysis=None):
                 h["placement"] = "host"
                 host_local.append({"handler": h["id"], "reason": "%s happens around the plugin's commands and jobs, which run in the host" % event})
                 continue
+            if event.replace("class:", "", 1) in (analysis.get("classes") or {}):
+                # an event class of the plugin's own: the plugin dispatches it, in the host
+                h["placement"] = "host"
+                host_local.append({"handler": h["id"], "reason": "%s is the plugin's own event, dispatched by its own code in the host" % event.replace("class:", "", 1)})
+                continue
             if event.startswith("kernel."):
                 where, why, guards = _kernel_placement(ep, analysis, own_routes, own_paths)
                 h["guards"] = guards
@@ -1082,6 +1127,7 @@ def build(graph, files, analysis=None):
             if kind == "cart.process":
                 own = set(w.get("key") for w in h["writes"] if w["what"] == "cart-data")
                 reg["collect"] = bool(ep.get("collector"))
+                reg["types"] = _own_line_item_types(analysis, consts)
                 reg["data"] = any(r["what"] == "cart-data" and r.get("key") not in own for r in h["reads"])
             elif kind == "event.sync":
                 event = str(ep.get("event") or "")
@@ -1134,7 +1180,11 @@ def build(graph, files, analysis=None):
             elif kind == "twig.call":
                 reg.update(_twig_callables(ep["class"], analysis, findings, h["id"]))
                 if not (reg["filters"] or reg["functions"] or reg["tests"]):
-                    unserved.append({"hook": kind, "handler": h["id"], "reason": "no filter, function or test could be read"})
+                    own = set((((analysis.get("classes") or {}).get(ep["class"]) or {}).get("methods") or {}))
+                    compiles = sorted(own & {"getNodeVisitors", "getTokenParsers", "getOperators"})
+                    unserved.append({"hook": kind, "handler": h["id"], "reason":
+                                     "it changes how Twig compiles templates (%s), which the shop does itself; a node visitor or tag cannot be asked per call" % ", ".join(compiles)
+                                     if compiles else "no filter, function or test could be read"})
                     continue
             elif kind == "route.call":
                 reg["route"] = ep.get("route")

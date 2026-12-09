@@ -115,7 +115,11 @@ final class Tree
                 $props[$key] = $this->node($v, [...$path, $key]);
             }
 
-            return ['o' => $value->zxClass(), 'p' => $props, 'id' => $id];
+            // what it is built on, for a receiver that does not have the plugin's class either (another app's host)
+            $types = array_values(array_filter(array_merge(class_parents($value), class_implements($value)),
+                static fn (string $t) => !str_starts_with($t, 'Zx\\Bus\\')));
+
+            return ['o' => $value->zxClass(), 'p' => $props, 'id' => $id, 's' => $types];
         }
         $props = [];
         foreach (Classes::carried($value) as $key => $p) {

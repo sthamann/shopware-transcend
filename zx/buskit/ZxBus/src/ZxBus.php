@@ -28,6 +28,8 @@ class ZxBus extends Plugin
         if ($container === null) {
             return;
         }
+        // objects of the apps' classes in a stored cart (Of\LineItem, ...): defined when read back
+        Wire\ForeignOf::register();
         // stand-ins of the apps' plugin classes, found by name (a rule in a stored payload, a tax provider)
         $file = $container->hasParameter('zx_bus.standins_file') ? (string) $container->getParameter('zx_bus.standins_file') : '';
         $map = is_file($file) ? (array) require $file : [];

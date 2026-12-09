@@ -177,6 +177,9 @@ CONFIG_FIELDS = {
     "sw-single-select": "single-select", "sw-multi-select": "multi-select", "sw-select-field": "single-select",
 }
 _COMPONENT = re.compile(r'<component\b([^>]*?)\bname="(sw-[a-z-]+)"([^>]*)>(.*?)</component>', re.S)
+# a component of the plugin's own administration (an info box at the top of its settings)
+_OWN_COMPONENT = re.compile(r'\s*<component\b[^>]*?\bname="((?!sw-)[a-z][a-z0-9-]*)"[^>]*>(.*?)</component>', re.S)
+_EMPTY_CARD = re.compile(r'\s*<card\b[^>]*>(?:\s*<title\b[^>]*>[^<]*</title>)*\s*</card>', re.S)
 
 
 def app_config(data):
@@ -197,7 +200,17 @@ def app_config(data):
         body = re.sub(r"\s*<numberType>[^<]*</numberType>", "", body)
         return '<input-field%s type="%s"%s>%s</input-field>' % (m.group(1).rstrip(), kind, m.group(3), body)
 
+    def own(m):
+        # only a name: it shows something and keeps no value; the plugin's own administration bundle,
+        # which the shop loads with the bus, has the component, but an app's configuration may not name it
+        if re.sub(r"\s*<name>[^<]*</name>\s*", "", m.group(2)).strip() == "":
+            return ""
+        body = re.sub(r"\s*<(?:bordered|componentName)>[^<]*</(?:bordered|componentName)>", "", m.group(2))
+        return '\n            <input-field type="text">%s</input-field>' % body
+
     out = _COMPONENT.sub(swap, text)
+    out = _OWN_COMPONENT.sub(own, out)
+    out = _EMPTY_CARD.sub("", out)
     return out.encode("utf-8") if out != text else data
 
 
@@ -311,6 +324,8 @@ def project(g, backend="https://app-backend.invalid"):
                 config_done = True
                 dst = "Resources/config/config.xml"
                 data = app_config(compiled[src])
+                if not re.search(rb"<(?:card|tab)\b", data):
+                    continue                      # nothing left that keeps a value: no configuration
                 try:
                     entry = liftxml.lift(app, dst, data, schemas.CONFIG)
                     entry["blob"] = app.put_blob(data)
@@ -319,15 +334,17 @@ def project(g, backend="https://app-backend.invalid"):
                     holder = app.add("residual", "declarative", "config", {})
                     app.files[dst] = {"blob": app.put_blob(data), "mode": "carried", "node": holder.id}
             used = set(comp.get("component") for comp in aslist(c.get("component")) if isinstance(comp, dict))
-            foreign = sorted(x for x in used if x not in sw.symbols()["configComponents"] and x not in CONFIG_FIELDS)
+            foreign = sorted(x for x in used if x not in sw.symbols()["configComponents"] and x not in CONFIG_FIELDS and x.startswith("sw-"))
+            own_comp = sorted(x for x in used if x not in sw.symbols()["configComponents"] and not x.startswith("sw-"))
             swapped = sorted(x for x in used if x in CONFIG_FIELDS and x not in sw.symbols()["configComponents"])
             if k == "config.card" and foreign:
                 verdict(n, "manual", "Resources/config/config.xml", "Uses %s. Apps may only use %s; replace "
                         "the component or Shopware refuses the app." % (
                             ", ".join(foreign), ", ".join(sw.symbols()["configComponents"])))
-            elif swapped:
-                verdict(n, "auto", "Resources/config/config.xml", "Same file format; %s written as the input "
-                        "field of the same kind, which apps may use." % ", ".join(swapped))
+            elif swapped or own_comp:
+                verdict(n, "auto", "Resources/config/config.xml", " ".join(x for x in (
+                    "Same file format; %s written as the input field of the same kind, which apps may use." % ", ".join(swapped) if swapped else "",
+                    "%s, of the plugin's own administration, left out where it only shows something and written as a text field where it keeps a value." % ", ".join(own_comp) if own_comp else "") if x))
             else:
                 verdict(n, "auto", "Resources/config/config.xml", "Same file format in apps and plugins.")
         elif k == "asset.data":

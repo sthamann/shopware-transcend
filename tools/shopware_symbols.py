@@ -293,7 +293,7 @@ def event_constants(index):
         for name, value in php.consts.items():
             if not isinstance(value, str) or not re.match(r"^[A-Za-z0-9_.\-]+$", value):
                 continue
-            if name in ("NAME", "EVENT_NAME", "ENTITY_NAME") or name.endswith("_EVENT"):
+            if name in ("NAME", "EVENT_NAME", "ENTITY_NAME") or name.endswith("_EVENT") or fqcn.endswith("Events"):
                 out[fqcn + "::" + name] = value
     return dict(sorted(out.items()))
 

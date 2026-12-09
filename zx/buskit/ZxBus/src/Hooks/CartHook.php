@@ -34,7 +34,7 @@ final class CartHook implements CartProcessorInterface
             $given['data'] = $data;
         }
         $outcome = $this->bus->run($this->registration, ['original' => $original, 'toCalculate' => $toCalculate], $given,
-            Guard::of($this->registration, self::ALLOW), fn (array $before, array $after): ?string => $this->invariants->check($before, $after));
+            Guard::of($this->registration, self::ALLOW), fn (array $before, array $after): ?string => $this->invariants->check($before, $after, array_values((array) ($this->registration['hook']['types'] ?? []))));
         if (!$outcome->ok && !$outcome->absent && ($this->registration['hook']['failure'] ?? 'closed') === 'closed') {
             // The plugin decides about this cart. Without its answer the total may be wrong: no order.
             $toCalculate->addErrors(new GenericCartError('zx-bus-' . md5((string) $this->registration['hook']['service']), 'zx-bus-hook-failed',
