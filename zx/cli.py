@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from . import __version__, audit, backend, host, lean, logic, veyndo, woo
+from . import __version__, audit, backend, host, lean, logic, magento, veyndo, woo
 from . import shopware as sw
 from .apply import apply
 from .cloud import project, summarise
@@ -19,10 +19,13 @@ from .verify import roundtrip
 
 def _load(path):
     """-> (name, files, root) of a package. A WooCommerce extension is read as the Shopware plugin that
-    carries it (zx/woo.py): from there it is a plugin like any."""
+    carries it (zx/woo.py), a Magento 2 module as the one that carries that (zx/magento.py): from there it
+    is a plugin like any."""
     name, files, root = load(path)
     if woo.is_woocommerce(files):
         name, files, _ = woo.bridge(files, name)
+    elif magento.is_magento(files):
+        name, files, _ = magento.bridge(files, name)
     return name, files, root
 
 
@@ -41,6 +44,16 @@ def _decompile(files, name, root):
             g.diag("warning", "WOO_RUNTIME_MISSING", "%s() is called (%s) and the WordPress runtime does not provide it: if it is reached, the hook ends as its failure mode says" % (n, at), file=where + at.split(":")[0])
         for n, at in sorted(info["missingClasses"].items()):
             g.diag("warning", "WOO_RUNTIME_MISSING", "class %s is used (%s) and the WordPress runtime does not provide it: if it is reached, the hook ends as its failure mode says" % (n, at), file=where + at.split(":")[0])
+    if "magento/zx-magento.json" in files:
+        info = json.loads(files["magento/zx-magento.json"].decode("utf-8"))
+        g.meta["from"] = "magento2-module"
+        g.meta["magentoPlaces"] = info.get("carried")
+        for n in info["notCarried"]:
+            g.diag("warning", "MAGENTO_NOT_CARRIED", "%s %s%s: %s" % (n["kind"], n["name"], " (%s)" % n["class"] if n.get("class") else "", n["why"]),
+                   file="magento/module/etc/")
+        for n, at in sorted(info["missingClasses"].items()):
+            g.diag("warning", "MAGENTO_RUNTIME_MISSING", "class %s is used (%s) and the Magento runtime does not provide it: if it is called, the hook ends as its failure mode says" % (n, at),
+                   file="magento/module/" + at)
     return g
 
 
@@ -286,13 +299,33 @@ def cmd_woo(a):
     return 0
 
 
+def cmd_magento(a):
+    name, files, _ = load(a.source)
+    if not magento.is_magento(files):
+        print("error  %s is no Magento 2 module (no registration.php with etc/module.xml)" % a.source, file=sys.stderr)
+        return 2
+    name, out, info = magento.bridge(files, name)
+    print("\n".join(magento.report(info)))
+    if a.app or not info["carried"]:
+        name, out = magento.settings_app(files)
+        base = os.path.join(a.out, name)
+        write(base, out)
+        print("  written       %s/  (a Shopware app of its settings: %s)" % (base, "none of its code has a place in the shop" if not info["carried"] else "--app"))
+        return 0
+    base = os.path.join(a.out, name)
+    write(base, out)
+    print("  written       %s/  (a Shopware plugin: the module in magento/module/, unchanged)" % base)
+    print("  next          zx host %s --url <host address>  (or zx host %s directly)" % (base, a.source))
+    return 0
+
+
 def audit_package(path, out=None, kernel=False):
     """Review one package: findings, what it does, its settings, the Lean statements. -> report"""
     import contextlib
     import io
     with contextlib.redirect_stdout(io.StringIO()):
         name, files, root = load(path)
-    kind = "woocommerce" if woo.is_woocommerce(files) else "app" if "manifest.xml" in files else "plugin"
+    kind = "woocommerce" if woo.is_woocommerce(files) else "magento" if magento.is_magento(files) else "app" if "manifest.xml" in files else "plugin"
     reach = woo.reach_of(files)[0] if kind == "woocommerce" else None
     review = audit.review(files, kind, reach)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -358,6 +391,18 @@ def cmd_carts(a):
 
 
 def cmd_studio(a):
+    if a.export:
+        from . import workbench
+        work = a.work or os.path.join(workbench.ROOT, "zx-out", "studio")
+        items = [i for i in workbench.library(work) if (not a.only and not a.group) or i["name"] in a.only
+                 or i["group"] in a.group]
+        records = []
+        if a.bus_log:
+            with open(a.bus_log, encoding="utf-8") as fh:
+                records = [json.loads(l) for l in fh if l.strip()]
+        lib, left = workbench.export(items, work, a.export, redact=True, records=records)
+        print("  written       %s/  (%d extensions%s)" % (a.export, len(lib), ", %d left out until their vendors are told" % len(left) if left else ""))
+        return 0
     if not a.folder:
         from . import workbench
         return workbench.serve(a.port, a.work, a.open)
@@ -622,6 +667,12 @@ def main(argv=None):
     s.add_argument("-o", "--out", default="zx-out")
     s.set_defaults(fn=cmd_woo)
 
+    s = sub.add_parser("magento", help="Magento 2 module -> the Shopware plugin that carries it (zx host reads one directly)")
+    s.add_argument("source")
+    s.add_argument("-o", "--out", default="zx-out")
+    s.add_argument("--app", action="store_true", help="the app of its settings only (also when none of its code has a place in the shop)")
+    s.set_defaults(fn=cmd_magento)
+
     s = sub.add_parser("audit", help="review packages for security and correctness: findings, Lean statements")
     s.add_argument("sources", nargs="+")
     s.add_argument("-o", "--out", default=None)
@@ -646,6 +697,10 @@ def main(argv=None):
     s.add_argument("--port", type=int, default=8740)
     s.add_argument("--work", default=None, help="the workbench's folder (default zx-out/studio)")
     s.add_argument("--open", action="store_true", help="open the workbench in the browser")
+    s.add_argument("--export", metavar="DIR", help="write the workbench as a read-only static site (the published demo)")
+    s.add_argument("--only", action="append", default=[], help="with --export: these extensions of the library (by name)")
+    s.add_argument("--group", action="append", default=[], help="with --export: the extensions of these library groups")
+    s.add_argument("--bus-log", help="with --export: bus log lines (JSONL) for the measured simulations")
     s.add_argument("--redact", action="store_true", help="leave out extensions with high or medium findings")
     s.set_defaults(fn=cmd_studio)
 

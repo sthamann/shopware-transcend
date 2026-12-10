@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shopware TRANSCEND: the AI app virtualizer for Shopware plugins and WooCommerce extensions</title>
+<title>Shopware TRANSCEND: the AI app virtualizer for Shopware plugins, WooCommerce extensions and Magento 2 modules</title>
 <meta name="claude:search" content="A dark, single-page project website for TRANSCEND, an AI app virtualizer that runs Shopware plugins and WooCommerce extensions unchanged as Shopware cloud apps. It explains the architecture with an animated diagram, lists the bus hooks, and shows test results on open-source community plugins. Reads like a developer product landing page with a terminal demo, stats and a quick-start section.">
-<meta name="description" content="TRANSCEND reads a Shopware plugin or a WooCommerce extension, places every entry point, and runs its PHP unchanged next to the shop as an app. A bus carries the shop's own objects at the exact places the plugin works, and checks every change before the shop applies it.">
+<meta name="description" content="TRANSCEND reads a Shopware plugin, a WooCommerce extension or a Magento 2 module, places every entry point, and runs its PHP unchanged next to the shop as an app. A bus carries the shop's own objects at the exact places the plugin works, and checks every change before the shop applies it.">
 <meta property="og:title" content="Shopware TRANSCEND: the AI app virtualizer">
 <meta property="og:description" content="A plugin is code that runs inside the shop. TRANSCEND takes the shop out of that sentence.">
 <meta name="theme-color" content="#07080c">
@@ -414,6 +414,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <li><a href="#host">The host</a></li>
       <li><a href="#proof">Proof</a></li>
       <li><a href="#woo">WooCommerce</a></li>
+      <li><a href="#magento">Magento</a></li>
       <li><a href="#perf">Speed &amp; scale</a></li>
       <li><a href="#review">Review</a></li>
       <li><a href="#studio">Studio</a></li>
@@ -427,11 +428,11 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
 <header id="top" class="hero">
   <div class="grid-bg"></div>
   <div class="wrap" style="position:relative">
-    <span class="pill"><b>SHOPWARE TRANSCEND</b> The AI app virtualizer: plugins and WooCommerce extensions to cloud apps, without a rewrite</span>
+    <span class="pill"><b>SHOPWARE TRANSCEND</b> The AI app virtualizer: plugins, WooCommerce extensions and Magento 2 modules to cloud apps, without a rewrite</span>
     <h1 class="h1two">Any Shopware plugin.<br><span class="also">Any WooCommerce extension.</span><br><span class="grad">As a cloud app. Unchanged.</span></h1>
     <p class="lede">A plugin is code that runs inside the shop. <strong>TRANSCEND takes the shop out of that sentence.</strong>
       It reads a plugin, places every entry point, and runs its PHP byte for byte in a host next to the shop. A bus carries the shop's own objects to the host at the exact places the plugin works, and checks every change before the shop applies it.
-      <strong>WooCommerce extensions take the same road:</strong> their hooks fire on WooCommerce's objects, built over the shop's own cart and order.</p>
+      <strong>WooCommerce extensions and Magento 2 modules take the same road:</strong> their hooks, observers and plugins fire on their platform's own objects, built over the shop's own cart and order.</p>
     <div class="cta">
       <a class="btn primary" href="#start">Run it on a plugin →</a>
       <a class="btn" href="#proof">See the evidence</a>
@@ -1028,6 +1029,70 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
   </div>
 </section>
 
+<section id="magento">
+  <div class="wrap">
+    <div class="eyebrow reveal">Magento 2 modules</div>
+    <h2 class="reveal">29 Magento 2 modules from GitHub. Unchanged. Installed in Shopware as apps.</h2>
+    <p class="sub reveal">A Magento module is PHP wired by XML: <code>di.xml</code> for preferences and plugins, <code>events.xml</code> for observers, <code>sales.xml</code> for totals collectors, <code>system.xml</code> for its settings. TRANSCEND reads where each part could act in a shop and writes the Shopware plugin that carries it: the module byte for byte, a runtime of Magento's object manager, quote and order, and a cart processor, a cart validator and an order subscriber that run its code over the shop's own cart and order. From there it is a plugin like any other: <code>zx host</code>, the bus, the Lean document.</p>
+
+    <div class="wporg">
+      <div class="wpcard reveal">
+        <div class="src">GitHub · OSL-3.0 · unchanged</div>
+        <h3>Custom Fees for Magento 2<small>JosephLeedy · 93 PHP files · a totals collector</small></h3>
+        <div class="hooks"><code>sales.xml: custom_fees</code><code>collect_totals observers</code><code>its fee table, set as JSON</code></div>
+        <div class="mock">
+          <div class="row"><span>Variant product<small>1 × €19.99</small></span><span>€19.99</span></div>
+          <div class="row fee"><span>Handling fee<small>fixed, a line item of type mg-total</small></span><span>€2.50</span></div>
+          <div class="row fee"><span>Eco fee (3%)<small>3 % of Magento's subtotal, net 16.80</small></span><span>€0.50</span></div>
+        </div>
+        <p style="margin:0;color:var(--dim);font-size:13.5px">Its collector runs on a quote built from the cart; every amount it sets is a line of the cart and of the placed order. Its tax collector needs Magento's tax engine: it is skipped and named.</p>
+      </div>
+      <div class="wpcard reveal">
+        <div class="src">GitHub · MIT · unchanged</div>
+        <h3>Customer Restriction<small>MageKey · 12 PHP files · an observer that stops the order</small></h3>
+        <div class="hooks"><code>checkout_submit_before</code><code>e-mail patterns, deny</code></div>
+        <div class="mock"><div class="alert"><b>This action is currently restricted</b><br>a guest order with an address @example.com</div></div>
+        <p style="margin:0;color:var(--dim);font-size:13.5px">The observer throws, as in Magento; the bridge makes its message an error of the cart, and the shop refuses the order. Other addresses order as usual.</p>
+      </div>
+      <div class="wpcard reveal">
+        <div class="src">GitHub · OSL-3.0 · unchanged</div>
+        <h3>Shipping Method Filter<small>LCB · 3 PHP files · a plugin on Magento's rates</small></h3>
+        <div class="hooks"><code>Shipping\Model\Rate\Result</code><code>express: at most 2 kg</code></div>
+        <div class="mock">
+          <div class="row"><span>1 × Variant product<small>0.5 kg</small></span><span>Standard, Express</span></div>
+          <div class="row"><span>5 × Variant product<small>2.5 kg</small></span><span>Standard</span></div>
+          <div class="alert">Express: shipping-method-blocked</div>
+        </div>
+        <p style="margin:0;color:var(--dim);font-size:13.5px">The shop's shipping methods are Magento's rates; a rate the plugin removes is a method the cart refuses.</p>
+      </div>
+    </div>
+    <p class="reveal" style="color:var(--dim);font-size:14.5px;margin:4px 0 26px">Also in the lab shop: a fee per payment method (cash on delivery 3.50, prepayment 1.00), an extra fee on every order (10.00, then 7.50 as configured), a surcharge per product read from a product's custom field (1.25 each: 3.75 for three, on the cart and on the order). Each Magento app's order data is a custom field of its own on the order. What a call costs, median from the shop's bus log: 5.9 to 11.4 ms, of it 2.3 to 2.7 ms in the host and 0.2 to 0.6 ms in the module's own PHP; three of four cart calls are answered by the bus's memo and never made.</p>
+
+    <details class="tbl reveal" open>
+      <summary>Where each part of a module goes</summary>
+      <div class="tablebox"><table class="t wrap">
+        <tr><th>The module has</th><th>In the shop</th><th>What the bridge does</th></tr>
+        <tr><td>totals collectors of <code>sales.xml</code>, <code>sales_quote_collect_totals_*</code> observers</td><td>a cart processor, bus <code>cart.process</code></td><td>collects a quote built from the cart; every amount a collector sets is a line item, tax split by the goods' rates</td></tr>
+        <tr><td>observers of <code>checkout_submit_before</code>, <code>sales_model_service_quote_submit_before</code></td><td>a cart validator, bus <code>service.tagged</code></td><td>an exception is an error of the cart with the module's text: the order is blocked</td></tr>
+        <tr><td>plugins on <code>Payment\Model\MethodList</code>, <code>payment_method_is_active</code></td><td>the same validator</td><td>a method the module removes is one the cart refuses</td></tr>
+        <tr><td>plugins on <code>Shipping\Model\Rate\Result</code></td><td>the same validator</td><td>the shop's shipping methods as rates; a removed rate is a refused method</td></tr>
+        <tr><td>observers of the placed order (<code>sales_order_place_after</code>, <code>…_save_after</code>, <code>…_quote_submit_success</code>, …)</td><td><code>checkout.order.placed</code>, webhook</td><td>the host reads the order and fires them on Magento's order and quote; what they set and comment is the order's custom field <code>mg_&lt;module&gt;</code></td></tr>
+        <tr><td><code>system.xml</code> with the defaults of <code>config.xml</code></td><td>the app's configuration</td><td>switches, numbers, selects, secrets; a list of payment methods, countries or customer groups selects the shop's own; Magento's scope config answers from it</td></tr>
+        <tr><td><code>di.xml</code>: preferences, arguments, virtual types, plugins on its own classes</td><td>the host</td><td>Magento's object manager, factories and proxies, around/before/after plugins</td></tr>
+        <tr><td>controllers, layouts, templates, admin pages, cron, web API, its tables, price rendering</td><td>not carried</td><td>named with the reason in the report; a module with nothing else is an app of its settings</td></tr>
+      </table></div>
+    </details>
+
+    <div class="insights">
+      <div class="card reveal"><h3>Magento's runtime, without Magento</h3><p>About 5,300 lines of PHP and 170 classes and interfaces (<code>zx/mgkit</code>): object manager, events, scope config, quote with addresses and items, totals, order, cart price rule conditions. A class it lacks is named before anything runs and stands in until called: a collector that reaches it is skipped and noted, the rest runs.</p></div>
+      <div class="card reveal"><h3>14 run, 15 are their settings</h3><p>Of the 29, 14 have code with a place in the shop and run in a host each. 15 are admin pages, storefront templates, price display or customer accounts: they become apps of their settings, with what they do in Magento listed and why it is not carried.</p></div>
+      <div class="card reveal"><h3>Found by the modules, fixed</h3><p>A JSON default Shopware read as JSON, two settings with one key, two hosts given one port, order hooks of several apps writing over each other, product custom fields the shop drops when it stores the cart. Each found by a module in the lab.</p></div>
+      <div class="card reveal"><h3>Only in a container</h3><p>The downloaded modules were read on the laptop and run only in the lab's host container. The Studio demo shows the 24 under OSI licences; five with a proprietary licence, none, or a conflicting one are not published.</p></div>
+    </div>
+    <p class="reveal" style="color:var(--dim);margin-top:18px;font-size:14.5px">Not carried yet: Magento's tax engine, cart price rules and their actions (a free gift is a rule's action), its checkout fields (a delivery date or an order comment the shop's checkout does not ask for arrives empty), invoices and credit memos, admin pages, layouts and templates, cron, the web API, the module's own tables. Six modules name a vendor's core package that is not in them; for one, a payment restriction, that leaves its plugin unloaded.</p>
+  </div>
+</section>
+
 <section id="perf">
   <div class="wrap">
     <div class="eyebrow reveal">Speed and scale</div>
@@ -1120,7 +1185,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
   <div class="wrap">
     <div class="eyebrow reveal">Review</div>
     <h2 class="reveal">Running a plugin outside the shop is not the same as trusting it.</h2>
-    <p class="sub reveal"><code>zx audit</code> reads each extension for the mistakes that become security holes, follows the request input to where it is used, and writes every finding with its line, the reason and the fix. Four statements in the Lean document hold only when nothing stands against them. <code>zx carts</code> checks the running shop with generated carts. <a href="studio.html">TRANSCEND Studio</a> shows both on one page.</p>
+    <p class="sub reveal"><code>zx audit</code> reads each extension for the mistakes that become security holes, follows the request input to where it is used, and writes every finding with its line, the reason and the fix. Four statements in the Lean document hold only when nothing stands against them. <code>zx carts</code> checks the running shop with generated carts. <a href="review.html">The review page</a> shows both; <a href="studio/">TRANSCEND Studio</a> shows them per extension.</p>
 
     <div class="steps four">
       <div class="step reveal">
@@ -1168,7 +1233,7 @@ theorem no_sql_from_input : zxSqlFindings = [] := by
         <p>Sixteen extensions active as apps, four of them from WooCommerce. 26 filled carts, each read twice and switched through all payment methods and back: no 5xx, lines add up, total is goods plus shipping, nothing below zero, a second read changes nothing, the payment round trip leaves the first total. <code>carts_keep_invariants</code> is proved.</p>
       </div>
     </div>
-    <div class="cta reveal" style="margin-top:22px"><a class="btn primary" href="studio.html">Open TRANSCEND Studio →</a></div>
+    <div class="cta reveal" style="margin-top:22px"><a class="btn primary" href="review.html">Open the review page →</a><a class="btn" href="studio/">Open TRANSCEND Studio</a></div>
   </div>
 </section>
 
@@ -1192,8 +1257,8 @@ theorem no_sql_from_input : zxSqlFindings = [] := by
     <div class="split2">
       <div class="card reveal">
         <span class="tag t-blue">One adapter per shop system</span>
-        <h3>Magento 2: its settings in Shopware, one click.</h3>
-        <p>A shop system plugs in at one place: an adapter recognises the package, reads its surfaces into a neutral model, and turns it into what Shopware reads. The Magento adapter reads <code>system.xml</code> with the defaults of <code>config.xml</code>: switches, numbers, selects, secrets. Installed from the studio, the lab shop has the module's settings with their defaults. Its PHP is listed, not run yet.</p>
+        <h3>Magento 2 and WooCommerce: their code in a host, one click.</h3>
+        <p>A shop system plugs in at one place: an adapter recognises the package, reads its surfaces into a neutral model, and turns it into what Shopware reads. For WooCommerce and Magento 2 that is a bridge plugin with a runtime of the platform's API; a module whose code has no place in a shop becomes an app of its settings. Installed from the studio, the lab shop runs it.</p>
       </div>
       <div class="card reveal">
         <span class="tag t-teal">Optional</span>
@@ -1202,6 +1267,8 @@ theorem no_sql_from_input : zxSqlFindings = [] := by
       </div>
     </div>
 <pre class="flow reveal" style="margin-top:22px">ZX_LIBRARY=~/plugins python3 -m zx studio --open        # http://127.0.0.1:8740/</pre>
+    <p class="reveal" style="color:var(--dim);font-size:14.5px;margin-top:14px">The <a href="studio/">published Studio</a> is the same page, read-only: 73 extensions (38 Shopware plugins, 24 Magento 2 modules, three WooCommerce extensions from wordpress.org and the examples) with every stage computed. Install, load profiles and agents need the lab on your machine; seven plugins with a finding at high or medium are left out until their vendors are told.</p>
+    <div class="cta reveal" style="margin-top:14px"><a class="btn primary" href="studio/">Open TRANSCEND Studio →</a></div>
   </div>
 </section>
 
@@ -1372,6 +1439,7 @@ python3 -m zx host path/to/woo-extension -o out --url https://host.example</pre>
       <li><b>An administration shipped as source only</b> has to be built first (<code>tools/build_plugin_js.sh</code>); then the shop's administration loads it from the host, overrides included. Three of the plugins here ship it so.</li>
       <li><b>An entity extension of a core entity</b> (a field added to <code>product</code> or <code>customer</code> in PHP) is not carried yet: share basket has three, product compare one.</li>
       <li><b>A template that calls a method</b> on a plugin's object fails: the object arrives as its JSON.</li>
+      <li><b>Magento 2: 29 modules installed, 14 with code that runs.</b> The runtime covers what they and modules of their kind call, not Magento: no tax engine, no cart price rules, no checkout fields of its own, no admin pages or templates. Their settings are set in the shop.</li>
       <li><b>WooCommerce: three extensions from wordpress.org and one written for the test.</b> The runtime covers what they and extensions of their kind call, not WordPress as a whole; their own settings pages are not shown, their options are set in the shop.</li>
       <li><b>Business events other than a placed order</b> reach a host as webhooks but are not rebuilt as their event objects yet; entity events and mails are.</li>
       <li><b>Several nodes of one host</b> are what the shared part store is built for, but were not run: measured were four workers per host. The Redis store is not tested.</li>

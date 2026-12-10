@@ -6,6 +6,8 @@
                 <enabled>1</enabled>
                 <amount>50</amount>
                 <mode>surcharge</mode>
+                <fee>4.95</fee>
+                <blocked_payments>cashondelivery</blocked_payments>
                 <message>Orders below the minimum carry a surcharge.</message>
             </general>
         </acme_minimum_order>

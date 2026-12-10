@@ -134,7 +134,8 @@ class Lab(object):
         log("zx host: the plugin's PHP unchanged, the runtime that links it, the app with its bus hooks")
         # the port: the one the host had, else the next free one
         probe_port = port or 8040
-        while probe_port in used and not port:
+        taken = used | set(hosts.values())     # running, or the address another host's app was given (a stopped host keeps it)
+        while probe_port in taken and not port:
             probe_port += 1
         url = "http://%s:%d" % (self.host, probe_port)
         code, o, e = self.run([sys.executable, "-m", "zx", "host", source, "-o", out, "--url", url, "--dev-secret", "zxdevsecret"],
@@ -145,7 +146,8 @@ class Lab(object):
             raise RuntimeError("zx host failed")
         built = [d for d in os.listdir(out) if d.endswith(".host")]
         name = built[0][:-5]
-        if name in hosts and hosts[name] != probe_port and not port:
+        if name in hosts and hosts[name] != probe_port and not port and \
+                hosts[name] not in {p for n, p in hosts.items() if n != name}:
             # it runs already on a port of its own: build again for that one, so the app keeps its address
             return self.install(source, work, log, kind, hosts[name])
         db = "zx_" + re.sub(r"[^a-z0-9]", "_", name.lower())
@@ -179,8 +181,14 @@ class Lab(object):
 
     def _extra_packages(self, source):
         try:
-            from .source import load
-            _, f, _ = load(source)
+            # the plugin as zx host builds it: a WooCommerce extension or a Magento module is its bridge, whose
+            # composer.json asks for nothing (the module's own composer.json names Magento's packages, which the
+            # runtime stands in for: they are not installed)
+            import contextlib
+            import io
+            from .cli import _load
+            with contextlib.redirect_stdout(io.StringIO()):
+                _, f, _ = _load(source)
             req = json.loads(f.get("composer.json", b"{}")).get("require", {})
         except Exception:
             return []

@@ -331,7 +331,7 @@ def analyze(path, work, log=lambda m: None, force=False):
         log("host: the sandbox core and the app that reaches it")
         try:
             grants = host.service_privileges((found or {}).get("services")) + host.event_privileges(found)
-            app_files, host_files, plan, info = _quiet(host.build, g, "http://zx-capsule:8040", "zxdevsecret", grants)
+            app_files, host_files, plan, info = _quiet(host.build, g, "http://zx-capsule:8040", None, grants)
             plan, hosted = _quiet(host.settle, g, plan, found, info)
             from .decompile import decompile
             app_graph = _quiet(decompile, dict(app_files), info["app"], "")
@@ -370,7 +370,7 @@ def analyze(path, work, log=lambda m: None, force=False):
 
     # -- review
     s = time.time()
-    kind = {"woocommerce": "woocommerce", "shopware-app": "app", "shopware-plugin": "plugin"}.get(plat.key)
+    kind = {"woocommerce": "woocommerce", "magento2": "magento", "shopware-app": "app", "shopware-plugin": "plugin"}.get(plat.key)
     if kind:
         log("review: findings and what the extension does")
         try:
@@ -691,6 +691,67 @@ def summarize(results, bus, seconds):
     return out
 
 
+# -- the published demo ------------------------------------------------------------------------
+def _slug(name):
+    return re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-") or "extension"
+
+
+def export(items, work, out, redact=True, records=(), kernel=True, log=print):
+    """A read-only studio as static files (out/index.html, out/data/*.json): the same page, its calls answered
+    from the files. An extension with a finding at high or medium is left out whole when `redact` (its vendor
+    hears about it first). records: bus log lines of the lab, for the measured simulations."""
+    os.makedirs(os.path.join(out, "data"), exist_ok=True)
+    lib, left_out, seen = [], [], set()
+    for item in items:
+        if item["name"] in seen:
+            continue
+        seen.add(item["name"])
+        res = analyze(item["path"], work, lambda m: None)
+        if res.get("error"):
+            log("  skipped %s: %s" % (item["name"], res["error"]))
+            continue
+        counts = (res.get("review") or {}).get("counts") or {}
+        if redact and (counts.get("high") or counts.get("medium")):
+            left_out.append(item["name"])
+            continue
+        sid = _slug(item["name"])
+        res = json.loads(json.dumps(res))
+        res["id"] = sid
+        res["path"] = item["name"]
+        res["source"]["files"] = res["source"]["files"][:1500]
+        res["sims"] = [simulate(res, i, records) for i in range(len((res.get("logic") or {}).get("hooks") or []))]
+        app = (res.get("host") or {}).get("app")
+        if app and records:
+            rows = []
+            for hk in sorted({r.get("hook") for r in records if r.get("app") == app and r.get("hook")}):
+                m = measured(records, app, hk)
+                if m:
+                    m.pop("parts", None)
+                    rows.append(dict(m, hook=hk))
+            res["measured"] = rows or None
+        if kernel and res.get("lean"):
+            checked = lean.kernel_check(res["lean"]["source"])
+            if checked is not None:
+                res["kernel"] = {k: checked.get(k) for k in ("ok", "version", "open", "errors")}
+        res["lean"].pop("file", None) if res.get("lean") else None
+        with open(os.path.join(out, "data", sid + ".json"), "w", encoding="utf-8") as fh:
+            json.dump(res, fh, ensure_ascii=False, separators=(",", ":"), default=str)
+        group = "Examples" if item["group"].startswith("Fixtures") else (res.get("platform") or {}).get("label", item["group"]) + "s"
+        lib.append({"id": sid, "name": item["name"], "group": group})
+        log("  %-44s %s" % (item["name"], (res.get("platform") or {}).get("key")))
+    order = {"Examples": 0}
+    lib.sort(key=lambda i: (order.get(i["group"], 1), i["group"], i["name"].lower()))
+    with open(os.path.join(out, "data", "library.json"), "w", encoding="utf-8") as fh:
+        json.dump({"items": lib, "platforms": platforms.all_platforms(), "version": __version__, "agents": None,
+                   "static": True, "withheld": len(left_out)}, fh, ensure_ascii=False)
+    with open(UI, encoding="utf-8") as fh:
+        page = fh.read()
+    page = page.replace("<script>\n\"use strict\";", "<script>window.ZX_STATIC = true;</script>\n<script>\n\"use strict\";", 1)
+    with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as fh:
+        fh.write(page)
+    return lib, left_out
+
+
 # -- the server ----------------------------------------------------------------------------------
 class State(object):
     def __init__(self, work):
@@ -928,13 +989,20 @@ class Handler(BaseHTTPRequestHandler):
         lab = self.state.lab
         work = os.path.join(self.state.work, "deploy", res["name"])
         plat = (res.get("platform") or {}).get("key")
-        if what == "port" or plat == "magento2":
+        mg_settings_only = False
+        if plat == "magento2":
+            # a module whose code has a place in the shop: its bridge, built into a host like any plugin;
+            # one with none (admin pages, templates, ...): the app of its settings
+            from . import magento
+            from .source import load
+            mg_settings_only = not magento.read(_quiet(load, item["path"])[1])["carried"]
+        if what == "port" or mg_settings_only:
             # the surfaces as an app of their own: settings (config.xml), nothing that runs
             from .source import load
             name, files, _ = _quiet(load, item["path"])
-            p = next(x for x in platforms.REGISTRY if x.key == plat)
             if plat == "magento2":
-                app_name, app_files = p.to_shopware(files, name)
+                from . import magento
+                app_name, app_files = magento.settings_app(files)
             else:
                 app_name = re.sub(r"[^A-Za-z0-9]", "", res["name"]) + "Settings"
                 app_files = {"manifest.xml": S.app_manifest(app_name, res["name"] + " settings", "Settings of %s, ported by TRANSCEND." % res["name"]).encode("utf-8")}

@@ -3704,7 +3704,7 @@ function acme_save() {
         shown, withheld = studioapp.redact([rep, clean])
         self.assertEqual(([r["name"] for r in shown], withheld), (["Clean"], 1))
         html = studioapp.page(shown, None, withheld=withheld)
-        self.assertIn("TRANSCEND Studio", html)
+        self.assertIn("TRANSCEND Review", html)
         self.assertNotIn("secret()", html)
         self.assertNotIn('"Acme"', html)
 
@@ -3716,31 +3716,103 @@ class Workbench(unittest.TestCase):
     """The studio's pipeline, the platform adapters and the neutral surface model."""
 
     def test_magento_settings_port_to_shopware_and_veyndo(self):
-        from zx import platforms, surfaces
+        from zx import magento, platforms, surfaces
         name, files, _ = load(MAGENTO)
         p = platforms.detect(files)
-        self.assertEqual(p.key, "magento2")
+        self.assertEqual((p.key, p.carries_code), ("magento2", True))
         model = p.surfaces(files)
         fields = {f["key"]: f for s in model if s["kind"] == "settings" for f in s["fields"]}
         self.assertEqual((fields["enabled"]["type"], fields["enabled"]["default"]), ("bool", "1"))
         self.assertEqual((fields["amount"]["type"], fields["amount"]["default"]), ("float", "50"))
+        self.assertEqual((fields["fee"]["type"], fields["fee"]["default"]), ("float", "4.95"))
         self.assertEqual([o["id"] for o in fields["mode"]["options"]], ["block", "surcharge"])
         self.assertEqual(fields["api_key"]["type"], "password")
+        # a list of Magento's payment methods: the shop's payment methods, by id
+        self.assertEqual((fields["blocked_payments"]["type"], fields["blocked_payments"]["entity"]), ("multiselect", "payment_method"))
         self.assertEqual(fields["amount"]["source"]["path"], "acme_minimum_order/general/amount")
-        app_name, app = p.to_shopware(files, name)
-        self.assertEqual(app_name, "AcmeMinimumOrder")
+        # the app of its settings alone (for a module none of whose code has a place in the shop)
+        app_name, app = magento.settings_app(files)
+        self.assertEqual(app_name, "MgAcmeMinimumOrder")
         xsd = sw.check_xsd(app)
         if xsd is not None:
             self.assertEqual([e for r in xsd for e in r["errors"]], [])
+        self.assertIn(b'<component name="sw-entity-multi-id-select">', app["Resources/config/config.xml"])
         # the port read back by the decompiler keeps every field, its type and its default
         g = decompile(app, app_name, "")
         back = {f["key"]: f for s in surfaces.from_graph(g) if s["kind"] == "settings" for f in s["fields"]}
-        self.assertEqual(sorted(back), sorted(surfaces.camel(k) for k in fields))
+        self.assertEqual(sorted(back), sorted(surfaces.camel(k) for k in fields if k != "blocked_payments"))
         self.assertEqual((back["enabled"]["type"], back["enabled"]["default"]), ("bool", "true"))
         self.assertEqual(back["mode"]["type"], "select")
         settings, notes = surfaces.veyndo_settings(model)
         self.assertEqual({s["key"]: s["kind"] for s in settings}["apiKey"], "secret")
         self.assertTrue(any("'mode' is a selection" in n for n in notes))
+        self.assertTrue(any("payment method" in n for n in notes))
+
+    def test_magento_module_is_carried_by_a_bridge(self):
+        from zx import cli, magento
+        name, files, _ = load(MAGENTO)
+        info = magento.read(files)
+        self.assertEqual(info["carried"], ["cart", "check", "order", "payment"])
+        where = {(p["place"], p["kind"], p["name"]) for p in info["places"]}
+        self.assertIn(("cart", "total", "acme_surcharge"), where)
+        self.assertIn(("check", "observer", "sales_model_service_quote_submit_before"), where)
+        self.assertIn(("order", "observer", "sales_order_place_after"), where)
+        self.assertIn(("payment", "plugin", "Magento\\Payment\\Model\\MethodList"), where)
+        self.assertEqual(info["missingClasses"], {})
+        bname, out, _ = magento.bridge(files, name)
+        self.assertEqual(bname, "MgAcmeMinimumOrder")
+        # the module byte for byte, the runtime, what the XML says
+        self.assertEqual(out["magento/module/Model/Total/Surcharge.php"], files["Model/Total/Surcharge.php"])
+        for f in magento.RUNTIME:
+            self.assertIn("magento/runtime/" + f, out)
+        conf = json.loads(out["magento/mg-config.json"])
+        self.assertEqual(conf["totals"], [{"code": "acme_surcharge", "instance": "Acme\\MinimumOrder\\Model\\Total\\Surcharge", "sort": 450, "section": "quote"}])
+        self.assertEqual(conf["fields"]["acme_minimum_order/general/blocked_payments"], {"key": "blockedPayments", "type": "multiselect", "entity": "payment_method"})
+        self.assertEqual(conf["di"]["types"]["Magento\\Payment\\Model\\MethodList"]["plugins"][0]["name"], "acme_minimum_order_hide_payment")
+        services = out["src/Resources/config/services.xml"].decode()
+        self.assertIn('<tag name="shopware.cart.processor" priority="4000"/>', services)
+        self.assertIn('<tag name="shopware.cart.validator"/>', services)
+        self.assertIn("further configuration", out["src/Resources/config/config.xml"].decode())
+        php = shutil.which("php")
+        if php:
+            for path in [p for p in out if p.startswith("src/") and p.endswith(".php")] + ["magento/runtime/" + f for f in magento.RUNTIME]:
+                with tempfile.NamedTemporaryFile("wb", suffix=".php") as fh:
+                    fh.write(out[path])
+                    fh.flush()
+                    r = subprocess.run([php, "-l", fh.name], capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 0, path + r.stdout + r.stderr)
+        # from here a plugin like any: its module is one node, carried
+        with contextlib.redirect_stdout(io.StringIO()):
+            g = cli._decompile(out, bname, "")
+        self.assertEqual(g.meta["from"], "magento2-module")
+        self.assertEqual(len(g.by_kind("magento.module")), 1)
+
+    def test_magento_runtime_runs_the_fixture(self):
+        """The fixture's own PHP on the runtime, without Shopware (zx/mgkit/tests/runtime.php)."""
+        from zx import magento
+        php = shutil.which("php")
+        if not php:
+            self.skipTest("no php")
+        name, files, _ = load(MAGENTO)
+        _, out, _ = magento.bridge(files, name)
+        with tempfile.NamedTemporaryFile("wb", suffix=".json") as fh:
+            fh.write(out["magento/mg-config.json"])
+            fh.flush()
+            r = subprocess.run([php, os.path.join(ROOT, "zx", "mgkit", "tests", "runtime.php"), MAGENTO, fh.name], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d = json.loads(r.stdout)
+        # below the minimum: the collector's surcharge, cash on delivery not offered; above: neither
+        self.assertEqual([(t["code"], t["title"], t["amount"]) for t in d["below"]], [("acme_surcharge", "Minimum order surcharge", 4.95)])
+        self.assertEqual(d["belowPayments"], ["banktransfer"])
+        self.assertEqual([t["amount"] for t in d["above"]], [0])
+        self.assertEqual(d["abovePayments"], ["cashondelivery", "banktransfer"])
+        # the shop's settings: by id; block mode stops the order
+        self.assertEqual(d["blockPayments"], ["cashondelivery"])
+        self.assertEqual(d["blocked"], "Orders below the minimum carry a surcharge.")
+        # a placed order: what the observer set and wrote
+        self.assertEqual(d["order"], {"acme_surcharge": 4.95})
+        self.assertEqual(d["comments"], ["Minimum order surcharge of 4.95 applied."])
+        self.assertEqual(d["notes"], [])
 
     def test_every_fixture_has_an_adapter(self):
         from zx import platforms

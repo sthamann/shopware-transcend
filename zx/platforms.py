@@ -11,8 +11,7 @@ An adapter says four things about a package of its platform:
 
 From `to_shopware` on, every package takes the same way: capability graph, logic graph, host, bus, Lean
 document, targets. A new shop system is a new adapter here, a runtime kit if its code shall run, and a
-fixture in tests/fixtures. Magento below is that first step: its admin configuration (system.xml) is
-ported to Shopware and Veyndo; its PHP is not run.
+fixture in tests/fixtures. Magento 2 is the second carried platform: zx/magento.py and zx/mgkit.
 """
 from __future__ import annotations
 
@@ -92,79 +91,28 @@ class WooCommerce(Platform):
 
 
 class Magento(Platform):
-    """Magento 2 modules: registration.php and etc/module.xml. Read: the admin configuration (system.xml with
-    the defaults of etc/config.xml). Not carried: the module's PHP (no Magento runtime in the host yet)."""
-    key, label, carries_code = "magento2", "Magento 2 module", False
-    runtime = "none yet: the surfaces are ported, the code is listed"
+    """Magento 2 modules: registration.php and etc/module.xml. Carried by a bridge plugin (zx/magento.py) with a
+    runtime of Magento's API (zx/mgkit): its totals collectors, its observers of the checkout and the order,
+    its plugins on the payment and shipping methods. Its admin configuration becomes the plugin's."""
+    key, label, carries_code = "magento2", "Magento 2 module", True
+    runtime = "Magento's object manager, events, config, quote and order over the shop's (zx/mgkit)"
 
     def detect(self, files):
-        return "registration.php" in files and "etc/module.xml" in files and b"Magento" in files["registration.php"]
+        from . import magento
+        return magento.is_magento(files)
 
     def module(self, files):
-        root = ET.fromstring(files["etc/module.xml"])
-        m = root.find("module")
-        return m.get("name") if m is not None else "Magento_Module"
+        from . import magento
+        return magento.module_name(magento.module_files(files))
 
     def surfaces(self, files):
-        out = []
-        defaults = {}
-        if "etc/config.xml" in files:
-            d = ET.fromstring(files["etc/config.xml"]).find("default")
-            for sec in (d if d is not None else []):
-                for grp in sec:
-                    for f in grp:
-                        defaults["%s/%s/%s" % (sec.tag, grp.tag, f.tag)] = (f.text or "").strip()
-        path = "etc/adminhtml/system.xml"
-        if path in files:
-            root = ET.fromstring(files[path])
-            for sec in root.iter("section"):
-                for grp in sec.findall("group"):
-                    fields = []
-                    for f in grp.findall("field"):
-                        fid = "%s/%s/%s" % (sec.get("id"), grp.get("id"), f.get("id"))
-                        mtype = f.get("type") or "text"
-                        src = (f.findtext("source_model") or "").strip()
-                        t = {"text": "text", "textarea": "textarea", "obscure": "password", "password": "password",
-                             "multiselect": "multiselect", "date": "date"}.get(mtype, "text")
-                        options = {}
-                        if mtype == "select":
-                            t = "bool" if src.endswith(("Yesno", "Enabledisable")) else "select"
-                            if t == "select":
-                                options = {o.get("value") or o.text: o.text for o in f.iter("option")}
-                        validate = f.findtext("validate") or ""
-                        if t == "text" and re.search(r"validate-(number|digits|zero-or-greater|greater-than-zero)", validate):
-                            t = "int" if "digits" in validate else "float"
-                        fields.append(S.field(f.get("id"), t, (f.findtext("label") or f.get("id")).strip(), defaults.get(fid),
-                                              (f.findtext("comment") or "").strip(), options, False,
-                                              {"platform": "magento2", "path": fid, "type": mtype, "sourceModel": src}))
-                    out.append(S.settings("%s: %s" % ((sec.findtext("label") or sec.get("id")).strip(),
-                                                      (grp.findtext("label") or grp.get("id")).strip()), fields,
-                                          {"platform": "magento2", "section": sec.get("id"), "group": grp.get("id")}))
-        menus = []
-        if "etc/adminhtml/menu.xml" in files:
-            for a in ET.fromstring(files["etc/adminhtml/menu.xml"]).iter("add"):
-                menus.append({"key": a.get("id"), "label": a.get("title") or a.get("id")})
-        if menus:
-            out.append({"kind": "admin", "title": "Administration", "items": menus})
-        return out
+        from . import magento
+        return magento.surfaces(magento.module_files(files))
 
     def to_shopware(self, files, name):
-        """An app made from the module's surfaces: its settings as config.xml. Its admin menu entries and its
-        PHP are listed in Resources/zx-port.json, not carried: an admin page needs a page to point to."""
-        mod = self.module(files)
-        name = re.sub(r"[^A-Za-z0-9]", "", mod) or "MagentoModule"
-        surf = self.surfaces(files)
-        composer = json.loads(files["composer.json"]) if "composer.json" in files else {}
-        out = {"manifest.xml": S.app_manifest(name, mod.replace("_", " "), composer.get("description") or
-                                             "Ported from the Magento 2 module %s by TRANSCEND: its settings and menu." % mod,
-                                             composer.get("version") or "1.0.0").encode("utf-8")}
-        xml = S.shopware_config_xml(surf)
-        if xml:
-            out["Resources/config/config.xml"] = xml.encode("utf-8")
-        out["Resources/zx-port.json"] = json.dumps({"from": "magento2", "module": mod, "surfaces": surf,
-                                                    "notCarried": sorted(p for p in files if p.endswith(".php"))},
-                                                   indent=1).encode("utf-8")
-        return name, out
+        from . import magento
+        name, files, _ = magento.bridge(files, name)
+        return name, files
 
 
 REGISTRY = [WooCommerce(), Magento(), ShopwareApp(), ShopwarePlugin()]

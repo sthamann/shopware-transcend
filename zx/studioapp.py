@@ -1,4 +1,4 @@
-"""TRANSCEND Studio: one page that shows what each extension does, what the review found, which
+"""TRANSCEND Review: one page that shows what each extension does, what the review found, which
 guarantees Lean checked, its settings, and how the shop's carts held up.
 
     python3 -m zx studio <folder with *.audit.json and carts.json> -o studio.html [--redact]
@@ -33,7 +33,7 @@ def redact(reports):
     return keep, len(reports) - len(keep)
 
 
-def page(reports, carts=None, title="TRANSCEND Studio", withheld=0):
+def page(reports, carts=None, title="TRANSCEND Review", withheld=0):
     data = json.dumps({"reports": reports, "carts": carts, "withheld": withheld}, ensure_ascii=False).replace("</", "<\\/")
     return _HTML.replace("__TITLE__", html.escape(title)).replace("__DATA__", data)
 
@@ -155,7 +155,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--line-2)}
 <body>
 <header class="top">
   <div class="logo" aria-hidden="true">T</div>
-  <div class="brand">TRANSCEND Studio <small>review of virtualized extensions</small></div>
+  <div class="brand">TRANSCEND Review <small>review of virtualized extensions</small></div>
   <div class="grow"></div>
   <div class="meta" id="meta"></div>
 </header>
@@ -211,7 +211,7 @@ function all(){
   const t = R.reduce((a, r) => { for (const s of ['high','medium','low']) a[s] += r.counts[s]; a.p += r.statements.filter(x=>x.proved).length; a.n += r.statements.length;
     a.files += (r.stats.phpFiles||0); a.sql += (r.stats.sqlCalls||0); a.tpl += (r.stats.templates||0); return a; }, {high:0,medium:0,low:0,p:0,n:0,files:0,sql:0,tpl:0});
   const rows = R.map((r,i)=>[r,i]).sort((a,b)=> (b[0].counts.high-a[0].counts.high)||(b[0].counts.medium-a[0].counts.medium)||a[0].name.localeCompare(b[0].name));
-  return `<div class="crumbs">TRANSCEND Studio</div><h1>All extensions</h1>
+  return `<div class="crumbs">TRANSCEND Review</div><h1>All extensions</h1>
   <p class="lead">Every extension was read without running it: its PHP, its storefront templates and, for WooCommerce, which of its code a shop request reaches. Findings are places to look at, each with the line and the reason. Statements are checked by Lean: a statement with no finding against it is proved, one with a finding stays open.</p>
   <div class="tiles">
    <div class="tile"><div class="v">${R.length + (D.withheld||0)}</div><div class="k">extensions reviewed</div>${D.withheld?`<div class="s">${R.length} shown here</div>`:''}</div>

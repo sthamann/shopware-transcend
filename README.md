@@ -1,6 +1,6 @@
 # Shopware TRANSCEND: the AI app virtualizer
 
-*Any plugin, as a cloud app, unchanged. Shopware's, and now WooCommerce's.* Its command line and
+*Any plugin, as a cloud app, unchanged. Shopware's, WooCommerce's, and now Magento's.* Its command line and
 code are called `zx`.
 
 TRANSCEND virtualizes an extension: it reads the code (never runs it while reading), turns it into
@@ -71,6 +71,14 @@ min/max/step quantity control whose answer is the storefront's quantity field, a
 (2,191 functions, the Freemius SDK and a bundled PHP-DI inside) whose fee per payment method is a
 line item of the cart and of the placed order ([below](#woocommerce-extensions-in-the-same-format)).
 
+**Magento 2 modules too.** A module's totals collectors, observers and plugins (interceptors) run on
+Magento's own objects, a quote and an order built over the shop's cart and order, in a runtime of
+Magento's object manager next to the module, byte for byte. **29 modules from GitHub are installed in
+the lab shop as apps**: 14 run their code in a host (fees per payment method, custom fees from a
+table, a surcharge per product, a weight limit per shipping method, an e-mail rule that stops the
+order, order observers), 15 whose code has no place in a shop are apps of their settings
+([below](#magento-2-modules-in-the-same-format)).
+
 ```
 app or plugin  ──decompile──▶  capability graph  ──▶  Lean document (.lean / .leanui.json)
                                      ▲                         │  edit: Studio, editor, agent
@@ -84,6 +92,7 @@ Veyndo app         ◀──convert──
 ```bash
 python3 -m zx host path/to/Plugin -o out --url https://host.example     # the plugin as app + host
 python3 -m zx host path/to/woo-extension -o out --url https://host.example   # a WooCommerce extension, the same
+python3 -m zx host path/to/magento-module -o out --url https://host.example  # a Magento 2 module, the same
 python3 -m zx recompile path/to/Extension.zip -o zx-out --backend https://my-backend.example
 ```
 
@@ -103,8 +112,8 @@ of code the shop runs on behalf of all apps, and builds nothing but data from wh
 - **Proofs instead of hope.** Each step has a comparison against the plugin installed in the same
   shop, and the Lean document states what a finished migration has to satisfy. A migration is done
   when its obligations are closed and its comparisons are equal.
-- **Other platforms as sources and targets.** WooCommerce extensions come in today, Veyndo apps go
-  out. A plugin understood once is a plugin that can move.
+- **Other platforms as sources and targets.** WooCommerce extensions and Magento 2 modules come in
+  today, Veyndo apps go out. A plugin understood once is a plugin that can move.
 
 ## The pieces and who does what
 
@@ -745,6 +754,94 @@ license. The order hooks run after the order is placed (a webhook), so they cann
 `woocommerce_checkout_order_processed` cannot in WooCommerce either. Statics of the extension live
 as long as a worker, not a request. A product's meta are the custom fields the shop loaded with it.
 
+### Magento 2 modules in the same format
+
+A Magento 2 module is PHP wired by XML: `etc/di.xml` (preferences, constructor arguments, virtual
+types, plugins that run around, before or after a public method), `etc/events.xml` (observers),
+`etc/sales.xml` (totals collectors of the quote), `etc/adminhtml/system.xml` with the defaults of
+`etc/config.xml` (its settings). TRANSCEND reads the XML and the PHP without running them, says
+where each part can act in a shop, and writes the Shopware plugin that carries it:
+
+```
+magento module  ──zx magento──▶  bridge plugin  ──zx host──▶  host + app  ──▶  the shop, through the bus
+                                 magento/module/        the module, byte for byte
+                                 magento/runtime/       Magento's object manager, events, config, quote, order (zx/mgkit)
+                                 magento/mg-config.json what its XML says: di, events, totals, fields, defaults
+                                 src/Bridge/            Totals, QuoteCheck, OrderPlaced: they run its code
+                                 src/Resources/config/  config.xml from system.xml, services.xml
+```
+
+`zx host` takes the module's folder directly (a folder with `registration.php` and `etc/module.xml`,
+or a repository with one inside); `zx magento` writes the bridge, to read it. Where each part goes:
+
+| The module has | In the shop | What the bridge does |
+|---|---|---|
+| totals collectors of `sales.xml`, observers of `sales_quote_collect_totals_before/after` and `sales_quote_address_collect_totals_*` | a cart processor (bus: `cart.process`) | collects a quote built from the cart, its address and items (net and gross, tax, weight, the product's custom fields as attributes); every amount code a collector sets is a line item of type `mg-total`, a change to subtotal, shipping or discount is one too, tax split by the goods' rates. A collector that reaches a class the runtime lacks is skipped and noted, the others run |
+| observers of `checkout_submit_before`, `sales_model_service_quote_submit_before` | a cart validator (bus: `service.tagged`) | runs them on the quote; an exception (`LocalizedException` or any other) is an error of the cart with the module's message: the order is blocked |
+| plugins on `Magento\Payment\Model\MethodList`, observers of `payment_method_is_active` | the same validator | the shop's payment methods as Magento's (`cashondelivery`, `banktransfer`, `checkmo`, else the technical name); a method the module removes is refused (`payment-method-blocked`) |
+| plugins on `Magento\Shipping\Model\Rate\Result` | the same validator | the shop's shipping methods as rates (`carrier_method` from the technical name, the cart's price); a rate the module removes is a refused method (`shipping-method-blocked`) |
+| observers of the placed order: `sales_order_place_before/after`, `sales_order_save_after`, `sales_order_save_commit_after`, `sales_model_service_quote_submit_success`, `checkout_submit_all_after`, ... | a subscriber of `checkout.order.placed` (webhook) | the host reads the order and fires them on Magento's order and its quote; what they set on the order and the comments they add are the order's custom field `mg_<module>` (`{data, comments}`), one per module, so that several modules' webhooks do not write over each other. An exception is too late here and is noted as a comment |
+| `system.xml` with `config.xml`'s defaults | the app's configuration | switches, numbers, texts, selects with their options, secrets; a list of payment methods, shipping methods, countries or customer groups selects the shop's own and is read back as Magento's codes; a table (`ArraySerialized`) is JSON. `ScopeConfigInterface` answers from it, any other path from the field *Magento: further configuration* (JSON, path to value), then from `config.xml` |
+| `di.xml`: preferences, arguments, virtual types, plugins on its own classes or the runtime's | the host | Magento's object manager: shared instances for one request, generated factories, proxies and extension attributes, around, before and after plugins in `sortOrder` |
+| controllers and routes, layouts, templates and UI components, admin pages and ACL, cron, the web API, `db_schema.xml` and setup scripts, catalog price rendering, invoices and credit memos | not carried | named with the reason in the report; a module with nothing else is written as an app of its settings, what it does in Magento listed in `Resources/zx-port.json` |
+
+**The runtime** (`zx/mgkit`, about 5,300 lines of PHP, 170 classes and interfaces) is what modules of
+this kind call: the object manager with `di.xml`, the event manager with `events.xml`, the scope
+config, stores and currency, customer sessions and groups (0 not logged in, 1 the sales channel's
+default group, else the shop's group), quote, addresses, items and products, the totals of
+`sales.xml`, payment method lists and shipping rates, orders and their items, cart price rule
+conditions, exceptions and phrases. A class a module uses and the runtime does not define is named
+before anything runs (`MAGENTO_RUNTIME_MISSING`) and generated as a stand-in that throws
+`Zx\Mg\Unsupported` naming it, if it is ever called. No network, no database of Magento's, no
+mails, no cron, no Magento tax engine. Every shared object lives for one request, as in Magento.
+`php zx/mgkit/tests/runtime.php` runs the fixture without a shop; `zx/mgkit/tests/smoke.php` runs
+every place of a bridge on sample carts and orders.
+
+**29 modules from GitHub**, downloaded and not changed, each built with `zx host` and installed in
+the lab shop next to the apps above. The modules' PHP was only read on the laptop; it ran in the
+lab's host container. 14 have code with a place in the shop and run in a host each:
+
+| Module (licence) | Carried | In the lab shop |
+|---|---|---|
+| JosephLeedy Custom Fees 1.0.0 (OSL-3.0), 93 PHP files | totals collector, order observers | its fee table as JSON, a fixed handling fee of 2.50 and an eco fee of 3 %: the lines *Handling fee* 2.50 and *Eco fee (3%)* 0.50 (3 % of Magento's net subtotal, 16.80) in the cart and on order 10042, 1.51 on three products. Its tax collector needs Magento's tax engine: skipped and noted |
+| Mageprince Payment Fee 2.1.9 (GPL-3.0 in composer.json, a vendor licence in the files) | totals collector, order observers | fees per method as JSON: *Payment Fee* 3.50 with cash on delivery, 1.00 with prepayment, none with invoice |
+| Mageprince Extra Fee 3.1.0 (same) | totals collector, order observers | *Extra Fee* 10.00 on every cart (its default), 7.50 as configured; on order 10041 |
+| SwiftOtter Shipping Surcharge 2.1.1 (no licence) | totals collector, `sales_model_service_quote_submit_success` | the product's custom field `shipping_surcharge` = 1.25: *Shipping Surcharge* 1.25 for one, 3.75 for three; order 10049 with the line 2.50 and `shipping_surcharge: 2.5` written by its order observer |
+| LCB Shipping Method Filter 1.0.5 (OSL-3.0) | plugin on `Rate\Result` | Express at most 2 kg: 0.5 kg in the cart, Express offered; 2.5 kg, Express chosen: `shipping-method-blocked` |
+| MageKey Customer Restriction 2.1.4 (MIT) | `checkout_submit_before` | e-mail rule *deny* `@example\.com$`: a guest order with such an address is refused with *This action is currently restricted* |
+| Bold Order Comment 0.0.1 (MIT), Risecommerce Order Comments 1.0.1 (OSL-3.0), SR Delivery Date 2.0.3 (OSL-3.0) | `sales_model_service_quote_submit_before` | they run on every order and copy fields of Magento's checkout onto it; the shop's checkout does not ask for them, so they arrive empty (`mg_bold_ordercomment: {bold_order_comment: null}`). SR's check only rejects a malformed date |
+| Panth Advanced Cart 1.0.18 (MIT), Phpro Sales State Events 1.0.1 (MIT) | order observers | run on every order: Panth copies a note the shop's cart does not have, Phpro dispatches its own events when state or status change; nothing to write |
+| C4B Free Product 1.0.0 (OSL-3.0) | `sales_quote_collect_totals_before` | resets gift items before the totals; the gifts come from a cart price rule's action, which is not carried: no effect |
+| Faonni Shipping Tweaks 2.4.1 (OSL-3.0) | plugin on `Rate\Result` | hides the other rates when a free one exists; the lab has no free shipping method, so nothing to hide |
+| Beecom Payment Restriction 0.1.1 (MIT) | plugin on `MethodList` | needs `Beecom\Core`, a package not in the module: its plugin is not loaded and noted; the app installs and does nothing |
+
+15 are admin pages, storefront templates and JavaScript, price display or customer account
+behaviour, with no code that has a place in a shop's cart or order: Deploy eCommerce Trojan Order
+Prevent, MagePsycho Discount Limit, Magenerds Base Price, Aune Auto Invoice, bitExpert Force Login,
+comsolit Rappenrunden, Deved Disable Registration, EcomHouse Free Shipping Goal Bar, Faonni Price,
+Lillik Price Decimal, MagePal Custom Shipping Rate and Guest to Customer, MageSuite Shipping Addons,
+mediarox Checkout Placeholder, Team23 Restrict Zip Codes. Each is an app of its settings, installed
+and active, and its report says what it does in Magento and why that is not carried (for example
+a plugin on `PriceCurrency`: the shop rounds and shows prices itself).
+
+What a call costs, from the shop's bus log (calls that reached the host, median): 5.9 to 11.4 ms
+per call, of it 2.3 to 2.7 ms in the host and 0.2 to 0.6 ms in the module's own PHP; of 1,550 to
+1,790 bus calls per module, 76 to 84 % were answered by the bus's memo and never made. Five things were
+fixed on the way, each found by a module: Shopware reads a configuration default that looks like
+JSON as JSON (a table's default is left to `config.xml`), two settings of one module with the same
+field id (MageKey: the key is the shortest unique path), two hosts given one port by the lab, the
+order webhooks of several Magento apps writing over each other's custom field, and a product's
+custom fields, which the shop keeps in a stored cart only for its rules: a module that reads product
+attributes gets them from the product repository, cached five minutes per product.
+
+What it is not yet: 29 modules ran, and the runtime covers what they and modules of their kind
+call, not Magento. Not carried: Magento's tax engine, cart price rules and their actions,
+checkout fields of its own (delivery dates, comments), invoices, credit memos and shipments, admin
+pages, layouts, templates and UI components, cron, the web API, the module's own tables and EAV
+attributes (a product attribute is the product's custom field of the same name). Six modules name a
+vendor core package that is not in them. A module's settings are set in the shop; a table of rows
+as JSON. Order observers run after the order is placed and cannot stop it, as in WooCommerce.
+
 ### What the shop can rely on
 
 - **No foreign code in the shop's process.** The shop builds only data objects (`Struct`) from what
@@ -786,7 +883,7 @@ its extensions active and checks rules every cart has to keep. `zx studio` puts 
 ```bash
 python3 -m zx audit path/to/Plugin path/to/woo-extension.zip -o review --kernel
 python3 -m zx carts --shop http://localhost:8000 --key <sales channel access key> -n 30 --kernel -o review
-python3 -m zx studio review -o review/studio.html          # --redact for a page to publish
+python3 -m zx studio review -o review/review.html          # --redact for a page to publish
 ```
 
 | Rule | What counts | Severity |
@@ -828,7 +925,7 @@ the routes by sample:
 | Admin API route without `_acl` that writes | 45 (eight plugins) | checked by sample, no `_acl` and no privilege check in the method: any administration user or integration may call them; whether a role should be refused is the vendor's call |
 
 These go to their vendors first: which plugins they are in is not on this page, and the published
-Studio (`--redact`) leaves out the nine extensions with a finding at high or medium. At low: 72 Twig
+review page (`--redact`) leaves out the nine extensions with a finding at high or medium. At low: 72 Twig
 `|raw` of data that is not the customer's (CMS and configuration texts), 48 reading or per-user
 Admin API routes without `_acl`, 4 `unserialize` without `allowed_classes`. On the way there the
 review was made to stop at what turned out to be wrong on these plugins: an ACL given as a constant,
@@ -848,7 +945,7 @@ with sixteen apps on one host. A second run stopped at cart 30 when the shop's D
 answering (also the storefront); a call without an answer now counts against the first rule
 instead of ending the run.
 
-[TRANSCEND Studio](https://sthamann.github.io/shopware-transcend/studio.html) is the page for
+[The review page](https://sthamann.github.io/shopware-transcend/review.html) is the page for
 people: a list of the extensions with their status, and for each what it does (in the words of its
 capabilities: checkout, storefront, routes, events, data), its findings with filter, code, reason,
 fix and the way the input took, its statements as proved or open, and its settings as the
@@ -892,13 +989,21 @@ host that runs already keeps its port and its `var/`), the plugin's own Composer
 **Other shop systems.** `zx/platforms.py` is the one place a shop system plugs in. An adapter
 recognises a package, reads its surfaces into the neutral model of `zx/surfaces.py`, and turns it
 into what Shopware reads: the plugin itself, a bridge plugin with a runtime of the platform's API
-(WooCommerce), or an app made from its surfaces when the code is not carried. The Magento 2 adapter
-is that third kind. It reads `etc/adminhtml/system.xml` with the defaults of `etc/config.xml` and
-`etc/adminhtml/menu.xml`: a yes/no select becomes a switch, a `validate-number` field a number, an
-`obscure` field a password, a select its options. The app it writes passes Shopware's schemas, and
-installed from the studio into the lab shop it gives `AcmeMinimumOrder.config` with the module's
-defaults (`amount => 50`, `enabled => true`, `mode => surcharge`). The module's PHP is listed in
-`Resources/zx-port.json`, not run: there is no Magento runtime in the host yet.
+(WooCommerce, Magento 2), or an app made from its surfaces when none of its code has a place in a
+shop. The Magento 2 adapter reads `etc/adminhtml/system.xml` with the defaults of `etc/config.xml`
+and `etc/adminhtml/menu.xml`: a yes/no select becomes a switch, a `validate-number` field a number,
+an `obscure` field a password, a select its options, a source model of payment methods, countries
+or customer groups a select of the shop's own, a table JSON. Its Source tab lists the files the
+bridge adds (the runtime, `mg-config.json`, `src/Bridge/`), its Graph tab the module as one carried
+node, and "Install" builds the host and the app ([Magento 2 modules](#magento-2-modules-in-the-same-format)).
+
+**The published Studio.** [TRANSCEND Studio](https://sthamann.github.io/shopware-transcend/studio/)
+is the same page, read-only, as static files (`zx studio --export docs/studio`): 73 extensions with
+every stage computed (38 Shopware plugins, 24 Magento 2 modules, the three WooCommerce extensions
+from wordpress.org, eight examples), the Lean kernel's verdict for each, simulations from the
+documents. Install, load profiles, uploads and agents need the lab and are switched off there. Seven
+plugins with a finding at high or medium are left out until their vendors are told; of the Magento
+modules, the five whose licence is proprietary, missing or contradictory are not published.
 
 **Agents.** On a finding or an open obligation, "Verify with an agent" has Claude check it against the
 code (`zx/agents.py`): with the Anthropic SDK installed and signed in (`ant auth login` or
@@ -1792,7 +1897,8 @@ Docker network, each plugin compared with itself installed in the shop:
 | `zx audit <package...> [-o dir] [--kernel] [-v]` | Review packages: findings at high, medium and low, what each extension does, its settings, the review statements. Writes `<name>.audit.json`, `<name>.leanui.json` and `<name>.lean`. `--kernel` lets a local Lean 4 check each document. Exit code 1 on a high finding. |
 | `zx carts --shop url --key key [-n 30] [--seed 1] [--host-header h] [--kernel] [-o dir]` | Generated carts against a running shop, checked against six cart rules. Writes `carts.json` and `ShopCarts.lean`. Exit code 1 on a violation. |
 | `zx studio [--port 8740] [--work dir] [--open]` | The workbench on this machine: library and upload, every stage of the pipeline, Lean kernel check, simulation, install into the lab shop, load profiles, ports, agents. |
-| `zx studio <dir> [-o studio.html] [--redact]` | The results of `zx audit` and `zx carts` as one page. `--redact` leaves out extensions with findings at high or medium. |
+| `zx studio --export dir [--only name] [--group group] [--bus-log file]` | The workbench as a read-only static site: every stage of the chosen extensions computed, extensions with findings at high or medium left out. |
+| `zx studio <dir> [-o review.html] [--redact]` | The results of `zx audit` and `zx carts` as one page. `--redact` leaves out extensions with findings at high or medium. |
 | `zx apply <file.zx> <document> [-o dir]` | Apply an edited document; write bundle, packages and the re-exported document. |
 | `zx decompile <package> [-o file.zx]` | Package to bundle. |
 | `zx compile <file.zx> -o out.zip [--target origin\|cloud\|veyndo]` | Bundle to package. |
@@ -1800,6 +1906,7 @@ Docker network, each plugin compared with itself installed in the shop:
 | `zx backend <package\|file.zx> [-o dir] [--backend url] [--dev-secret s] [--force]` | Write the app backend: server, handler stubs, self-test. With `--backend`, also the app pointed at it. |
 | `zx host <plugin> [-o dir] --url url [--admin-url url] [--dev-secret s] [--grant entity:op]` | Write the PHP host (the plugin's code and the runtime), the app with the bridge to it and, where the PHP analyzer is installed, `<Name>.logic.json` and `<Name>.bus.json`. `--admin-url` is the address a browser reaches the host at, where that is not `--url`. Exit code 2 for an app, or for a Shopware version without a context gateway. |
 | `zx woo <extension> [-o dir]` | Write the Shopware plugin that carries a WooCommerce extension, and say where each of its hooks goes, which options it has, how much of it can run in the shop, and which WordPress functions the runtime lacks (stubbed). `zx host`, `zx logic` and `zx lean` read an extension directly. |
+| `zx magento <module> [-o dir] [--app]` | Write the Shopware plugin that carries a Magento 2 module, and say where each of its collectors, observers and plugins goes, what is not carried and why, which classes the runtime lacks, which vendor packages it names. With `--app`, or when none of its code has a place in the shop, the app of its settings. `zx host`, `zx logic` and `zx lean` read a module directly. |
 | `zx logic <plugin\|file.zx> [-o dir] [--trace file] [--json]` | Write `<Name>.logic.json`: entry points, what each reads, writes and calls, the bus hooks, the open places. With `--trace`, the comparison with a runtime trace. |
 | `zx veyndo <package\|file.zx> [-o dir]` | Write the Veyndo package and its plan. Exit code 1 on a rule violation. |
 | `zx check <file.lean\|package\|file.zx>` | Let a local Lean 4 check the document. Exit code 3 when no Lean is installed. |
@@ -1833,6 +1940,7 @@ three fixtures:
 | `zx/backend.py` | App graph to an app backend: protocol server, handler stubs, self-test |
 | `zx/host.py` | Plugin to PHP host and bridged app: scripts, bridge, manifest, read rights |
 | `zx/woo.py`, `zx/wpreach.py`, `zx/wpkit/` | WooCommerce extension to the bridge plugin; what of it can run in the shop (reach analysis); the headless WordPress and WooCommerce the extension runs on in the host (`Wp.php` hooks, options and activation, `functions.php`, `wordpress.php`, `classes.php` with `WC_Cart`, `WC_Order`, `WC_Product`, `WC_Customer`, `WC_Session`, gateways), its tests |
+| `zx/magento.py`, `zx/mgkit/` | Magento 2 module to the bridge plugin (what its XML says, where each part goes, the bridge's classes) or the app of its settings; the runtime the module runs on in the host (`Mg.php` boot, config and requests, `di.php` the object manager, `framework.php` Magento's framework classes, `sales.php` quote, totals, payment, shipping and order, `shop.php` the shop's cart and order as Magento's request), its tests |
 | `zx/hostkit/` | The runtime of a host, in PHP: `Linker.php`, `Shopware.php`, `Trap.php`, `Remote/` (repository, cart, configuration, router, state machine, `AppPayload.php` for the app payload helper: the shop's URL and id, nothing signed, `Replica.php` for SQL, `MigrationReplay.php` for a migration's rows in tables of Shopware, `Mailer.php`, `Files.php`, `Kernel.php`, `Resetter.php`), `Http/` (gateway call, template variables, `BusCall.php`, `RouteRun.php` for a route of the shop, `Admin.php` and `admin.html` for the administration), `ShopServices.php` and `Relay.php` (services of the shop), `AppSource.php` (the app's privileges), `Mails.php` (replay of the shop's mails), `Shops.php` (app protocol) |
 | `zx/logic.py`, `zx/analyzer/` | Logic graph: PHP syntax facts (php-parser), entry points, reads and writes, bus hooks, trace comparison |
 | `zx/hostkit/src/Http/BusCall.php`, `PartStore.php`, `BusChannel.php`, `Relay.php`, `Ghosts.php`, `Worker.php` | Bus side of the host: runs a hook of any kind, keeps the trees the shop sent where all workers and nodes find them, answers reads from what the shop sent, the decorated service through the shop, lazy objects for parts not sent yet, persistent worker |
@@ -2179,9 +2287,11 @@ the view as in the screenshot above.
 
 ## Not done
 
-- **Magento is read for its surfaces only.** The settings and the admin menu are ported; observers,
-  plugins (interceptors) and the module's PHP are listed, not run. A Magento runtime in the host, as
-  `zx/wpkit` is for WordPress, is the next step for that platform.
+- **Magento 2: the runtime covers what 29 modules call, not Magento.** Its tax engine, cart price
+  rules and their actions, checkout fields of its own, invoices, admin pages, templates, cron, the
+  web API and the module's own tables are not carried ([details](#magento-2-modules-in-the-same-format)).
+  Of 29 modules 14 run code; the others are apps of their settings. In the lab the 14 bridges were
+  switched on together for the tests and switched off afterwards (the host container's memory).
 - **The studio's agent button was built against the documented interfaces, not run here**: every
   run costs tokens, so it runs only when someone clicks it. Its JSON contract and its prompt are tested.
 - **Load profiles measure the lab** on a laptop that runs other work too: they compare runs on the

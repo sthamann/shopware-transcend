@@ -80,6 +80,8 @@ def decompile(files, name="", archive_root=""):
     g = Graph(name, kind)
     if "wordpress/zx-woo.json" in files:
         g.meta["from"] = "woocommerce-plugin"
+    if "magento/zx-magento.json" in files:
+        g.meta["from"] = "magento2-module"
     g.meta["sourceDigest"] = tree_digest(files)
     g.meta["archiveRoot"] = archive_root
     ctx = Ctx(g, files)
@@ -1367,6 +1369,9 @@ def _lift_rest(ctx):
         elif path.startswith("wordpress/") and g.meta.get("from") == "woocommerce-plugin":
             # a WooCommerce extension carried by the bridge (zx/woo.py): its PHP and the WordPress runtime
             key = ("wordpress.extension", "native", "wordpress")
+        elif path.startswith("magento/") and g.meta.get("from") == "magento2-module":
+            # a Magento 2 module carried by the bridge (zx/magento.py): its PHP and the Magento runtime
+            key = ("magento.module", "native", "magento")
         elif _inert_kind(path):
             key = (_inert_kind(path), "inert", _inert_kind(path).split(".")[1])
         elif path.lower().endswith(_STATIC):
@@ -1387,5 +1392,9 @@ def _lift_rest(ctx):
             node.notes.append("The WooCommerce extension, byte for byte, and the WordPress runtime it calls. The bridge's "
                               "classes in src/Bridge fire its hooks; zx-woo.json says which hook is carried where.")
             node.effect("code:wordpress-extension")
+        if kind == "magento.module":
+            node.notes.append("The Magento 2 module, byte for byte, and the Magento runtime it calls. The bridge's classes "
+                              "in src/Bridge run its totals collectors, observers and plugins; zx-magento.json says which is carried where.")
+            node.effect("code:magento-module")
         for path in paths:
             ctx.claim(path, node, "carried")

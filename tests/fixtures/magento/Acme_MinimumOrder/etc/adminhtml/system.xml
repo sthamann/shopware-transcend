@@ -24,6 +24,15 @@
                         <option value="surcharge">Add a surcharge</option>
                     </options>
                 </field>
+                <field id="fee" translate="label" type="text" sortOrder="35" showInDefault="1">
+                    <label>Surcharge</label>
+                    <validate>validate-number validate-zero-or-greater</validate>
+                </field>
+                <field id="blocked_payments" translate="label" type="multiselect" sortOrder="38" showInDefault="1">
+                    <label>Payment methods not offered below the minimum</label>
+                    <source_model>Magento\Payment\Model\Config\Source\Allmethods</source_model>
+                    <can_be_empty>1</can_be_empty>
+                </field>
                 <field id="message" translate="label" type="textarea" sortOrder="40" showInDefault="1">
                     <label>Message to the customer</label>
                 </field>

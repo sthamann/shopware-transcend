@@ -66,6 +66,14 @@ main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .muted{color:var(--ink-3)}.small{font-size:12.5px}
 .grid{display:grid;gap:16px}.grid>*{min-width:0}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
 @media(max-width:1200px){.g3,.g4{grid-template-columns:1fr 1fr}}
+@media(max-width:900px){
+  header.top .brand small,header.top .pill:not(:first-of-type){display:none}
+  .app{flex-direction:column}
+  nav.side{width:auto;max-height:190px;border-right:0;border-bottom:1px solid var(--line)}
+  .side .tools .drop,.side .foot{display:none}
+  .g2,.g3,.g4,.sim{grid-template-columns:1fr !important}
+  .head{padding:10px 14px 0}.body{padding:12px 12px 30px}
+}
 .stat{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px}
 .stat b{display:block;font-size:22px;font-weight:650}.stat span{color:var(--ink-2);font-size:12.5px}
 table{border-collapse:collapse;width:100%}
@@ -174,7 +182,7 @@ svg text{font-family:var(--font)}
       <label class="drop" id="drop">Drop a ZIP here or click: a Shopware plugin or app, a WooCommerce extension, a Magento 2 module<input type="file" id="file" accept=".zip" hidden></label>
     </div>
     <div class="list" id="list"></div>
-    <div class="foot"><button class="linkbtn" onclick="home()">Overview</button><button class="linkbtn" onclick="showPlatforms()">Platforms</button><button class="linkbtn" onclick="showLab()">Lab shop</button></div>
+    <div class="foot"><button class="linkbtn" onclick="home()">Overview</button><button class="linkbtn" onclick="showPlatforms()">Platforms</button><button class="linkbtn" id="lablink" onclick="showLab()">Lab shop</button></div>
   </nav>
   <main id="main"></main>
 </div>
@@ -187,8 +195,28 @@ const SERIES = ["--s1","--s2","--s3","--s4","--s5","--s6","--s7","--s8"].map(v =
 const S = {lib: null, sel: null, res: {}, tab: "source", lab: null, agents: null, sim: {hook: 0}, profile: null};
 const TABS = [["source","Source"],["graph","Graph"],["comm","Communication"],["host","Sandbox core"],["lean","Lean"],["review","Review"],["sim","Simulation"],["shop","Shop"],["port","Port"]];
 
-async function api(path, opts) { const r = await fetch(path, opts); return r.json(); }
+// The published demo (zx studio --export) has no server: the same calls are answered from data/*.json.
+const STATIC = !!window.ZX_STATIC;
+const LOCAL_ONLY = "This runs in the local studio: python3 -m zx studio";
+async function api(path, opts) {
+  if (STATIC) return staticApi(path, opts);
+  const r = await fetch(path, opts); return r.json();
+}
+async function staticApi(path, opts) {
+  const u = new URL(path, location.href), q = Object.fromEntries(u.searchParams);
+  if (u.pathname.endsWith("/api/library")) return (await fetch("data/library.json")).json();
+  if (u.pathname.endsWith("/api/simulate")) { const r = S.res[q.id]; return (r && r.sims && r.sims[+q.hook]) || {error: "No simulation for this hook."}; }
+  if (u.pathname.endsWith("/api/lean")) { const r = R(); return (r && r.kernel) || {error: "The kernel check of this document was not recorded. " + LOCAL_ONLY}; }
+  if (u.pathname.endsWith("/api/lab")) return {status: {docker: false, static: true}, apps: [], key: false, profiles: {}};
+  return {error: LOCAL_ONLY};
+}
 function stream(path, onEvent) {
+  if (STATIC) {
+    const u = new URL(path, location.href), id = u.searchParams.get("id");
+    if (u.pathname.endsWith("/api/analyze")) fetch("data/" + id + ".json").then(r => r.json()).then(res => onEvent({type: "result", result: res})).catch(e => onEvent({type: "error", text: String(e)}));
+    else setTimeout(() => onEvent({type: "error", text: LOCAL_ONLY}), 0);
+    return {close() {}};
+  }
   const es = new EventSource(path);
   es.onmessage = ev => { const d = JSON.parse(ev.data); onEvent(d); if (["result","done","error"].includes(d.type)) es.close(); };
   es.onerror = () => { es.close(); onEvent({type: "closed"}); };
@@ -203,6 +231,7 @@ async function loadLibrary() {
   S.agents = S.lib.agents;
   $("#ver").textContent = "zx " + S.lib.version;
   $("#agentpill").innerHTML = '<span class="dot ' + (S.agents ? "on" : "") + '"></span>agents: ' + (S.agents ? (S.agents === "api" ? "Anthropic API" : "Claude Code") : "off");
+  if (STATIC) $("#agentpill").style.display = "none";
   renderList();
 }
 function renderList() {
@@ -236,8 +265,17 @@ async function upload(f) {
 }
 
 // ---------------------------------------------------------------- selection and pipeline
+function route() {
+  const m = location.hash.match(/^#\/([^/]+)(?:\/(\w+))?/);
+  if (!m) return false;
+  if (m[2] && TABS.some(t => t[0] === m[2])) S.tab = m[2];
+  if (S.lib.items.some(i => i.id === m[1])) { if (S.sel !== m[1]) select(m[1]); else tab(S.tab); return true; }
+  return false;
+}
+window.addEventListener("hashchange", () => { if (S.lib) route(); });
 function select(id, force) {
   S.sel = id; renderList();
+  if (!location.hash.startsWith("#/" + id + "/")) history.replaceState(null, "", "#/" + id + "/" + S.tab);
   const it = S.lib.items.find(i => i.id === id);
   if (S.res[id] && !force) { renderExt(); return; }
   $("#main").innerHTML = '<div class="head"><h1>' + h(it ? it.name : id) + ' <span class="spinner"></span></h1><div class="sub">Running the pipeline</div></div><div class="body"><div class="console" id="plog"></div></div>';
@@ -262,7 +300,7 @@ function renderExt() {
   $("#main").innerHTML =
     '<div class="head"><h1>' + h(r.name) + ' <span class="badge blue">' + h(p.label || "unknown") + '</span> <span class="badge">' + h(origin) + '</span>' +
     (r.review && r.review.counts ? sevBadges(r.review.counts) : "") +
-    '<span class="grow"></span><button class="btn" onclick="select(S.sel,true)" title="Run every stage again">Run again</button></h1>' +
+    '<span class="grow"></span>' + (STATIC ? "" : '<button class="btn" onclick="select(S.sel,true)" title="Run every stage again">Run again</button>') + '</h1>' +
     '<div class="sub">' + h(r.source.count) + " files, " + kb(r.source.bytes) + " &middot; digest <code>" + h(r.digest.slice(0,16)) + "</code> &middot; pipeline " + h(r.ms) + " ms" +
     (r.bridge && r.bridge.name !== r.name ? " &middot; read as Shopware plugin <b>" + h(r.bridge.name) + "</b>" : "") + "</div>" +
     '<div class="tabs">' + TABS.map(([k, l], i) => '<button class="tab' + (S.tab === k ? " on" : "") + '" onclick="tab(\'' + k + '\')"><span class="step">' + (i + 1) + "</span>" + l + (c[k] !== "" && c[k] != null ? ' <span class="n">' + c[k] + "</span>" : "") + "</button>").join("") + "</div></div>" +
@@ -278,6 +316,7 @@ function sevBadges(c) {
 }
 function tab(k) {
   S.tab = k;
+  if (S.sel) history.replaceState(null, "", "#/" + S.sel + "/" + k);
   document.querySelectorAll(".tab").forEach((b, i) => b.classList.toggle("on", TABS[i][0] === k));
   const body = $("#body");
   body.className = "body" + (["graph","comm"].includes(k) ? " full" : "");
@@ -307,7 +346,7 @@ function vSource(body, r) {
 }
 function stat(v, l) { return '<div class="stat"><b>' + h(v) + "</b><span>" + h(l) + "</span></div>"; }
 async function openFile(path) {
-  const d = await api("/api/file?id=" + S.sel + "&path=" + encodeURIComponent(path));
+  const d = STATIC ? {text: "The file viewer runs in the local studio: python3 -m zx studio"} : await api("/api/file?id=" + S.sel + "&path=" + encodeURIComponent(path));
   const v = $("#fileview"); v.style.display = "block";
   v.innerHTML = "<h2>" + h(path) + "</h2><pre style=\"max-height:60vh\">" + numbered(d.text || d.error) + "</pre>";
   v.scrollIntoView({behavior: "smooth"});
@@ -627,14 +666,21 @@ function busTable(rows, app) {
 // ---------------------------------------------------------------- 8 shop: install, apps, profiles
 async function labState() {
   const d = await api("/api/lab"); S.lab = d;
+  if (STATIC) { $("#labpill").innerHTML = '<span class="dot mid"></span>published demo: read only'; return d; }
   const ok = d.status.docker && d.status.shop;
   $("#labpill").innerHTML = '<span class="dot ' + (ok ? (d.status.host ? "on" : "mid") : "off") + '"></span>lab: ' + (ok ? d.apps.filter(a => a.active).length + " apps active" : d.status.docker ? "shop not running" : "Docker not answering");
   return d;
 }
 function vShop(body, r) {
+  if (STATIC) {
+    const P = r.profile;
+    body.innerHTML = '<div class="card"><h2>Install and profile <small>in the local studio</small></h2><p>This is the published demo. Install into Shopware, switching apps, load profiles, firing carts and agents run in the studio on your machine, against your lab shop:</p><pre>git clone https://github.com/sthamann/shopware-transcend && cd shopware-transcend\npython3 -m zx studio --open</pre></div>' +
+      (r.measured ? '<div class="card"><h2>Measured in the lab <small>bus calls of this app the shop logged</small></h2><table><tr><th>Hook</th><th class=num>calls</th><th class=num>with HTTP</th><th class=num>from memory</th><th class=num>median ms</th><th class=num>HTTP ms</th><th class=num>sent</th><th class=num>back</th></tr>' + r.measured.map(m => "<tr><td>" + h(m.hook) + "</td><td class=num>" + m.calls + "</td><td class=num>" + m.real + "</td><td class=num>" + m.memo + "</td><td class=num>" + h(m.ms) + "</td><td class=num>" + h(m.httpMs ?? "") + "</td><td class=num>" + kb(m.bytesOut) + "</td><td class=num>" + kb(m.bytesIn) + "</td></tr>").join("") + "</table></div>" : "");
+    return;
+  }
   const app = (r.host || {}).app || (r.bridge || {}).name;
   body.innerHTML = '<div class="grid g2"><div class="card"><h2>Install into Shopware <small>the lab shop, one click</small></h2><div id="labst" class="small muted"><span class="spinner"></span></div>' +
-    '<p class="small">' + (r.origin === "shopware-plugin" ? "Builds the host (<code>zx host</code>), copies it into the host container with its own database and port, links and starts it, and installs the app in the shop." : r.platform && r.platform.key === "magento2" ? "Installs the port: an app with the module's settings. The module's PHP is not run." : "Installs the app in the shop as it is.") + "</p>" +
+    '<p class="small">' + (r.origin === "shopware-plugin" ? "Builds the host (<code>zx host</code>), copies it into the host container with its own database and port, links and starts it, and installs the app in the shop." : r.platform && r.platform.key === "magento2" ? "Builds the host with the module's bridge (<code>zx host</code>): its PHP runs there on Magento's objects over the shop's cart and order, and the app is installed in the shop. A module none of whose code has a place in a shop is installed as the app of its settings." : "Installs the app in the shop as it is.") + "</p>" +
     '<div class="row"><button class="btn primary" id="ibtn" onclick="install()">Install into Shopware</button><span class="small muted" id="istate"></span></div><div class="console" id="ilog" style="margin-top:10px;height:160px"></div></div>' +
     '<div class="card"><h2>Apps in the shop <small>switch one off to measure the shop without it</small></h2><div id="apps"><span class="spinner"></span></div></div></div>' +
     '<div class="card"><h2>Performance profile <small>live: every request, every bus call</small></h2><div class="row"><select id="pf"></select><label class="small">rounds <input type="number" id="pr" value="5" min="1" max="200" style="width:70px"></label><label class="small">visitors <input type="number" id="pu" value="1" min="1" max="16" style="width:60px"></label>' +
@@ -733,7 +779,7 @@ function vPort(body, r) {
     (set.length ? '<div class="grid g3"><div><h2 style="font-size:14px">From ' + h(plat.label) + "</h2>" + src + '</div><div><h2 style="font-size:14px">In the Shopware administration</h2>' + swp + '</div><div><h2 style="font-size:14px">As Veyndo settings</h2>' + vy + "</div></div>" : '<div class="card muted">No settings form in this extension.</div>') +
     (other.length ? '<div class="card" style="margin-top:16px"><h2>Other surfaces</h2>' + other.map(s => "<h3 style=\"font-size:13px;margin:10px 0 4px\">" + h(s.title) + ' <span class="badge">' + h(s.kind) + "</span></h3>" + '<div class="chips">' + (s.items || []).slice(0, 80).map(i => '<span class="chip">' + h(i.label) + "</span>").join("") + "</div>").join("") + "</div>" : "") +
     '<div class="grid g2" style="margin-top:16px"><div class="card"><h2>config.xml <small>Shopware, checked against its schema when installed</small></h2><pre style="max-height:340px">' + h(Sf.shopwareXml || "(no settings)") + "</pre>" +
-    (plat.key === "magento2" ? '<div class="row" style="margin-top:10px"><button class="btn primary" onclick="tab(\'shop\')">Install the port into Shopware</button></div>' : "") + "</div>" +
+    "</div>" +
     '<div class="card"><h2>Veyndo package <small>' + (v ? Object.entries(v.summary).map(([k, n]) => n + " " + k).join(", ") : h(r.veyndoError || "")) + "</small></h2>" +
     (v ? (v.errors.length ? '<div class="note warn">' + v.errors.map(h).join("<br>") + "</div>" : '<div class="badge ok">passes the manifest rules</div>') + '<div style="max-height:300px;overflow:auto;margin-top:8px"><table><tr><th>Capability</th><th>Verdict</th><th>Into</th></tr>' + v.steps.map(s => "<tr><td class=mono>" + h(s.node) + '</td><td><b class="verdict-' + h(s.verdict) + '">' + h(s.verdict) + "</b></td><td class=mono>" + h(s.into) + "</td></tr>").join("") + "</table></div>" : "") + "</div></div>";
 }
@@ -742,17 +788,18 @@ function vPort(body, r) {
 function home() {
   S.sel = null; renderList();
   $("#main").innerHTML = '<div class="body"><div class="hero"><span class="badge blue">TRANSCEND Studio</span><h1>From any extension to a running Shopware app, step by step</h1>' +
-    '<p class="muted">Choose an extension on the left or drop a ZIP. The studio reads it with the adapter of its platform and shows every stage:</p>' +
+    (STATIC ? '<p class="muted">This is the published, read-only demo: the results of every stage for the extensions on the left, as the studio computed them. To load your own extensions, install them into a shop with one click and profile them, run the studio on your machine: <code>python3 -m zx studio --open</code>.</p>' :
+    '<p class="muted">Choose an extension on the left or drop a ZIP. The studio reads it with the adapter of its platform and shows every stage:</p>') +
     '<div class="flow">' + [["Source","platform adapter"],["Graph","capabilities, tiers"],["Communication","who talks to whom"],["Sandbox core","the host, the plan"],["Lean","proofs, kernel check"],["Review","findings, agents"],["Simulation","one bus call"],["Shop","install, profile"],["Port","UI to Shopware, Veyndo"]].map(([a, b]) => '<div class="st"><b>' + a + "</b>" + b + "</div>").join("") + "</div>" +
-    '<div class="grid g3"><div class="card"><h2>Extensions</h2><p class="small">' + S.lib.items.length + " in the library. Add folders with <code>ZX_LIBRARY</code>, or drop a ZIP.</p></div>" +
+    '<div class="grid g3"><div class="card"><h2>Extensions</h2><p class="small">' + S.lib.items.length + (STATIC ? " in this demo" + (S.lib.withheld ? "; " + S.lib.withheld + " more are left out until their vendors have heard of a finding" : "") + "." : " in the library. Add folders with <code>ZX_LIBRARY</code>, or drop a ZIP.") + "</p></div>" +
     '<div class="card"><h2>Platforms</h2><p class="small">' + S.lib.platforms.map(p => h(p.label) + (p.carriesCode ? "" : " (surfaces)")).join(", ") + '. <a href="#" onclick="showPlatforms();return false">How to add one</a></p></div>' +
-    '<div class="card"><h2>Agents</h2><p class="small">' + (S.agents ? "On (" + (S.agents === "api" ? "Anthropic API" : "Claude Code") + "): an agent checks a finding or an open obligation when you ask, and its answer is shown as an opinion." : "Off. Install the Anthropic SDK and sign in, or install Claude Code.") + "</p></div></div></div></div>";
+    '<div class="card"><h2>Agents</h2><p class="small">' + (STATIC ? "In the local studio, an agent (Anthropic API or Claude Code) checks a finding or an open obligation when you ask; its answer is shown as an opinion." : S.agents ? "On (" + (S.agents === "api" ? "Anthropic API" : "Claude Code") + "): an agent checks a finding or an open obligation when you ask, and its answer is shown as an opinion." : "Off. Install the Anthropic SDK and sign in, or install Claude Code.") + "</p></div></div></div></div>";
 }
 function showPlatforms() {
   S.sel = null; renderList();
   $("#main").innerHTML = '<div class="body"><div class="hero"><h1>Platforms</h1><p class="muted">One adapter per shop system, in <code>zx/platforms.py</code>. From its output on, every package takes the same way: capability graph, logic graph, host, bus, Lean, targets.</p>' +
     '<div class="card"><table><tr><th>Adapter</th><th>Language</th><th>Code</th><th>Runs on</th></tr>' + S.lib.platforms.map(p => "<tr><td><b>" + h(p.label) + '</b><div class="mono muted">' + h(p.key) + "</div></td><td>" + h(p.language) + "</td><td>" + (p.carriesCode ? '<span class="badge ok">carried</span>' : '<span class="badge warn">surfaces only</span>') + "</td><td class=small>" + h(p.runtime) + "</td></tr>").join("") + "</table></div>" +
-    '<div class="card"><h2>Adding a shop system</h2><ol class="small"><li><b>detect(files)</b>: recognise a package (Magento: <code>registration.php</code> and <code>etc/module.xml</code>).</li><li><b>surfaces(files)</b>: read its settings, admin pages and storefront places into the neutral model. From here the UI ports to Shopware and Veyndo with no more work.</li><li><b>to_shopware(files, name)</b>: the package as Shopware reads it. Surfaces only: an app with its config.xml. With code: a bridge plugin that carries the code and a runtime of the platform\'s API (WooCommerce: <code>zx/wpkit</code>, a headless WordPress).</li><li>A fixture in <code>tests/fixtures</code> and a test.</li></ol></div></div></div>';
+    '<div class="card"><h2>Adding a shop system</h2><ol class="small"><li><b>detect(files)</b>: recognise a package (Magento: <code>registration.php</code> and <code>etc/module.xml</code>).</li><li><b>surfaces(files)</b>: read its settings, admin pages and storefront places into the neutral model. From here the UI ports to Shopware and Veyndo with no more work.</li><li><b>to_shopware(files, name)</b>: the package as Shopware reads it. Surfaces only: an app with its config.xml. With code: a bridge plugin that carries the code and a runtime of the platform\'s API (WooCommerce: <code>zx/wpkit</code>, a headless WordPress; Magento 2: <code>zx/mgkit</code>, its object manager, quote and order).</li><li>A fixture in <code>tests/fixtures</code> and a test.</li></ol></div></div></div>';
 }
 function showLab() {
   S.sel = null; renderList();
@@ -763,7 +810,8 @@ function showLab() {
   });
 }
 
-loadLibrary().then(home);
+if (STATIC) { $("#drop").style.display = "none"; $("#lablink").style.display = "none"; }
+loadLibrary().then(() => { if (!route()) home(); });
 labState();
 </script>
 </body>

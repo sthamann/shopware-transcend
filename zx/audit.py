@@ -1032,6 +1032,16 @@ def describe(g, kind, files=None):
     extra = cfg.get("extra") or {}
     title = _label(extra.get("label")) or _label(cfg.get("label")) or g.meta.get("name") or ""
     desc = _label(extra.get("description")) or _label(cfg.get("description")) or ""
+    if kind == "magento" and files is not None:
+        from . import magento
+        try:
+            mf = magento.module_files(files)
+            title = magento.module_name(mf).replace("_", " ")
+            comp = magento.namespaces(mf, "")[1]
+            desc = comp.get("description") or desc
+            cfg = dict(cfg, version=comp.get("version") or magento._module_version(mf))
+        except Exception:
+            pass
     if kind == "woocommerce" and files is not None:
         from . import woo
         try:

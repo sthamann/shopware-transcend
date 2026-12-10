@@ -942,6 +942,10 @@ def settle(g, plan, found, info):
                 p["why"] = "Runs unchanged in the PHP host: %s." % ", ".join(sorted(set(
                     "%d %s handler(s)" % (sum(1 for x in handlers if x.get("kind") == k), k) for k in set(x.get("kind") for x in handlers))))
                 events.update(e.split(":", 2)[2] for e in node.effects if e.startswith("event:subscribe:"))
+        if node is not None and node.kind == "magento.module":
+            p["target"] = "PHP host"
+            p["why"] = ("The Magento 2 module runs unchanged in the PHP host, on the Magento runtime; the bridge's "
+                        "processor, validator and subscriber call its collectors, observers and plugins there.")
         if node is not None and node.kind == "wordpress.extension":
             p["target"] = "PHP host"
             p["why"] = ("The WooCommerce extension runs unchanged in the PHP host, on the WordPress runtime; the bridge's "

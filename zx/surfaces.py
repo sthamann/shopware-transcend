@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from xml.sax.saxutils import escape
 
-TYPES = ("text", "textarea", "int", "float", "bool", "select", "multiselect", "password", "color", "date", "email", "url")
+TYPES = ("text", "textarea", "int", "float", "bool", "select", "multiselect", "password", "color", "date", "email", "url", "json")
 
 
 def field(key, type_, label, default=None, help_=None, options=None, required=False, source=None):
@@ -46,7 +46,9 @@ def _xml(text):
 # -- targets -------------------------------------------------------------------
 _SW_TYPE = {"text": "text", "textarea": "textarea", "int": "int", "float": "float", "bool": "bool",
             "select": "single-select", "multiselect": "multi-select", "password": "password",
-            "color": "colorpicker", "date": "date", "email": "email", "url": "url"}
+            "color": "colorpicker", "date": "date", "email": "email", "url": "url", "json": "textarea"}
+# a field whose values are the shop's own entities (payment methods, countries, ...): an entity select of the administration
+_SW_ENTITY = {"select": "sw-entity-single-select", "multiselect": "sw-entity-multi-id-select"}
 
 
 def shopware_config_xml(surfaces):
@@ -57,12 +59,21 @@ def shopware_config_xml(surfaces):
             continue
         rows = []
         for f in s["fields"]:
+            if f.get("entity") and f["type"] in _SW_ENTITY:
+                rows.append('        <component name="%s">\n            <name>%s</name>\n            <entity>%s</entity>\n            <label>%s</label>%s\n        </component>'
+                            % (_SW_ENTITY[f["type"]], _xml(camel(f["key"])), _xml(f["entity"]), _xml(f["label"]),
+                               "\n            <helpText>%s</helpText>" % _xml(f["help"]) if f["help"] else ""))
+                continue
             parts = ["            <name>%s</name>" % _xml(camel(f["key"])),
                      "            <label>%s</label>" % _xml(f["label"])]
             if f["help"]:
                 parts.append("            <helpText>%s</helpText>" % _xml(f["help"]))
-            if f["default"] not in (None, ""):
-                d = f["default"]
+            d = f["default"]
+            if isinstance(d, str) and d.strip()[:1] in ("[", "{"):
+                # Shopware reads a default as JSON when it parses as JSON: a list or object would not be the text it is
+                # (the platform's runtime falls back to it when the field is empty)
+                d = None
+            if d not in (None, ""):
                 if f["type"] == "bool":
                     d = "true" if str(d).lower() in ("1", "true", "yes", "on") else "false"
                 parts.append("            <defaultValue>%s</defaultValue>" % _xml(d))
@@ -72,7 +83,10 @@ def shopware_config_xml(surfaces):
                 parts.append("            <options>" + "".join(
                     "\n                <option><id>%s</id><name>%s</name></option>" % (_xml(o["id"]), _xml(o["label"]))
                     for o in f["options"]) + "\n            </options>")
-            rows.append('        <input-field type="%s">\n%s\n        </input-field>' % (_SW_TYPE[f["type"]], "\n".join(parts)))
+            t = _SW_TYPE[f["type"]]
+            if f["type"] in ("select", "multiselect") and not f["options"]:
+                t = "text"      # its options come from code that was not read (a source model of its own): the value as text
+            rows.append('        <input-field type="%s">\n%s\n        </input-field>' % (t, "\n".join(parts)))
         cards.append("    <card>\n        <title>%s</title>\n%s\n    </card>" % (_xml(s["title"]), "\n".join(rows)))
     if not cards:
         return None
@@ -93,6 +107,8 @@ def veyndo_settings(surfaces, limit=16):
                 notes.append("more than %d settings: '%s' and later ones are left out" % (limit, f["key"]))
                 return out, notes
             kind = {"password": "secret", "bool": "boolean", "int": "integer"}.get(f["type"], "string")
+            if f.get("entity"):
+                notes.append("'%s' selects the shop's %s: stored as their ids" % (f["key"], f["entity"].replace("_", " ")))
             if f["type"] in ("select", "multiselect"):
                 notes.append("'%s' is a selection: stored as text" % f["key"])
             if f["type"] == "float":
