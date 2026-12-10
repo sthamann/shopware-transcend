@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shopware TRANSCEND: the AI app virtualizer for Shopware plugins, WooCommerce extensions and Magento 2 modules</title>
-<meta name="claude:search" content="A dark, single-page project website for TRANSCEND, an AI app virtualizer that runs Shopware plugins and WooCommerce extensions unchanged as Shopware cloud apps. It explains the architecture with an animated diagram, lists the bus hooks, and shows test results on open-source community plugins. Reads like a developer product landing page with a terminal demo, stats and a quick-start section.">
+<meta name="claude:search" content="A dark, single-page project website for TRANSCEND, an AI app virtualizer that runs Shopware plugins, WooCommerce extensions and Magento 2 modules unchanged as Shopware cloud apps. It explains the architecture with an animated diagram, lists the bus hooks, shows test results on open-source community plugins, and links a read-only TRANSCEND Studio demo. Reads like a developer product landing page with a terminal demo, stats and a quick-start section.">
 <meta name="description" content="TRANSCEND reads a Shopware plugin, a WooCommerce extension or a Magento 2 module, places every entry point, and runs its PHP unchanged next to the shop as an app. A bus carries the shop's own objects at the exact places the plugin works, and checks every change before the shop applies it.">
 <meta property="og:title" content="Shopware TRANSCEND: the AI app virtualizer">
 <meta property="og:description" content="A plugin is code that runs inside the shop. TRANSCEND takes the shop out of that sentence.">
@@ -70,8 +70,8 @@ nav.top .wrap { display: flex; align-items: center; justify-content: space-betwe
 .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -.02em; color: var(--text); font-size: 19px; }
 .logo:hover { text-decoration: none; }
 .logo svg { width: 30px; height: 30px; }
-nav.top ul { display: flex; gap: 26px; list-style: none; margin: 0; padding: 0; }
-nav.top ul a { color: var(--muted); font-size: 15px; }
+nav.top ul { display: flex; gap: 18px; list-style: none; margin: 0; padding: 0; }
+nav.top ul a { color: var(--muted); font-size: 14px; white-space: nowrap; }
 nav.top ul a:hover { color: var(--text); text-decoration: none; }
 .btn {
   display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border-radius: 999px; font-weight: 600; font-size: 15px;
@@ -80,7 +80,7 @@ nav.top ul a:hover { color: var(--text); text-decoration: none; }
 .btn:hover { text-decoration: none; border-color: #ffffff40; background: #ffffff12; }
 .btn.primary { background: linear-gradient(135deg, var(--teal), var(--blue)); color: #04120f; border: 0; }
 .btn.primary:hover { filter: brightness(1.1); }
-@media (max-width: 860px) { nav.top ul { display: none; } }
+@media (max-width: 1040px) { nav.top ul { display: none; } }
 
 /* hero */
 .hero { padding: 96px 0 40px; text-align: center; }
@@ -115,7 +115,7 @@ h1 .also { color: #c9d2ea; }
 @keyframes blink { 50% { opacity: 0; } }
 
 /* stats */
-.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px; margin: 72px 0 0; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin: 72px 0 0; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .stat { background: var(--bg2); padding: 26px 22px; }
 .stat .v { font-size: 38px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
 .stat .v small { font-size: 20px; color: var(--muted); font-weight: 700; }
@@ -409,17 +409,17 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       TRANSCEND
     </a>
     <ul>
-      <li><a href="#roles">Who does what</a></li>
-      <li><a href="#pipeline">Plugin → app</a></li>
-      <li><a href="#host">The host</a></li>
+      <li><a href="#roles">Roles</a></li>
+      <li><a href="#pipeline">Pipeline</a></li>
+      <li><a href="#host">Host</a></li>
       <li><a href="#proof">Proof</a></li>
       <li><a href="#woo">WooCommerce</a></li>
       <li><a href="#magento">Magento</a></li>
-      <li><a href="#perf">Speed &amp; scale</a></li>
+      <li><a href="#perf">Speed</a></li>
       <li><a href="#review">Review</a></li>
       <li><a href="#studio">Studio</a></li>
-      <li><a href="#lean">Lean &amp; Studio</a></li>
-      <li><a href="#start">Get started</a></li>
+      <li><a href="#lean">Lean</a></li>
+      <li><a href="#start">Start</a></li>
     </ul>
     <a class="btn" href="https://github.com/sthamann/shopware-transcend">GitHub</a>
   </div>
@@ -435,6 +435,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <strong>WooCommerce extensions and Magento 2 modules take the same road:</strong> their hooks, observers and plugins fire on their platform's own objects, built over the shop's own cart and order.</p>
     <div class="cta">
       <a class="btn primary" href="#start">Run it on a plugin →</a>
+      <a class="btn" href="studio/">Open the Studio demo</a>
       <a class="btn" href="#proof">See the evidence</a>
     </div>
 
@@ -448,6 +449,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <div class="stat"><div class="v"><span data-count="170">0</span><small>/171</small></div><div class="l">public plugins installed in a live shop as apps, the storefront answering throughout</div></div>
       <div class="stat"><div class="v"><span data-count="93">0</span><small>/93</small></div><div class="l">order values equal to the native install, on a 1,800-file plugin</div></div>
       <div class="stat"><div class="v" data-count="16">0</div><div class="l">apps on one shop at once, each in its own host, four of them WooCommerce extensions, three straight from wordpress.org</div></div>
+      <div class="stat"><div class="v" data-count="29">0</div><div class="l">Magento 2 modules from GitHub installed as apps, 14 running their own code in a host</div></div>
       <div class="stat"><div class="v"><span data-count="880">0</span><small>+</small></div><div class="l">cart bus calls a second from one host with four workers</div></div>
     </div>
   </div>
@@ -1460,8 +1462,8 @@ python3 -m zx host path/to/woo-extension -o out --url https://host.example</pre>
 
 <footer>
   <div class="wrap">
-    <span>Shopware TRANSCEND · Shopware plugins, apps and WooCommerce extensions as one Lean 4 document, and as cloud apps that run unchanged.</span>
-    <span>Plugins shown are their authors' open-source work under their own licenses (<a href="https://github.com/FriendsOfShopware">FriendsOfShopware</a>, Mollie, PayPal, Adyen, OpenBlogware, Actualize, …). Shopware is a trademark of shopware AG; WooCommerce and WordPress are trademarks of their owners. The three WooCommerce extensions from wordpress.org are their authors' work under the GPL, run unchanged; wc-smart-fees was written for the test.</span>
+    <span>Shopware TRANSCEND · Shopware plugins, apps, WooCommerce extensions and Magento 2 modules as one Lean 4 document, and as cloud apps that run unchanged.</span>
+    <span>Plugins shown are their authors' open-source work under their own licenses (<a href="https://github.com/FriendsOfShopware">FriendsOfShopware</a>, Mollie, PayPal, Adyen, OpenBlogware, Actualize, …). Shopware is a trademark of shopware AG; WooCommerce, WordPress and Magento are trademarks of their owners. The three WooCommerce extensions from wordpress.org are their authors' work under the GPL, run unchanged; wc-smart-fees was written for the test. The Magento 2 modules are their authors' work under their own licenses; the TRANSCEND Studio demo publishes only those under an open-source license, and Acme_MinimumOrder was written for the test.</span>
   </div>
 </footer>
 

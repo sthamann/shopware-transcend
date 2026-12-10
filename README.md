@@ -50,8 +50,9 @@ Around that runtime sits a model of the extension itself:
 - **A workbench** (`zx studio`, [TRANSCEND Studio](#transcend-studio-the-workbench)): load an
   extension or pick one, and follow it from its files to the capability graph, the map of who talks
   to whom, the sandbox core, the Lean proofs, a simulated bus call with measured times, a one-click
-  install into Shopware and live load profiles; its settings ported from another shop system to
-  Shopware and Veyndo; agents that check findings on request.
+  install into Shopware and live load profiles; a WooCommerce extension or Magento 2 module built
+  into a host the same way; agents that check findings on request. A read-only copy with 73
+  extensions is [published](https://sthamann.github.io/shopware-transcend/studio/).
 - **A review** (`zx audit`, `zx carts`, [the review page](#reviewing-an-extension-findings-statements-carts)):
   SQL, code, files, output and access control read along the way the input takes, each finding
   with line, reason and fix, four more Lean statements that hold only without findings, and
@@ -1970,12 +1971,12 @@ A new declarative capability is one schema entry in `zx/schemas.py`:
 python3 -m unittest discover -s tests
 ```
 
-205 tests, two of which run only where Lean 4 is installed, twelve only where PHP and the analyzer's
-packages are, and four only where `xmllint` is. They
-cover byte-identical round trips, editing, adding and deleting nodes, PHP role and value extraction,
+230 tests; some run only where Lean 4, PHP with the analyzer's packages, or `xmllint` are installed.
+They cover byte-identical round trips, editing, adding and deleting nodes, PHP role and value extraction,
 the service container readers, the cloud projection, the Lean document in both spellings, every edit
 `apply` supports, the Shopware view and its way back into `config.xml`, `manifest.xml` and
-`entities.xml`, and the Veyndo conversion with its rules. Property tests send 400 random manifests,
+`entities.xml`, the Veyndo conversion with its rules, the WooCommerce and Magento 2 bridges (a Magento
+fixture module run by `zx/mgkit` on sample carts and orders), and the Studio workbench. Property tests send 400 random manifests,
 1,800 random documents across the other nine schemas, and 1,600 random PHP files through the
 pipeline, and 500 random strings through the Lean string codec.
 
