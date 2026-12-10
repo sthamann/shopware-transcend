@@ -43,26 +43,90 @@ final class Mg
 
     public static ?ObjectManager $om = null;
 
+    /** @var array<string, array{id: string, module: string, dir: string, conf: array<string, mixed>}> the modules loaded, by name */
+    public static array $modules = [];
+
+    /** @var array<string, bool>|null the modules switched on for this request (null: all) */
+    public static ?array $enabled = null;
+
+    /** the one module whose observers run (an order's events, module by module), or null for all */
+    public static ?string $only = null;
+
     /**
+     * One module, as `zx magento` carries it alone (and the tests run it).
+     *
      * @param string $dir the module's root (registration.php)
      * @param array<string, mixed> $conf mg-config.json
      */
     public static function boot(string $dir, array $conf): void
     {
+        self::bootModules([['id' => (string) ($conf['module'] ?? 'module'), 'module' => (string) ($conf['module'] ?? ''), 'dir' => $dir, 'conf' => $conf]]);
+    }
+
+    /**
+     * Several modules in one Magento, as Magento loads them: one object manager with all of their di.xml, one
+     * event manager with all of their observers, all of their totals collectors in their sort order.
+     *
+     * @param list<array{id: string, module: string, dir: string, conf: array<string, mixed>}> $modules
+     */
+    public static function bootModules(array $modules): void
+    {
         if (self::$booted) {
             return;
         }
         self::$booted = true;
-        self::$dir = rtrim($dir, '/');
-        self::$conf = $conf;
+        $merged = ['module' => '', 'modules' => [], 'version' => null, 'namespaces' => [], 'di' => ['preferences' => [], 'types' => [], 'virtualTypes' => []],
+            'events' => [], 'totals' => [], 'fields' => [], 'defaults' => []];
+        foreach ($modules as $m) {
+            $conf = (array) $m['conf'];
+            $name = (string) ($conf['module'] ?? $m['module']);
+            $dir = rtrim((string) $m['dir'], '/');
+            self::$modules[$name] = ['id' => (string) $m['id'], 'module' => $name, 'dir' => $dir, 'conf' => $conf];
+            $merged['module'] = $merged['module'] ?: $name;
+            $merged['version'] ??= $conf['version'] ?? null;
+            $merged['modules'][] = $name;
+            foreach ((array) ($conf['namespaces'] ?? []) as $prefix => $path) {
+                $merged['namespaces'][$prefix] = $dir . ($path !== '' ? '/' . trim((string) $path, '/') : '');
+            }
+            $di = (array) ($conf['di'] ?? []);
+            $merged['di']['preferences'] = (array) ($di['preferences'] ?? []) + $merged['di']['preferences'];
+            $merged['di']['virtualTypes'] = (array) ($di['virtualTypes'] ?? []) + $merged['di']['virtualTypes'];
+            foreach ((array) ($di['types'] ?? []) as $type => $spec) {
+                $into = $merged['di']['types'][$type] ?? ['arguments' => [], 'plugins' => []];
+                // array arguments of several modules (Magento merges di.xml): the items of each; otherwise the later module's
+                foreach ((array) ($spec['arguments'] ?? []) as $argument => $arg) {
+                    $into['arguments'][$argument] = isset($into['arguments'][$argument]) ? self::mergeArgument($into['arguments'][$argument], $arg) : $arg;
+                }
+                foreach ((array) ($spec['plugins'] ?? []) as $pl) {
+                    $into['plugins'][] = $pl + ['module' => $name];
+                }
+                $merged['di']['types'][$type] = $into;
+            }
+            foreach ((array) ($conf['events'] ?? []) as $event => $observers) {
+                foreach ((array) $observers as $o) {
+                    $merged['events'][$event][] = $o + ['module' => $name];
+                }
+            }
+            foreach ((array) ($conf['totals'] ?? []) as $t) {
+                $merged['totals'][] = $t + ['module' => $name];
+            }
+            foreach ((array) ($conf['fields'] ?? []) as $path => $field) {
+                $merged['fields'][$path] ??= $field + ['module' => $name];
+            }
+            $merged['defaults'] += (array) ($conf['defaults'] ?? []);
+            $merged['checkoutFields'] = array_merge($merged['checkoutFields'] ?? [], (array) ($conf['checkoutFields'] ?? []));
+        }
+        self::$dir = (string) (array_values(self::$modules)[0]['dir'] ?? '');
+        self::$conf = $merged;
         require_once __DIR__ . '/framework.php';
         require_once __DIR__ . '/di.php';
         require_once __DIR__ . '/sales.php';
+        require_once __DIR__ . '/tax.php';
         if (is_file(__DIR__ . '/missing.php')) {
             require_once __DIR__ . '/missing.php';
         }
         spl_autoload_register([self::class, 'autoload']);
-        self::$om = new ObjectManager($conf['di'] ?? []);
+        self::$om = new ObjectManager($merged['di']);
         \Magento\Framework\App\ObjectManager::setInstance(self::$om);
     }
 
@@ -72,7 +136,7 @@ final class Mg
         $class = ltrim($class, '\\');
         foreach ((array) (self::$conf['namespaces'] ?? []) as $prefix => $path) {
             if (str_starts_with($class, $prefix)) {
-                $file = self::$dir . '/' . ($path !== '' ? trim($path, '/') . '/' : '') . str_replace('\\', '/', substr($class, \strlen($prefix))) . '.php';
+                $file = rtrim($path, '/') . '/' . str_replace('\\', '/', substr($class, \strlen($prefix))) . '.php';
                 if (is_file($file)) {
                     (static function (string $f): void {
                         require_once $f;
@@ -182,6 +246,9 @@ final class Mg
     public static function note(string $kind, string $what): void
     {
         self::$notes[$kind][$what] = (self::$notes[$kind][$what] ?? 0) + 1;
+        if (class_exists(\Zx\Port\Port::class, false)) {
+            \Zx\Port\Port::note($kind, $what);     // the contract's notes: the runner and the host's log show them
+        }
     }
 
     /** @return list<array{type: string, text: string}> */
@@ -203,6 +270,19 @@ final class Mg
         self::$om?->forgetRequest();
     }
 
+    /** Whether a module's observers, plugins and collectors take part in this request. */
+    public static function takesPart(?string $module): bool
+    {
+        if ($module === null || $module === '') {
+            return true;
+        }
+        if (self::$only !== null && $module !== self::$only) {
+            return false;
+        }
+
+        return self::$enabled === null || !empty(self::$enabled[$module]);
+    }
+
     public static function quote(): \Magento\Quote\Model\Quote
     {
         return self::$quote ??= new \Magento\Quote\Model\Quote(self::$request);
@@ -212,6 +292,20 @@ final class Mg
     {
         self::note('unsupported', $what);
         throw new Unsupported($what . ' is called and the Magento runtime of the host does not provide it');
+    }
+
+    private static function mergeArgument(mixed $a, mixed $b): mixed
+    {
+        if (\is_array($a) && \is_array($b) && ($a['xsi'] ?? null) === 'array' && ($b['xsi'] ?? null) === 'array') {
+            $value = (array) ($a['value'] ?? []);
+            foreach ((array) ($b['value'] ?? []) as $k => $v) {
+                $value[$k] = isset($value[$k]) ? self::mergeArgument($value[$k], $v) : $v;
+            }
+
+            return ['xsi' => 'array', 'value' => $value];
+        }
+
+        return $b;
     }
 }
 
@@ -369,7 +463,16 @@ final class RuntimeMap
         'Magento\\Framework\\Module\\ModuleListInterface' => 'Magento\\Framework\\Module\\ModuleList',
         'Psr\\Log\\LoggerInterface' => 'Zx\\Mg\\Logger',
         'Magento\\Quote\\Api\\CartRepositoryInterface' => 'Magento\\Quote\\Model\\QuoteRepository',
+        'Magento\\Quote\\Model\\ShippingAddressManagementInterface' => 'Magento\\Quote\\Model\\ShippingAddressManagement',
+        'Magento\\Quote\\Api\\BillingAddressManagementInterface' => 'Magento\\Quote\\Model\\BillingAddressManagement',
+        'Magento\\Quote\\Api\\PaymentMethodManagementInterface' => 'Magento\\Quote\\Model\\PaymentMethodManagement',
         'Magento\\Quote\\Api\\Data\\CartInterface' => 'Magento\\Quote\\Model\\Quote',
+        'Magento\\Tax\\Api\\TaxCalculationInterface' => 'Magento\\Tax\\Model\\TaxCalculation',
+        'Magento\\Tax\\Api\\Data\\QuoteDetailsInterface' => 'Magento\\Tax\\Model\\Sales\\Quote\\QuoteDetails',
+        'Magento\\Tax\\Api\\Data\\QuoteDetailsItemInterface' => 'Magento\\Tax\\Model\\Sales\\Quote\\ItemDetails',
+        'Magento\\Tax\\Api\\Data\\TaxClassKeyInterface' => 'Magento\\Tax\\Model\\TaxClass\\Key',
+        'Magento\\Tax\\Api\\Data\\TaxDetailsInterface' => 'Magento\\Tax\\Model\\TaxDetails\\TaxDetails',
+        'Magento\\Tax\\Api\\Data\\TaxDetailsItemInterface' => 'Magento\\Tax\\Model\\TaxDetails\\ItemDetails',
         'Magento\\Quote\\Api\\Data\\ShippingAssignmentInterface' => 'Magento\\Quote\\Model\\ShippingAssignment',
         'Magento\\Quote\\Api\\Data\\TotalsInterface' => 'Magento\\Quote\\Model\\Cart\\Totals',
         'Magento\\Sales\\Api\\OrderRepositoryInterface' => 'Magento\\Sales\\Model\\OrderRepository',

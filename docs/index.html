@@ -415,6 +415,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <li><a href="#proof">Proof</a></li>
       <li><a href="#woo">WooCommerce</a></li>
       <li><a href="#magento">Magento</a></li>
+      <li><a href="#port">Port</a></li>
       <li><a href="#perf">Speed</a></li>
       <li><a href="#review">Review</a></li>
       <li><a href="#studio">Studio</a></li>
@@ -1002,8 +1003,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
         <div class="lbl">Eleven of one product (limit 10)</div>
         <div class="mock"><div class="alert">You can order at most 10 of Variant product. <span class="tag">woocommerce_check_cart_items</span></div></div>
         <div class="lbl">The placed order's custom fields, written by <code>$order-&gt;save()</code></div>
-<pre>"wc_meta":        { "_wcsf_fee_paid": "4.95" },
-"wc_order_notes": [ { "note": "Small order fee of €4.95 charged." } ]</pre>
+<pre>"wc_smart_fees": {
+  "data":     { "_wcsf_fee_paid": "4.95" },
+  "comments": [ "Small order fee of €4.95 charged." ] }</pre>
       </div>
     </div>
 
@@ -1047,7 +1049,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
           <div class="row fee"><span>Handling fee<small>fixed, a line item of type mg-total</small></span><span>€2.50</span></div>
           <div class="row fee"><span>Eco fee (3%)<small>3 % of Magento's subtotal, net 16.80</small></span><span>€0.50</span></div>
         </div>
-        <p style="margin:0;color:var(--dim);font-size:13.5px">Its collector runs on a quote built from the cart; every amount it sets is a line of the cart and of the placed order. Its tax collector needs Magento's tax engine: it is skipped and named.</p>
+        <p style="margin:0;color:var(--dim);font-size:13.5px">Its collector runs on a quote built from the cart; every amount it sets is a line of the cart and of the placed order. Its tax collector, skipped in the first run, now taxes its fee through the runtime's tax calculation: 2.50 net is a line of 2.98 with 19 %.</p>
       </div>
       <div class="wpcard reveal">
         <div class="src">GitHub · MIT · unchanged</div>
@@ -1081,17 +1083,37 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
         <tr><td>observers of the placed order (<code>sales_order_place_after</code>, <code>…_save_after</code>, <code>…_quote_submit_success</code>, …)</td><td><code>checkout.order.placed</code>, webhook</td><td>the host reads the order and fires them on Magento's order and quote; what they set and comment is the order's custom field <code>mg_&lt;module&gt;</code></td></tr>
         <tr><td><code>system.xml</code> with the defaults of <code>config.xml</code></td><td>the app's configuration</td><td>switches, numbers, selects, secrets; a list of payment methods, countries or customer groups selects the shop's own; Magento's scope config answers from it</td></tr>
         <tr><td><code>di.xml</code>: preferences, arguments, virtual types, plugins on its own classes</td><td>the host</td><td>Magento's object manager, factories and proxies, around/before/after plugins</td></tr>
+        <tr><td>actions of cart price rules (<code>CalculatorFactory</code>, <code>Validator\Pool</code>), the merchant's rules</td><td>the cart processor</td><td>the rules as JSON in the module's settings; built-in and the module's own actions; a gift is a line of the shop's product at 0</td></tr>
+        <tr><td>quote and order attributes (<code>db_schema.xml</code>, setup scripts)</td><td>the checkout</td><td>a comment is the customer's comment; any other field a custom field of the order</td></tr>
         <tr><td>controllers, layouts, templates, admin pages, cron, web API, its tables, price rendering</td><td>not carried</td><td>named with the reason in the report; a module with nothing else is an app of its settings</td></tr>
       </table></div>
     </details>
 
     <div class="insights">
       <div class="card reveal"><h3>Magento's runtime, without Magento</h3><p>About 5,300 lines of PHP and 170 classes and interfaces (<code>zx/mgkit</code>): object manager, events, scope config, quote with addresses and items, totals, order, cart price rule conditions. A class it lacks is named before anything runs and stands in until called: a collector that reaches it is skipped and noted, the rest runs.</p></div>
-      <div class="card reveal"><h3>14 run, 15 are their settings</h3><p>Of the 29, 14 have code with a place in the shop and run in a host each. 15 are admin pages, storefront templates, price display or customer accounts: they become apps of their settings, with what they do in Magento listed and why it is not carried.</p></div>
+      <div class="card reveal"><h3>14 run, 15 are their settings</h3><p>Of the 29, 14 have code with a place in the shop and run in a host each. 15 are admin pages, storefront templates, price display or customer accounts: they become apps of their settings, with what they do in Magento listed and why it is not carried. Since then two of the 15 run as code too: Team23's postcode list and Deploy eCommerce's check of the checkout's REST call.</p></div>
       <div class="card reveal"><h3>Found by the modules, fixed</h3><p>A JSON default Shopware read as JSON, two settings with one key, two hosts given one port, order hooks of several apps writing over each other, product custom fields the shop drops when it stores the cart. Each found by a module in the lab.</p></div>
       <div class="card reveal"><h3>Only in a container</h3><p>The downloaded modules were read on the laptop and run only in the lab's host container. The Studio demo shows the 24 under OSI licences; five with a proprietary licence, none, or a conflicting one are not published.</p></div>
     </div>
-    <p class="reveal" style="color:var(--dim);margin-top:18px;font-size:14.5px">Not carried yet: Magento's tax engine, cart price rules and their actions (a free gift is a rule's action), its checkout fields (a delivery date or an order comment the shop's checkout does not ask for arrives empty), invoices and credit memos, admin pages, layouts and templates, cron, the web API, the module's own tables. Six modules name a vendor's core package that is not in them; for one, a payment restriction, that leaves its plugin unloaded.</p>
+    <p class="reveal" style="color:var(--dim);margin-top:18px;font-size:14.5px">Since then: cart price rules with their actions (the merchant's rules as JSON; a module's own action, such as a free gift, runs as in Magento), a tax calculation for collectors that tax their own amounts (one rate per tax class, from the settings or the cart's goods), checkout fields as the customer's comment or a custom field of the order, a module's own XML configuration. Not carried yet: Magento's tax engine with its rules and zones, an input in the shop's checkout for a module's field, stock for a gift, invoices and credit memos, admin pages, layouts and templates, cron, the web API, the module's own tables. Six modules name a vendor's core package that is not in them; for one, a payment restriction, that leaves its plugin unloaded.</p>
+  </div>
+</section>
+
+<section id="port">
+  <div class="wrap">
+    <div class="eyebrow reveal">One schema for every platform</div>
+    <h2 class="reveal">Shopware, WooCommerce, Magento: one description, one contract. The next platform is an adapter.</h2>
+    <p class="sub reveal">Every carried extension is described in one schema, <code>transcend.port/1</code>, and runs against one contract, whatever it was written for. A WooCommerce fee and a Magento totals collector are both <code>cart.totals</code>; <code>woocommerce_check_cart_items</code> and <code>checkout_submit_before</code> are both <code>cart.check</code>. The shop's side is the same four services for every platform.</p>
+<pre class="flow reveal" style="margin:0 0 22px">$ zx describe path/to/extension      # platform, places, hooks, settings, checkout fields, what is not carried
+$ zx bundle woo-ext magento-mod -o out  # extensions of any platforms as one plugin, one host, one app
+$ python3 tools/port_lab.py ... --order # the bundle in the lab shop: install, settings, carts, an order</pre>
+    <div class="insights">
+      <div class="card reveal"><h3>The places are the shop's</h3><p><code>cart.totals</code>, <code>cart.check</code>, <code>cart.payment</code>, <code>cart.shipping</code>, <code>product.quantity</code>, <code>order.placed</code>, <code>checkout.fields</code>, <code>settings</code>. A Shopware plugin is described in the same schema from its capability graph, with the places only Shopware has named as such.</p></div>
+      <div class="card reveal"><h3>One contract</h3><p>A runtime implements <code>Zx\Port\Platform</code>: cart, check, product, order. It gets one neutral request (cart, customer, addresses, methods, totals, checkout fields) and answers one neutral result. A new platform is an adapter and a runtime; the bridge and the bus stay as they are.</p></div>
+      <div class="card reveal"><h3>Bundles and idle hosts</h3><p>Many extensions, one plugin and one host, each with its own settings and switch. <code>zx serve --idle=S</code> links the host on the first request and ends its workers after S idle seconds.</p></div>
+      <div class="card reveal"><h3>What "complete" means</h3><p>A platform is not its API. A runtime offers what the extensions of its kind call, read from them and tested on them; what it lacks is named before anything runs, and every descriptor lists what is not carried, with the reason.</p></div>
+    </div>
+    <p class="reveal" style="color:var(--dim);margin-top:18px;font-size:14.5px">In the lab shop (Shopware 6.7.16): seven downloaded Magento modules as one plugin with one host (a free gift from a cart price rule, a handling fee with 19 % tax, order comments and a delivery date as checkout fields, postcode restrictions from a module's own XML file), and a WooCommerce extension with two Magento modules in one plugin. What the lab found on the way is fixed and listed in the README. Not carried: an input in the shop's checkout for a module's field, stock for a gift, templates, admin pages and a platform's own database.</p>
   </div>
 </section>
 
@@ -1441,7 +1463,7 @@ python3 -m zx host path/to/woo-extension -o out --url https://host.example</pre>
       <li><b>An administration shipped as source only</b> has to be built first (<code>tools/build_plugin_js.sh</code>); then the shop's administration loads it from the host, overrides included. Three of the plugins here ship it so.</li>
       <li><b>An entity extension of a core entity</b> (a field added to <code>product</code> or <code>customer</code> in PHP) is not carried yet: share basket has three, product compare one.</li>
       <li><b>A template that calls a method</b> on a plugin's object fails: the object arrives as its JSON.</li>
-      <li><b>Magento 2: 29 modules installed, 14 with code that runs.</b> The runtime covers what they and modules of their kind call, not Magento: no tax engine, no cart price rules, no checkout fields of its own, no admin pages or templates. Their settings are set in the shop.</li>
+      <li><b>Magento 2: 29 modules installed, 16 with code that runs.</b> The runtime covers what they and modules of their kind call, not Magento: cart price rules with their actions and one tax rate per tax class, but not Magento's tax engine with its rules and zones; checkout fields are the order's custom fields, without an input in the shop's checkout; no admin pages or templates. Their settings are set in the shop.</li>
       <li><b>WooCommerce: three extensions from wordpress.org and one written for the test.</b> The runtime covers what they and extensions of their kind call, not WordPress as a whole; their own settings pages are not shown, their options are set in the shop.</li>
       <li><b>Business events other than a placed order</b> reach a host as webhooks but are not rebuilt as their event objects yet; entity events and mails are.</li>
       <li><b>Several nodes of one host</b> are what the shared part store is built for, but were not run: measured were four workers per host. The Redis store is not tested.</li>

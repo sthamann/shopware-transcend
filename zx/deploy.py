@@ -31,6 +31,8 @@ class Lab(object):
         self.host_header = os.environ.get("ZX_SHOP_HOST", "localhost")
         self.www = "/var/www/html"
         self._key = None
+        # seconds a host's workers serve without a request before they end (0: they stay); the next request links again
+        self.idle = int(os.environ.get("ZX_LAB_IDLE", "0") or 0)
 
     # -- docker -----------------------------------------------------------------
     def run(self, args, timeout=120, check=False):
@@ -166,6 +168,8 @@ class Lab(object):
             vendor += ":/deps/%s/vendor/autoload.php" % name
         env = {"ZX_SHOP_URL_MAP": "http://%s=http://%s" % (self.host_header, self.shop), "ZX_VENDOR": vendor, "APP_URL": url,
                "ZX_DATABASE_URL": "mysql://root:root@127.0.0.1:3306/%s" % db}
+        if self.idle:
+            env["ZX_IDLE"] = str(self.idle)
         code, o, e = self.sh(self.host, "cd /hosts/%s && php -d memory_limit=1G runtime/bin/zx link 2>&1 | tail -6" % name, env=env, timeout=600)
         for line in o.splitlines():
             log("  link: " + line)

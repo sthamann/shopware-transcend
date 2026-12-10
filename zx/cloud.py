@@ -72,6 +72,8 @@ SUPPORT = {
     "php.flow-action": "Declare the action in Resources/flow.xml with a url; its logic runs in the app backend.",
     "native.vendor": "Bundled Composer dependencies. Install them in the app backend.",
     "wordpress.extension": "The WooCommerce extension's PHP and the WordPress runtime it calls. Moves to the app backend with the bridge that fires its hooks.",
+    "magento.module": "The Magento 2 module's PHP and the Magento runtime it calls. Moves to the app backend with the bridge that runs it.",
+    "port.bridge": "The port contract and the manifest of the carried extensions. Moves to the app backend with the bridge.",
 }
 MANUAL = {
     "php.cart-processor": "Port to an app script in Resources/scripts/cart/.",

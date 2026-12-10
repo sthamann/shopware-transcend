@@ -167,7 +167,15 @@ def service_reads(files):
     found = set()
     for sid in used - HOST_REPLACES:
         found.update(table.get(sid) or [])
-    return sorted("%s:read" % e for e in found)
+        if sid.endswith(".repository") and re.match(r"^[a-z][a-z0-9_]*\.repository$", sid):
+            found.add(sid[:-len(".repository")])     # a repository it is given, in a collection too (a port bridge's)
+    out = set("%s:read" % e for e in found)
+    if "port/kit/Shop.php" in files:
+        if "shipping_method" in found:
+            out.add("shipping_method_price:read")     # Zx\\Port\\Shop reads the shipping methods with their prices
+        if "order" in found:
+            out.add("order:update")                   # Zx\\Port\\Bridge\\OrderPlaced writes the ports' data on the order
+    return sorted(out)
 
 
 def by_class_plain(g, by_class):
@@ -649,6 +657,28 @@ def build_stamp(now=None):
 LIFECYCLE_WEBHOOKS = ("app.activated", "app.updated")
 
 
+def port_custom_fields(data, source):
+    """A port bridge's checkout fields (port/ports.json, zx/portkit/Fields.php): the order custom fields the plugin
+    class would create on install, which the host does not run; the app declares them in its manifest."""
+    from . import port
+    fields = (port.manifest(source) or {}).get("checkoutFields") or []
+    if not fields:
+        return data
+    root = ET.fromstring(data)
+    ET.register_namespace("xsi", XSI)
+    cf = _section(root, "custom-fields")
+    fs = ET.SubElement(cf, "custom-field-set")
+    ET.SubElement(fs, "name").text = fields[0]["set"]
+    ET.SubElement(fs, "label").text = "Checkout"
+    ET.SubElement(ET.SubElement(fs, "related-entities"), "order")
+    rows = ET.SubElement(fs, "fields")
+    for i, f in enumerate(fields):
+        el = ET.SubElement(rows, "datetime" if f["type"] in ("date", "datetime", "timestamp") else "text", {"name": f["name"]})
+        ET.SubElement(el, "label").text = "%s (%s)" % (f["key"].replace("_", " ").capitalize(), ", ".join(f["ports"]))
+        ET.SubElement(el, "position").text = str(i + 1)
+    return _xml(root)
+
+
 def patch_manifest(data, host, ticket, secret=None, grants=(), admin=None, webhooks=(), stamp=None):
     root = ET.fromstring(data)
     ET.register_namespace("xsi", XSI)
@@ -946,6 +976,10 @@ def settle(g, plan, found, info):
             p["target"] = "PHP host"
             p["why"] = ("The Magento 2 module runs unchanged in the PHP host, on the Magento runtime; the bridge's "
                         "processor, validator and subscriber call its collectors, observers and plugins there.")
+        if node is not None and node.kind == "port.bridge":
+            p["target"] = "PHP host"
+            p["why"] = ("The port contract and the manifest of the carried extensions: the bridge's processor, validator "
+                        "and subscribers load each platform's runtime once, with all of its extensions, in the PHP host.")
         if node is not None and node.kind == "wordpress.extension":
             p["target"] = "PHP host"
             p["why"] = ("The WooCommerce extension runs unchanged in the PHP host, on the WordPress runtime; the bridge's "
@@ -986,6 +1020,7 @@ def build(g, host, secret=None, grants=(), admin=None):
         inferred.append("api_send_email")
     files["manifest.xml"] = patch_manifest(files["manifest.xml"], host, ticket, secret, inferred + list(grants), admin, webhooks)
     files["Resources/entities.xml"] = patch_entities(files.get("Resources/entities.xml"), ticket)
+    files["manifest.xml"] = port_custom_fields(files["manifest.xml"], source)
 
     by_node = dict((n.id, n) for n in g.nodes.values())
     hosted = set(r["class"] for r in routes)

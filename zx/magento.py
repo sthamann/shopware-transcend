@@ -5,13 +5,19 @@ classes' methods), events.xml (observers), sales.xml (totals collectors), system
 admin configuration and its defaults). `zx` reads it (never runs it) and writes a Shopware plugin around
 it, the bridge:
 
-    magento/module/          the module, byte for byte
-    magento/runtime/         the Magento API the module calls (zx/mgkit): object manager with plugins,
-                             events, configuration, quote over the shop's cart, order over its order
-    magento/mg-config.json   what the XML says, read once: di, events, totals, the configuration's paths
+    port/magento/<Vendor_Module>/  the module, byte for byte, with port.json (what its XML says, read once:
+                             di, events, totals, the configuration's paths) and descriptor.json
+    port/magento/runtime/    the Magento API the module calls (zx/mgkit): object manager with plugins,
+                             events, configuration, quote over the shop's cart, order over its order,
+                             sales rules with their actions, a tax calculation
+    port/kit/                the port contract every carried platform shares (zx/portkit)
+    port/ports.json          the bundle: its extensions, their places, prefixes and checkout fields
     src/Bridge/*.php         a cart processor (the totals collectors), a cart validator (the observers that
                              may stop an order, the plugins that remove payment or shipping methods), an
                              order subscriber (the observers of a placed order)
+
+The bridge is written by zx/port.py, the same for every platform with a runtime of its own (zx/woo.py writes
+WooCommerce's); several modules, and extensions of other platforms, go into one bridge with `zx bundle`.
 
 From there it is a Shopware plugin like any: `zx host` runs it in a host next to the shop, the bus carries
 the shop's objects to it at those places, the Lean document states what it does. Every observer, plugin,
@@ -28,7 +34,7 @@ import xml.etree.ElementTree as ET
 from . import surfaces as S
 
 KIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mgkit")
-RUNTIME = ("Mg.php", "di.php", "framework.php", "sales.php", "shop.php")
+RUNTIME = ("Mg.php", "di.php", "framework.php", "sales.php", "tax.php", "Port.php")
 
 # event -> (place in the shop, what the bridge does there)
 PLACES = {
@@ -64,6 +70,13 @@ NOT_CARRIED = [
 PLUGIN_PLACES = {
     "Magento\\Payment\\Model\\MethodList": ("payment", "asked by the cart validator; a payment method it removes is blocked (the shop switches to another)"),
     "Magento\\Shipping\\Model\\Rate\\Result": ("shipping", "asked by the cart validator with the shop's shipping methods; a method it removes is blocked"),
+    "Magento\\Quote\\Model\\Quote\\Address": ("shipping", "asked by the cart validator for the address's rates (the shop's shipping methods); a rate it removes is blocked"),
+    "Magento\\Quote\\Model\\PaymentMethodManagement": ("payment", "asked by the cart validator for the checkout's payment methods; a method it removes is blocked"),
+    "Magento\\Quote\\Api\\PaymentMethodManagementInterface": ("payment", "asked by the cart validator for the checkout's payment methods; a method it removes is blocked"),
+    "Magento\\Quote\\Model\\ShippingAddressManagementInterface": ("check", "asked by the cart validator with the customer's shipping address, as the checkout assigns it: an exception blocks the order"),
+    "Magento\\Quote\\Model\\ShippingAddressManagement": ("check", "asked by the cart validator with the customer's shipping address, as the checkout assigns it: an exception blocks the order"),
+    "Magento\\Quote\\Api\\BillingAddressManagementInterface": ("check", "asked by the cart validator with the customer's billing address, as the checkout assigns it: an exception blocks the order"),
+    "Magento\\Quote\\Model\\BillingAddressManagement": ("check", "asked by the cart validator with the customer's billing address, as the checkout assigns it: an exception blocks the order"),
 }
 # Magento's source models for the admin configuration -> the shop's entity
 SOURCE_ENTITIES = [
@@ -94,6 +107,8 @@ def root_of(files):
 
 
 def is_magento(files):
+    if "port/ports.json" in files or (b"shopware-platform-plugin" in files.get("composer.json", b"")):
+        return False      # a Shopware plugin, a port bridge with modules inside it among them
     r = root_of(files)
     return r is not None and b"ComponentRegistrar" in files[r + "registration.php"]
 
@@ -313,7 +328,7 @@ def _mgkit():
     global _MGKIT
     if _MGKIT is None:
         _MGKIT = set()
-        for f in RUNTIME[:4]:
+        for f in [f for f in RUNTIME if f != "Port.php"]:
             with open(os.path.join(KIT, f), encoding="utf-8") as fh:
                 text = fh.read()
             spans = [(m.start(), m.group(1)) for m in _NS.finditer(text)]
@@ -375,6 +390,27 @@ def namespaces(files, module):
     return out, comp
 
 
+SALES_RULE_ARGS = [("Magento\\SalesRule\\Model\\Rule\\Action\\Discount\\CalculatorFactory", "discountRules", "sales rule action"),
+                   ("Magento\\SalesRule\\Model\\Validator\\Pool", "validators", "sales rule validator")]
+
+
+def _flat(arg, prefix=""):
+    """(name, class) of a di argument's items (_argument): strings and objects, nested arrays too."""
+    if not isinstance(arg, dict):
+        return
+    if arg.get("xsi") == "array":
+        for k, v in (arg.get("value") or {}).items():
+            yield from _flat(v, k)
+    elif arg.get("xsi") in ("string", "object") and re.match(r"^\\?[A-Za-z_][\w\\]+$", arg.get("value") or "") and "\\" in arg["value"]:
+        yield prefix, _cls(arg["value"])
+
+
+def sales_rules(info):
+    """Does the module add to Magento's cart price rules (then the merchant's rules are its configuration)?"""
+    return any(p["kind"] in ("sales rule action", "sales rule validator") for p in info["places"]) or \
+        "salesrule_validator_process" in (info.get("events") or {})
+
+
 def read(files):
     """-> what the module is, where each part of it runs in the shop and what is not carried."""
     files = module_files(files)
@@ -413,6 +449,13 @@ def read(files):
                 notes.append({"kind": "observer", "name": name, "class": o["instance"],
                               "why": why or "an event the shop has no place for yet (not carried)"})
     runtime = _mgkit()
+    # actions and validators a module adds to Magento's cart price rules: run by the runtime's rule engine
+    # (Zx\Mg\SalesRules) with the merchant's rules (mgSalesRules)
+    for target, arg, kind in SALES_RULE_ARGS:
+        for name, cls in sorted(_flat((d["types"].get(target) or {}).get("arguments", {}).get(arg))):
+            places.append({"place": "cart", "kind": kind, "name": name, "class": cls,
+                           "note": "Magento's cart price rules with this action, as the merchant sets them (mgSalesRules)"})
+            entry.add(cls)
     for target, spec in sorted(d["types"].items()):
         for pl in spec.get("plugins") or []:
             if pl["disabled"]:
@@ -461,7 +504,12 @@ def read(files):
             if base not in runtime and ref not in runtime and not ref.startswith("Psr\\Log"):
                 missing.setdefault(ref, own[c])
     deps = sorted(k for k in (comp.get("require") or {}) if not k.startswith(("magento/", "php", "ext-", "lib-")))
-    carried = sorted({p["place"] for p in places if p["place"] != "inside"})
+    fields = checkout_fields(files)
+    for f in fields:
+        places.append({"place": "fields", "kind": "checkout field", "name": f["key"], "class": "quote." + f["key"],
+                       "note": "the customer's comment of the shop's checkout" if f["kind"] == "comment" else
+                       "the order's custom field zx_checkout." + f["key"] + " (the storefront has no input for it: set by an app or the administration)"})
+    carried = sorted({p["place"] for p in places if p["place"] not in ("inside", "fields")})
     if not carried:
         # a plugin on a class only the module's own code would call: none of that code runs in the shop
         for p in [p for p in places if p["place"] == "inside"]:
@@ -469,7 +517,7 @@ def read(files):
             notes.append({"kind": "plugin", "name": p["name"], "class": p["class"], "why": _why_class(p["name"])})
     return {"module": module, "namespaces": ns, "version": comp.get("version") or _module_version(files), "license": comp.get("license"),
             "description": comp.get("description") or "", "requires": deps, "di": d, "events": ev, "totals": tot,
-            "places": places, "carried": carried, "notCarried": notes, "reach": sorted(reach), "missingClasses": missing,
+            "places": places, "carried": carried, "notCarried": notes, "reach": sorted(reach), "missingClasses": missing, "checkoutFields": fields,
             "php": len(texts), "defaults": defaults(files)}
 
 
@@ -520,6 +568,59 @@ def _why_class(name):
     return "a Magento class the bridge does not call (not carried)"
 
 
+_TEXTUAL = {"text", "varchar", "mediumtext", "longtext", "date", "datetime", "timestamp"}
+_SETUP_COL = re.compile(r"addColumn\(\s*\$\w+->getTable\(\s*['\"](quote|sales_order)['\"]\s*\)\s*,\s*['\"](\w+)['\"](.{0,400}?)\)\s*;", re.S)
+
+
+_SETUP_ATTR = re.compile(r"addAttribute\(\s*'(quote|order)'\s*,\s*(?:'(\w+)'|[\w\\]+::(\w+))\s*,\s*(\[[^\]]*\])", re.S)
+
+
+def checkout_fields(files):
+    """The checkout's fields of a module: columns it adds to the quote and the order (db_schema.xml, or its setup
+    scripts) that are no amounts. One named as the order's comment is the customer's comment of the shop."""
+    quote, order = {}, set()
+    root = _xml(files["etc/db_schema.xml"]) if "etc/db_schema.xml" in files else None
+    for t in (root.findall("table") if root is not None else []):
+        for c in t.findall("column"):
+            typ = c.get("{http://www.w3.org/2001/XMLSchema-instance}type") or ""
+            if t.get("name") == "quote":
+                quote[c.get("name")] = typ
+            elif t.get("name") == "sales_order":
+                order.add(c.get("name"))
+    consts = {}
+    for p, v in files.items():
+        if p.endswith(".php"):
+            for m in re.finditer(r"const\s+(\w+)\s*=\s*'([\w]+)'", v.decode("utf-8", "replace")):
+                consts.setdefault(m.group(1), m.group(2))
+    for p, v in files.items():
+        if p.startswith("Setup/") and p.endswith(".php"):
+            text = v.decode("utf-8", "replace")
+            for m in _SETUP_COL.finditer(text):
+                typ = re.search(r"TYPE_(\w+)", m.group(3))
+                if m.group(1) == "quote":
+                    quote[m.group(2)] = (typ.group(1).lower() if typ else "text")
+                else:
+                    order.add(m.group(2))
+            # QuoteSetup / SalesSetup: addAttribute('quote'|'order', name or Class::CONSTANT, ['type' => ...])
+            for m in _SETUP_ATTR.finditer(text):
+                name = m.group(2) or consts.get(m.group(3) or "")
+                if not name:
+                    continue
+                typ = re.search(r"TYPE_(\w+)|'type'\s*=>\s*'(\w+)'", m.group(4))
+                typ = (typ.group(1) or typ.group(2)).lower() if typ else "text"
+                if m.group(1) == "quote":
+                    quote[name] = typ
+                else:
+                    order.add(name)
+    out = []
+    for name, typ in sorted(quote.items()):
+        if name not in order or typ not in _TEXTUAL:
+            continue
+        comment = bool(re.search(r"(order_?)?(comment|note)s?$", name)) and "deliver" not in name
+        out.append({"key": name, "kind": "comment" if comment else "field", "type": typ})
+    return out
+
+
 def studly(text):
     return "".join(w[:1].upper() + w[1:] for w in re.split(r"[^0-9A-Za-z]+", text) if w)
 
@@ -535,93 +636,64 @@ def config_fields(model):
     return out
 
 
-def bridge(files, folder=""):
-    """-> (name, files of the Shopware plugin that carries the module, what was read)."""
+def extension(files, folder=""):
+    """-> the module for the port bridge (zx/port.py): its files under port/, its configuration, its descriptor."""
+    from . import port
     mod_files = module_files(files)
     info = read(files)
     module = info["module"]
-    name = "Mg" + studly(module)
-    ns = "Mg\\" + studly(module)
     model = surfaces(mod_files)
     title = module.replace("_", " ")
+    d = "magento/" + module
     out = {}
     for path, data in mod_files.items():
-        out["magento/module/" + path] = data
-    for kit in RUNTIME:
-        with open(os.path.join(KIT, kit), "rb") as fh:
-            out["magento/runtime/" + kit] = fh.read()
+        out[d + "/module/" + path] = data
     fields = config_fields(model)
     conf = {"module": module, "version": info["version"], "namespaces": info["namespaces"], "di": info["di"], "events": info["events"],
-            "totals": info["totals"], "fields": fields, "defaults": info["defaults"]}
-    out["magento/mg-config.json"] = (json.dumps(conf, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
-    report = {k: info[k] for k in ("module", "version", "license", "requires", "places", "carried", "notCarried", "reach", "missingClasses", "php")}
-    out["magento/zx-magento.json"] = (json.dumps(report, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
-    lic = info["license"]
-    out["composer.json"] = (json.dumps({
-        "name": "zx-magento/" + module.lower().replace("_", "-"),
-        "description": (info["description"] or "%s, a Magento 2 module, carried by TRANSCEND" % title)[:240],
-        "version": info["version"] or "1.0.0",
-        "type": "shopware-platform-plugin",
-        "license": lic[0] if isinstance(lic, list) and lic else (lic or "proprietary"),
-        "require": {"shopware/core": "~6.6.0 || ~6.7.0"},
-        "extra": {"shopware-plugin-class": ns + "\\" + name, "label": {"en-GB": title, "de-DE": title},
-                  "zx-origin": {"kind": "magento2-module", "module": module, "version": info["version"]}},
-        "autoload": {"psr-4": {ns + "\\": "src/"}},
-    }, indent=4, ensure_ascii=False) + "\n").encode("utf-8")
-    out["src/%s.php" % name] = ("<?php declare(strict_types=1);\n\nnamespace %s;\n\nuse Shopware\\Core\\Framework\\Plugin;\n\n"
-                                "/**\n * %s, a Magento 2 module, carried by `zx magento`: its own PHP is in magento/module/.\n */\n"
-                                "class %s extends Plugin\n{\n}\n" % (ns, title.replace("*/", ""), name)).encode("utf-8")
-    places = set(info["carried"])
-    # the sales channel's methods and countries: Magento's codes of the shop's ids, the methods a plugin may remove
-    needs_methods = True
-    out["src/Bridge/Magento.php"] = _magento_php(ns, name, needs_methods)
-    services = []
-    # a module that reads a product's attributes: the shop keeps a cart's custom fields only for its rules (they
-    # are dropped when the cart is stored), so the products' custom fields are read, cached for five minutes
-    products = any(re.search(rb"->getProduct\(\)|ProductRepositoryInterface|getCustomAttribute|getAttributeText", v)
-                   for k, v in module_files(files).items() if k.endswith(".php"))
-    repos = ('            <argument type="service" id="payment_method.repository"/>\n'
-             '            <argument type="service" id="shipping_method.repository"/>\n'
-             '            <argument type="service" id="country.repository"/>\n' +
-             ('            <argument type="service" id="product.repository"/>\n' if products else "")) if needs_methods else ""
-    if "cart" in places:
-        out["src/Bridge/Totals.php"] = _totals_php(ns, needs_methods, products)
-        services.append('        <service id="%s\\Bridge\\Totals">\n'
-                        '            <argument type="service" id="Shopware\\Core\\System\\SystemConfig\\SystemConfigService"/>\n'
-                        '            <argument type="service" id="Shopware\\Core\\Checkout\\Cart\\Price\\QuantityPriceCalculator"/>\n%s'
-                        '            <tag name="shopware.cart.processor" priority="4000"/>\n        </service>' % (ns, repos))
-    if places & {"check", "payment", "shipping"}:
-        out["src/Bridge/QuoteCheck.php"] = _check_php(ns, places, needs_methods, products)
-        services.append('        <service id="%s\\Bridge\\QuoteCheck">\n'
-                        '            <argument type="service" id="Shopware\\Core\\System\\SystemConfig\\SystemConfigService"/>\n%s'
-                        '            <tag name="shopware.cart.validator"/>\n        </service>' % (ns, repos))
-    if "order" in places or "check" in places and "sales_model_service_quote_submit_before" in info["events"]:
-        order_events = [e for e in ("sales_model_service_quote_submit_before", "sales_order_place_before", "sales_order_place_after",
-                                    "sales_order_save_after", "sales_model_service_quote_submit_success", "checkout_submit_all_after",
-                                    "sales_order_save_commit_after", "checkout_onepage_controller_success_action") if e in info["events"]]
-        out["src/Bridge/OrderPlaced.php"] = _order_php(ns, order_events, needs_methods, custom_field(info["module"]), products)
-        services.append('        <service id="%s\\Bridge\\OrderPlaced">\n'
-                        '            <argument type="service" id="Shopware\\Core\\System\\SystemConfig\\SystemConfigService"/>\n'
-                        '            <argument type="service" id="order.repository"/>\n%s'
-                        '            <tag name="kernel.event_subscriber"/>\n        </service>'
-                        % (ns, '            <argument type="service" id="product.repository"/>\n' if products else ""))
-    out["src/Resources/config/services.xml"] = ('<?xml version="1.0" ?>\n<container xmlns="http://symfony.com/schema/dic/services"\n'
-                                                '           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n'
-                                                '           xsi:schemaLocation="http://symfony.com/schema/dic/services http://symfony.com/schema/dic/services/services-1.0.xsd">\n'
-                                                '    <services>\n%s\n    </services>\n</container>\n' % "\n".join(services)).encode("utf-8")
+            "totals": info["totals"], "fields": fields, "defaults": info["defaults"], "checkoutFields": info["checkoutFields"]}
+    out[d + "/port.json"] = (json.dumps(conf, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
+    rep = {k: info[k] for k in ("module", "version", "license", "requires", "places", "carried", "notCarried", "reach", "missingClasses", "php", "checkoutFields")}
+    out[d + "/report.json"] = (json.dumps(rep, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
     further = S.settings("Magento: further configuration", [S.field(
         "mgConfig", "textarea", "Further Magento configuration (JSON)", None,
         "Configuration paths the module reads that its system.xml does not declare, as a JSON object: "
-        "{\"section/group/field\": \"value\"}. Paths of the fields above are set above.")],
+        "{\"section/group/field\": \"value\"}. Paths of the fields above are set above.")] + ([S.field(
+        "mgSalesRules", "textarea", "Magento cart price rules (JSON)", None,
+        "The module adds to Magento's cart price rules; Magento keeps the rules in its database, here they are a JSON "
+        "list of rows of its salesrule table: [{\"rule_id\": 1, \"name\": \"Gift\", \"simple_action\": \"add_gift\", "
+        "\"discount_amount\": 1, \"gift_sku\": \"SW10002\", \"coupon_code\": null, \"customer_group_ids\": [], "
+        "\"conditions\": {Magento's condition tree}, \"stop_rules_processing\": false}]. Actions: %s." % ", ".join(
+            ["by_percent", "by_fixed", "cart_fixed"] + [p["name"] for p in info["places"] if p["kind"] == "sales rule action"]))]
+        if sales_rules(info) else []),
         {"platform": "magento2", "section": "zx"})
+    hooks = [{"name": p["name"], "kind": p["kind"], "place": p["place"], "class": p["class"], "note": p["note"]} for p in info["places"]]
+    desc = port.descriptor("magento2", module, title, info["version"], hooks, info["notCarried"], model, info["checkoutFields"])
     xml = S.shopware_config_xml(model + [further])
-    if xml:
-        out["src/Resources/config/config.xml"] = xml.encode("utf-8")
-    for locale in ("en-GB", "de-DE"):
-        out["src/Resources/snippet/%s/mg-bridge.%s.json" % (locale.replace("-", "_"), locale)] = (
-            json.dumps({"checkout": {"mg-message": "%message%"}}, indent=4) + "\n").encode("utf-8")
-    info["name"] = name
-    info["surfaces"] = model
+    return {"id": module, "platform": "magento2", "platform_label": "a Magento 2 module", "name": "Mg" + studly(module),
+            "ns": "Mg\\" + studly(module), "title": title, "version": info["version"], "license": info["license"],
+            "description": info["description"] or "%s, a Magento 2 module, carried by TRANSCEND" % title,
+            "package": "zx-magento/" + module.lower().replace("_", "-"),
+            "origin": {"kind": "magento2-module", "module": module, "version": info["version"]},
+            "dir": d, "files": out, "descriptor": desc, "report": "report.json", "info": dict(info, surfaces=model),
+            "runtime": {"class": "Zx\\Mg\\Port", "file": "magento/runtime/Port.php"} if info["carried"] else None,
+            "configXml": xml.encode("utf-8") if xml else None}
+
+
+def kit(exts):
+    """The Magento runtime of a bridge, once for all of its modules."""
+    out = {}
+    for f in RUNTIME:
+        with open(os.path.join(KIT, f), "rb") as fh:
+            out["magento/runtime/" + f] = fh.read()
+    return out
+
+
+def bridge(files, folder=""):
+    """-> (name, files of the Shopware plugin that carries the module, what was read)."""
+    from . import port
+    ext = extension(files, folder)
+    name, out = port.bridge([ext], kits={"magento2": kit})
+    info = dict(ext["info"], name=name)
     return name, out, info
 
 
@@ -643,298 +715,6 @@ def settings_app(files):
     out["Resources/zx-port.json"] = (json.dumps({"from": "magento2", "module": info["module"], "surfaces": model,
                                                  "places": info["places"], "notCarried": info["notCarried"]}, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
     return name, out
-
-
-def _magento_php(ns, name, methods):
-    return ("""<?php declare(strict_types=1);
-
-namespace %(ns)s\\Bridge;
-
-use Shopware\\Core\\Checkout\\Cart\\Cart;
-use Shopware\\Core\\Checkout\\Cart\\Error\\Error;
-use Shopware\\Core\\Checkout\\Cart\\Error\\ErrorCollection;
-use Shopware\\Core\\Checkout\\Cart\\Error\\GenericCartError;
-use Shopware\\Core\\Framework\\DataAbstractionLayer\\EntityRepository;
-use Shopware\\Core\\System\\SalesChannel\\SalesChannelContext;
-use Shopware\\Core\\System\\SystemConfig\\SystemConfigService;
-use Zx\\Mg\\Mg;
-use Zx\\Mg\\Shop;
-
-/**
- * The Magento module in magento/module/, loaded once with the runtime in magento/runtime/. Its
- * configuration (the paths of its system.xml) is this plugin's configuration in the shop.
- */
-final class Magento
-{
-    public static function boot(SystemConfigService $config, ?string $salesChannelId): void
-    {
-        require_once __DIR__ . '/../../magento/runtime/Mg.php';
-        static $conf = null;
-        $conf ??= (array) json_decode((string) file_get_contents(__DIR__ . '/../../magento/mg-config.json'), true);
-        $fields = (array) ($conf['fields'] ?? []);
-        $further = null;
-        Mg::$config = static function (string $path) use ($fields, $config, $salesChannelId, &$further) {
-            if (isset($fields[$path])) {
-                return $config->get('%(name)s.config.' . $fields[$path]['key'], $salesChannelId);
-            }
-            // paths the module reads that its system.xml does not declare: the "further configuration" (JSON, path => value)
-            $further ??= (array) (json_decode((string) $config->get('%(name)s.config.mgConfig', $salesChannelId), true) ?: []);
-
-            return $further[$path] ?? null;
-        };
-        Mg::boot(__DIR__ . '/../../magento/module', $conf);
-        require_once __DIR__ . '/../../magento/runtime/shop.php';
-    }
-
-    /** The request of the cart: its items, totals, customer, addresses, payment and shipping method, the sales channel's methods. */
-    public static function cart(SystemConfigService $config, SalesChannelContext $context, Cart $cart, ?EntityRepository $payments = null, ?EntityRepository $shippings = null, ?EntityRepository $countries = null, ?EntityRepository $products = null): void
-    {
-        self::boot($config, $context->getSalesChannelId());
-        Mg::request(Shop::cart($cart, $context, $payments, $shippings, $countries, $products));
-    }
-
-    /** What the module told the customer (exceptions, error messages) as errors of the cart: an error blocks the order. */
-    public static function errors(ErrorCollection $errors, array $extra = []): void
-    {
-        foreach (array_merge($extra, Mg::takeMessages()) as $m) {
-            $text = trim(strip_tags((string) $m['text'], '<b><strong><em><i><br>'));
-            if ($text === '' || $m['type'] === 'success') {
-                continue;
-            }
-            $error = $m['type'] === 'error';
-            $errors->add(new GenericCartError('mg-message-' . substr(sha1($text), 0, 12), 'mg-message', ['message' => $text],
-                $error ? Error::LEVEL_ERROR : ($m['type'] === 'warning' ? Error::LEVEL_WARNING : Error::LEVEL_NOTICE), $error, false, false));
-        }
-    }
-}
-""" % {"ns": ns, "name": name}).encode("utf-8")
-
-
-def _repo_args(methods, products):
-    args = (",\n        private readonly EntityRepository $payments,\n        private readonly EntityRepository $shippings,\n        private readonly EntityRepository $countries"
-            + (",\n        private readonly EntityRepository $products" if products else "")) if methods else ""
-    use_repo = "use Shopware\\Core\\Framework\\DataAbstractionLayer\\EntityRepository;\n" if methods else ""
-    call = ("$this->payments, $this->shippings, $this->countries" + (", $this->products" if products else "")) if methods else "null, null, null"
-    return args, use_repo, call
-
-
-def _totals_php(ns, methods, products=False):
-    args, use_repo, call = _repo_args(methods, products)
-    return ("""<?php declare(strict_types=1);
-
-namespace %(ns)s\\Bridge;
-
-use Shopware\\Core\\Checkout\\Cart\\Cart;
-use Shopware\\Core\\Checkout\\Cart\\CartBehavior;
-use Shopware\\Core\\Checkout\\Cart\\CartProcessorInterface;
-use Shopware\\Core\\Checkout\\Cart\\LineItem\\CartDataCollection;
-use Shopware\\Core\\Checkout\\Cart\\LineItem\\LineItem;
-use Shopware\\Core\\Checkout\\Cart\\Price\\QuantityPriceCalculator;
-use Shopware\\Core\\Checkout\\Cart\\Price\\Struct\\CartPrice;
-use Shopware\\Core\\Checkout\\Cart\\Price\\Struct\\QuantityPriceDefinition;
-use Shopware\\Core\\Checkout\\Cart\\Tax\\Struct\\TaxRule;
-use Shopware\\Core\\Checkout\\Cart\\Tax\\Struct\\TaxRuleCollection;
-%(use_repo)suse Shopware\\Core\\System\\SalesChannel\\SalesChannelContext;
-use Shopware\\Core\\System\\SystemConfig\\SystemConfigService;
-use Zx\\Mg\\Totals as MagentoTotals;
-
-/**
- * Magento collects a quote's totals with the collectors of sales.xml: this processor runs the module's on
- * a quote over the shop's cart, and each amount a collector sets for its code becomes a line item of type
- * mg-total. Tax a collector adds to Magento's tax total makes its amount net, taxed at that rate; an amount
- * without tax is charged as it is, as in Magento.
- */
-class Totals implements CartProcessorInterface
-{
-    public const TYPE = 'mg-total';
-
-    public function __construct(
-        private readonly SystemConfigService $config,
-        private readonly QuantityPriceCalculator $calculator%(args)s
-    ) {
-    }
-
-    public function process(CartDataCollection $data, Cart $original, Cart $toCalculate, SalesChannelContext $context, CartBehavior $behavior): void
-    {
-        foreach ($original->getLineItems()->filterType(self::TYPE) as $old) {
-            $original->getLineItems()->remove($old->getId());
-        }
-        if ($toCalculate->getLineItems()->filterGoods()->count() === 0) {
-            return;
-        }
-        Magento::cart($this->config, $context, $toCalculate, %(call)s);
-        $extra = [];
-        try {
-            $totals = MagentoTotals::collect();
-        } catch (\\Magento\\Framework\\Exception\\LocalizedException $e) {
-            $totals = [];
-            $extra[] = ['type' => 'error', 'text' => $e->getMessage()];
-        }
-        foreach ($totals as $t) {
-            $amount = round((float) $t['amount'], $context->getItemRounding()->getDecimals());
-            if (abs($amount) < 0.00001) {
-                continue;
-            }
-            $rules = new TaxRuleCollection();
-            if (abs((float) $t['tax']) > 0.00001 && abs($amount) > 0.00001) {
-                $rate = round((float) $t['tax'] / $amount * 100, 2);
-                $rules->add(new TaxRule($rate));
-                if ($context->getTaxState() === CartPrice::TAX_STATE_GROSS) {
-                    $amount = round($amount + (float) $t['tax'], $context->getItemRounding()->getDecimals());
-                }
-            }
-            $item = new LineItem('mg-total-' . $t['code'], self::TYPE, null, 1);
-            $item->setLabel((string) $t['title']);
-            $item->setGood(false);
-            $item->setStackable(false);
-            $item->setRemovable(false);
-            $item->setPayloadValue('code', $t['code']);
-            $definition = new QuantityPriceDefinition($amount, $rules, 1);
-            $item->setPriceDefinition($definition);
-            $item->setPrice($this->calculator->calculate($definition, $context));
-            $toCalculate->add($item);
-        }
-        Magento::errors($toCalculate->getErrors(), $extra);
-    }
-}
-""" % {"ns": ns, "args": args, "use_repo": use_repo, "call": call}).encode("utf-8")
-
-
-def _check_php(ns, places, methods, products=False):
-    args, use_repo, call = _repo_args(methods, products)
-    body = []
-    if "check" in places:
-        body.append("""        // the observers that may stop an order: an exception is an error of the cart
-        $quote = Mg::quote();
-        $events = Mg::$om->get(\\Magento\\Framework\\Event\\ManagerInterface::class);
-        try {
-            $events->dispatch('checkout_submit_before', ['quote' => $quote]);
-            $events->dispatch('sales_model_service_quote_submit_before', ['quote' => $quote, 'order' => Shop::draftOrder()]);
-        } catch (\\Magento\\Framework\\Exception\\LocalizedException $e) {
-            $extra[] = ['type' => 'error', 'text' => $e->getMessage()];
-        }""")
-    if "payment" in places:
-        body.append("""        // the payment methods the module leaves: the chosen one blocked if it is not among them
-        $left = MagentoTotals::paymentMethods();
-        $chosen = (string) (Mg::$request['payment']['code'] ?? '');
-        if ($left !== null && $chosen !== '' && !\\in_array($chosen, $left, true)) {
-            $errors->add(new PaymentMethodBlockedError((string) (Mg::$request['payment']['title'] ?? $chosen), 'not offered by ' . %(module)s, (string) (Mg::$request['payment']['id'] ?? '')));
-        }""" % {"module": repr(ns.split("\\")[-1])})
-    if "shipping" in places:
-        body.append("""        // the shipping methods the module leaves: the chosen one blocked if it is not among them
-        $left = MagentoTotals::shippingRates();
-        $chosen = (string) (Mg::$request['shippingMethod']['code'] ?? '');
-        if ($left !== null && $chosen !== '' && !\\in_array($chosen, $left, true)) {
-            $errors->add(new ShippingMethodBlockedError((string) (Mg::$request['shippingMethod']['title'] ?? $chosen), (string) (Mg::$request['shippingMethod']['id'] ?? ''), 'not offered by ' . %(module)s));
-        }""" % {"module": repr(ns.split("\\")[-1])})
-    return ("""<?php declare(strict_types=1);
-
-namespace %(ns)s\\Bridge;
-
-use Shopware\\Core\\Checkout\\Cart\\Cart;
-use Shopware\\Core\\Checkout\\Cart\\CartValidatorInterface;
-use Shopware\\Core\\Checkout\\Cart\\Error\\ErrorCollection;
-use Shopware\\Core\\Checkout\\Payment\\Cart\\Error\\PaymentMethodBlockedError;
-use Shopware\\Core\\Checkout\\Shipping\\Cart\\Error\\ShippingMethodBlockedError;
-%(use_repo)suse Shopware\\Core\\System\\SalesChannel\\SalesChannelContext;
-use Shopware\\Core\\System\\SystemConfig\\SystemConfigService;
-use Zx\\Mg\\Mg;
-use Zx\\Mg\\Shop;
-use Zx\\Mg\\Totals as MagentoTotals;
-
-/**
- * Magento checks a quote before it becomes an order (observers of checkout_submit_before and
- * sales_model_service_quote_submit_before) and offers the payment and shipping methods its plugins leave:
- * this validator asks the module on the shop's cart. An exception is an error of the cart; a payment or
- * shipping method the module removes is blocked, and the shop switches to another.
- */
-class QuoteCheck implements CartValidatorInterface
-{
-    public function __construct(private readonly SystemConfigService $config%(args)s)
-    {
-    }
-
-    public function validate(Cart $cart, ErrorCollection $errors, SalesChannelContext $context): void
-    {
-        if ($cart->getLineItems()->filterGoods()->count() === 0) {
-            return;
-        }
-        Magento::cart($this->config, $context, $cart, %(call)s);
-        $extra = [];
-%(body)s
-        Magento::errors($errors, $extra);
-    }
-}
-""" % {"ns": ns, "args": args, "use_repo": use_repo, "call": call, "body": "\n".join(body)}).encode("utf-8")
-
-
-def custom_field(module):
-    """The order's custom field of a module: its own, so that several modules' order hooks (each a webhook of its
-    own app, at the same time) do not write over each other's."""
-    return "mg_" + re.sub(r"[^a-z0-9]+", "_", module.lower()).strip("_")
-
-
-def _order_php(ns, order_events, methods, field, products=False):
-    fire = "\n".join("        self::fire($events, '%s', ['order' => $order, 'quote' => $quote]);" % e for e in order_events)
-    return ("""<?php declare(strict_types=1);
-
-namespace %(ns)s\\Bridge;
-
-use Shopware\\Core\\Checkout\\Cart\\Event\\CheckoutOrderPlacedEvent;
-use Shopware\\Core\\Framework\\DataAbstractionLayer\\EntityRepository;
-use Shopware\\Core\\System\\SystemConfig\\SystemConfigService;
-use Symfony\\Component\\EventDispatcher\\EventSubscriberInterface;
-use Zx\\Mg\\Mg;
-use Zx\\Mg\\Shop;
-
-/**
- * Magento's order events, fired when the shop's order is placed, on an order over it (and a quote over its
- * line items). Data the module sets on the order and comments it adds are the order's custom field
- * %(field)s ({data, comments}); the shop merges it into the order's other custom fields.
- */
-class OrderPlaced implements EventSubscriberInterface
-{
-    public function __construct(
-        private readonly SystemConfigService $config,
-        private readonly EntityRepository $orderRepository%(products_arg)s
-    ) {
-    }
-
-    public static function getSubscribedEvents(): array
-    {
-        return [CheckoutOrderPlacedEvent::class => 'onOrderPlaced'];
-    }
-
-    public function onOrderPlaced(CheckoutOrderPlacedEvent $event): void
-    {
-        $placed = $event->getOrder();
-        Magento::boot($this->config, $placed->getSalesChannelId());
-        Mg::request(Shop::order($placed, %(products_call)s, $event->getContext()));
-        $order = Mg::$order;
-        $quote = Mg::quote();
-        $events = Mg::$om->get(\\Magento\\Framework\\Event\\ManagerInterface::class);
-%(fire)s
-        $changes = $order->zxChanges();
-        if ($changes === [] && $order->comments === []) {
-            return;
-        }
-        $this->orderRepository->update([['id' => $placed->getId(), 'customFields' => [
-            '%(field)s' => ['data' => $changes, 'comments' => $order->comments],
-        ]]], $event->getContext());
-    }
-
-    /** The order is placed: an observer that would stop it (an exception) is too late here, and is noted on the order. */
-    private static function fire(object $events, string $name, array $data): void
-    {
-        try {
-            $events->dispatch($name, $data);
-        } catch (\\Magento\\Framework\\Exception\\LocalizedException|\\Zx\\Mg\\Unsupported $e) {
-            $data['order']->comments[] = $name . ': ' . $e->getMessage();
-        }
-    }
-}
-""" % {"ns": ns, "fire": fire, "field": field, "products_arg": ",\n        private readonly EntityRepository $products" if products else "",
-       "products_call": "$this->products" if products else "null"}).encode("utf-8")
 
 
 def report(info):

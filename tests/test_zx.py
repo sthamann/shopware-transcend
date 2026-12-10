@@ -3451,14 +3451,21 @@ class WooCommerceExtensions(unittest.TestCase):
         name, out, _ = woo.bridge(files)
         self.assertEqual(name, "WooSmartFees")
         for path, data in files.items():
-            self.assertEqual(out["wordpress/wp-content/plugins/wc-smart-fees/" + path], data)   # where WordPress keeps it
-        self.assertIn("wordpress/wp-admin/includes/plugin.php", out)          # included by path: there, empty
+            self.assertEqual(out["port/wordpress/wp-content/plugins/wc-smart-fees/" + path], data)   # where WordPress keeps it
+        self.assertIn("port/wordpress/wp-admin/includes/plugin.php", out)          # included by path: there, empty
         services = out["src/Resources/config/services.xml"].decode()
         self.assertIn('<tag name="shopware.cart.processor" priority="4000"/>', services)
         self.assertIn('<tag name="shopware.cart.validator"/>', services)
         self.assertIn('id="order.repository"', services)
-        self.assertIn("do_action('woocommerce_cart_calculate_fees', $cart);", out["src/Bridge/FeeProcessor.php"].decode())
-        self.assertNotIn("woocommerce_before_calculate_totals", out["src/Bridge/FeeProcessor.php"].decode())   # not hooked: not fired
+        self.assertIn('id="product.repository"', services)      # a product's custom fields, read from the shop (cached)
+        # the same contract as every platform: the bridge classes are the port's, the manifest names the places
+        self.assertIn("class Totals extends \\Zx\\Port\\Bridge\\Totals", out["src/Bridge/Totals.php"].decode())
+        m = json.loads(out["port/ports.json"])
+        self.assertEqual(m["schema"], "transcend.port/1")
+        self.assertEqual([(e["id"], e["platform"], e["runtime"]["class"]) for e in m["extensions"]], [("wc-smart-fees", "woocommerce", "Zx\\Wp\\Port")])
+        self.assertTrue({"cart.totals", "cart.check", "order.placed"} <= set(m["extensions"][0]["places"]))
+        from zx import port
+        self.assertEqual(port.validate(json.loads(out["port/woo/wc-smart-fees/descriptor.json"])), [])
 
     def test_an_option_of_its_own_shape_is_set_as_json_and_activation_gives_its_default(self):
         from zx import woo
@@ -3485,14 +3492,11 @@ class WooCommerceExtensions(unittest.TestCase):
         self.assertEqual(places["woocommerce_quantity_input_args"], "quantity")
         self.assertEqual(places["woocommerce_update_cart_validation"], "check")
         name, out, _ = woo.bridge(files)
-        quantity = out["src/Bridge/Quantity.php"].decode()
-        self.assertIn("'sales_channel.product.loaded' => 'onProductsLoaded'", quantity)
-        self.assertIn("apply_filters('woocommerce_quantity_input_args', $args, $product)", quantity)
-        self.assertIn("$entity->setMinPurchase($min);", quantity)
-        check = out["src/Bridge/CartCheck.php"].decode()
-        self.assertIn("apply_filters('woocommerce_update_cart_validation', true, $key, $values, $values['quantity'])", check)
-        self.assertNotIn("do_action('woocommerce_check_cart_items')", check)   # not hooked: not fired
+        self.assertIn("class Quantity extends \\Zx\\Port\\Bridge\\Quantity", out["src/Bridge/Quantity.php"].decode())
+        self.assertIn("src/Bridge/Check.php", out)
+        self.assertNotIn("src/Bridge/Totals.php", out)     # no fee hook: no cart processor
         self.assertIn('<tag name="kernel.event_subscriber"/>', out["src/Resources/config/services.xml"].decode())
+        self.assertEqual(json.loads(out["port/ports.json"])["extensions"][0]["places"], ["cart.check", "product.quantity"])
 
     def test_zx_reads_the_extension_as_a_plugin_whose_every_part_is_placed(self):
         from zx import cli
@@ -3762,10 +3766,10 @@ class Workbench(unittest.TestCase):
         bname, out, _ = magento.bridge(files, name)
         self.assertEqual(bname, "MgAcmeMinimumOrder")
         # the module byte for byte, the runtime, what the XML says
-        self.assertEqual(out["magento/module/Model/Total/Surcharge.php"], files["Model/Total/Surcharge.php"])
+        self.assertEqual(out["port/magento/Acme_MinimumOrder/module/Model/Total/Surcharge.php"], files["Model/Total/Surcharge.php"])
         for f in magento.RUNTIME:
-            self.assertIn("magento/runtime/" + f, out)
-        conf = json.loads(out["magento/mg-config.json"])
+            self.assertIn("port/magento/runtime/" + f, out)
+        conf = json.loads(out["port/magento/Acme_MinimumOrder/port.json"])
         self.assertEqual(conf["totals"], [{"code": "acme_surcharge", "instance": "Acme\\MinimumOrder\\Model\\Total\\Surcharge", "sort": 450, "section": "quote"}])
         self.assertEqual(conf["fields"]["acme_minimum_order/general/blocked_payments"], {"key": "blockedPayments", "type": "multiselect", "entity": "payment_method"})
         self.assertEqual(conf["di"]["types"]["Magento\\Payment\\Model\\MethodList"]["plugins"][0]["name"], "acme_minimum_order_hide_payment")
@@ -3775,7 +3779,7 @@ class Workbench(unittest.TestCase):
         self.assertIn("further configuration", out["src/Resources/config/config.xml"].decode())
         php = shutil.which("php")
         if php:
-            for path in [p for p in out if p.startswith("src/") and p.endswith(".php")] + ["magento/runtime/" + f for f in magento.RUNTIME]:
+            for path in [p for p in out if p.startswith(("src/", "port/kit/")) and p.endswith(".php")] + ["port/magento/runtime/" + f for f in magento.RUNTIME]:
                 with tempfile.NamedTemporaryFile("wb", suffix=".php") as fh:
                     fh.write(out[path])
                     fh.flush()
@@ -3787,6 +3791,36 @@ class Workbench(unittest.TestCase):
         self.assertEqual(g.meta["from"], "magento2-module")
         self.assertEqual(len(g.by_kind("magento.module")), 1)
 
+    def test_module_xml_configuration_is_read_from_the_modules(self):
+        """Config\\Data with a module's reader: etc/<file> of each module, by its converter; BooleanUtils; Module\\Dir."""
+        php = shutil.which("php")
+        if not php:
+            self.skipTest("no php")
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "Acme_Zip", "etc"))
+            with open(os.path.join(d, "Acme_Zip", "etc", "acme_zip.xml"), "w") as fh:
+                fh.write('<?xml version="1.0"?><config><zip country="DE"><code active="true">26465</code>'
+                         '<code active="false">26474</code></zip></config>')
+            script = os.path.join(d, "t.php")
+            with open(script, "w") as fh:
+                fh.write(r"""<?php
+require $argv[1] . '/zx/mgkit/Mg.php'; require_once $argv[1] . '/zx/mgkit/framework.php';
+\Zx\Mg\Mg::$modules['Acme_Zip'] = ['id' => 'Acme_Zip', 'module' => 'Acme_Zip', 'dir' => $argv[2] . '/Acme_Zip', 'conf' => []];
+class Conv implements \Magento\Framework\Config\ConverterInterface {
+    public function __construct(private \Magento\Framework\Stdlib\BooleanUtils $b) {}
+    public function convert($source) { $o = [];
+        foreach ($source->getElementsByTagName('zip') as $z) foreach ($z->getElementsByTagName('code') as $c)
+            if ($this->b->toBoolean($c->getAttribute('active'))) $o[$z->getAttribute('country')][] = $c->nodeValue;
+        return $o; }
+}
+class Rd extends \Magento\Framework\Config\Reader\Filesystem {}
+$data = new \Magento\Framework\Config\Data(new Rd(null, new Conv(new \Magento\Framework\Stdlib\BooleanUtils()), null, null, 'acme_zip.xml'));
+echo json_encode([$data->get(), $data->get('DE/0'), (new \Magento\Framework\Module\Dir\Reader())->getModuleDir(\Magento\Framework\Module\Dir::MODULE_ETC_DIR, 'Acme_Zip')]);
+""")
+            r = subprocess.run([php, script, ROOT, d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(json.loads(r.stdout), [{"DE": ["26465"]}, "26465", os.path.join(d, "Acme_Zip", "etc")])
+
     def test_magento_runtime_runs_the_fixture(self):
         """The fixture's own PHP on the runtime, without Shopware (zx/mgkit/tests/runtime.php)."""
         from zx import magento
@@ -3796,7 +3830,7 @@ class Workbench(unittest.TestCase):
         name, files, _ = load(MAGENTO)
         _, out, _ = magento.bridge(files, name)
         with tempfile.NamedTemporaryFile("wb", suffix=".json") as fh:
-            fh.write(out["magento/mg-config.json"])
+            fh.write(out["port/magento/Acme_MinimumOrder/port.json"])
             fh.flush()
             r = subprocess.run([php, os.path.join(ROOT, "zx", "mgkit", "tests", "runtime.php"), MAGENTO, fh.name], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -3911,3 +3945,171 @@ class Workbench(unittest.TestCase):
         self.assertEqual((f, line), ("src/A.php", 12))
         self.assertIn("is this finding real", text)
         self.assertEqual(agents.VERDICT["properties"]["verdict"]["enum"], ["confirmed", "refuted", "uncertain"])
+
+
+GIFT = os.path.join(FIX, "magento", "Acme_GiftRule")
+GUARD = os.path.join(FIX, "magento", "Acme_AddressGuard")
+WOOFIX = os.path.join(FIX, "woocommerce", "wc-smart-fees")
+
+
+class PortSchema(unittest.TestCase):
+    """One schema for every shop system (zx/port.py, transcend.port/1) and one contract for every runtime
+    (zx/portkit): Shopware, WooCommerce and Magento packages say what they are in the same terms, and one
+    plugin carries extensions of several platforms."""
+
+    def _describe(self, path):
+        from zx import platforms
+        name, files, _ = load(path)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return platforms.detect(files).descriptor(files, name)
+
+    def _bundle(self, *paths, name="PortTest"):
+        from zx import platforms
+        return platforms.bundle([load(p)[:2] for p in paths], name)
+
+    def test_every_platform_says_what_it_is_in_one_schema(self):
+        from zx import port
+        seen = {}
+        for path in (CARTRULE, os.path.join(FIX, "SwagCompleteApp"), MAGENTO, WOOFIX):
+            d = self._describe(path)
+            self.assertEqual(port.validate(d), [], path)
+            seen[d["platform"]] = set(d["places"])
+        self.assertEqual(set(seen), {"shopware-plugin", "shopware-app", "magento2", "woocommerce"})
+        # the same words for the same place, whatever the platform calls it
+        self.assertIn("cart.totals", seen["shopware-plugin"])
+        self.assertIn("cart.totals", seen["magento2"])
+        self.assertIn("cart.totals", seen["woocommerce"])
+        self.assertIn("order.placed", seen["magento2"] & seen["woocommerce"])
+
+    def test_a_bundle_carries_extensions_of_two_platforms_in_one_plugin(self):
+        from zx import magento, port, woo
+        name, out = self._bundle(WOOFIX, MAGENTO, GIFT)
+        m = port.manifest(out)
+        self.assertEqual(m["schema"], port.SCHEMA)
+        self.assertEqual([(e["id"], e["platform"], e["configPrefix"], e["switch"]) for e in m["extensions"]],
+                         [("wc-smart-fees", "woocommerce", "x1", True), ("Acme_MinimumOrder", "magento2", "x2", True),
+                          ("Acme_GiftRule", "magento2", "x3", True)])
+        # one runtime per platform, once for all of its extensions; the contract and the four services once
+        for f in magento.RUNTIME:
+            self.assertIn("port/magento/runtime/" + f, out)
+        self.assertIn("port/wordpress/runtime/Port.php", out)
+        for f in port.KIT_FILES:
+            self.assertIn("port/kit/" + f, out)
+        for svc in ("Totals", "Check", "OrderPlaced"):
+            self.assertIn("class %s extends \\Zx\\Port\\Bridge\\%s" % (svc, svc), out["src/Bridge/%s.php" % svc].decode())
+        # where each service acts is written in the plugin's own class, so that the shop's bus finds it (zx/logic.py)
+        from zx.decompile import decompile
+        with contextlib.redirect_stdout(io.StringIO()):
+            g = decompile(out, name, "")
+        found = {n.config.get("class"): n for n in (g.nodes.values() if isinstance(g.nodes, dict) else g.nodes)}
+        ns = "Port\\%s\\Bridge\\" % name
+        self.assertIn("cart-processor", found[ns + "Totals"].config.get("roles") or [])
+        self.assertEqual([e["event"] for e in found[ns + "OrderPlaced"].config.get("events") or []], ["checkout.order.placed"])
+        self.assertIn("CartValidatorInterface", out["src/Bridge/Check.php"].decode())
+        config = out["src/Resources/config/config.xml"].decode()
+        for prefix in ("x1", "x2", "x3"):
+            self.assertIn("<name>%sActive</name>" % prefix, config)       # each extension has its switch
+        for card in ET.fromstring(config).findall("card"):               # Shopware's config.xsd: letters and digits only
+            for field in card:
+                if field.find("name") is not None:
+                    self.assertRegex(field.findtext("name"), r"^[a-zA-Z][a-zA-Z0-9]*$")
+        self.assertIn("<name>x3MgSalesRules</name>", config)              # the merchant's rules of the module that adds an action
+        self.assertNotIn("<name>x2MgSalesRules</name>", config)
+        self.assertEqual(port.origin(out), "transcend-port")
+        self.assertEqual(json.loads(out["composer.json"])["extra"]["zx-origin"]["kind"], "transcend-port")
+
+    def test_checkout_fields_are_order_custom_fields_and_comments_the_customer_comment(self):
+        from zx import magento, port
+        name, out = self._bundle(GIFT, MAGENTO)
+        m = port.manifest(out)
+        self.assertEqual(m["checkoutFields"], [{"name": "zx_checkout_porttest__acme_delivery_date", "set": "zx_checkout_porttest",
+                                                "key": "acme_delivery_date", "type": "date", "ports": ["Acme_GiftRule"]}])
+        plugin = out["src/PortTest.php"].decode()
+        self.assertIn("public function install(", plugin)
+        self.assertIn("Zx\\Port\\Fields::install(", plugin)
+        # in a host the plugin class does not run: the app declares them
+        manifest = b'<?xml version="1.0"?><manifest><meta><name>PortTest</name></meta><webhooks/></manifest>'
+        root = ET.fromstring(hostgen.port_custom_fields(manifest, out))
+        self.assertEqual([c.tag for c in root], ["meta", "custom-fields", "webhooks"])
+        self.assertEqual(root.find("custom-fields/custom-field-set/name").text, "zx_checkout_porttest")
+        self.assertEqual(root.find("custom-fields/custom-field-set/fields/datetime").get("name"), "zx_checkout_porttest__acme_delivery_date")
+        # a comment column (setup scripts too, by constant) is the shop's customer comment, no custom field
+        files = {"Setup/InstallData.php": b"<?php $q->addAttribute('quote', OrderComment::FIELD, ['type' => Table::TYPE_TEXT]);"
+                                          b" $s->addAttribute('order', OrderComment::FIELD, ['type' => Table::TYPE_TEXT]);",
+                 "Model/OrderComment.php": b"<?php class OrderComment { const FIELD = 'acme_order_comment'; }"}
+        self.assertEqual(magento.checkout_fields(files), [{"key": "acme_order_comment", "kind": "comment", "type": "text"}])
+
+    @unittest.skipUnless(shutil.which("php"), "no PHP on this machine")
+    def test_address_plugins_run_in_the_rest_checkout_and_rates_know_their_address(self):
+        """Plugins on the address services see Magento's REST area and body; a rate's address has its country and postcode."""
+        name, out = self._bundle(GUARD)
+
+        def run(overlay):
+            with tempfile.TemporaryDirectory() as tmp:
+                for path, data in out.items():
+                    os.makedirs(os.path.dirname(os.path.join(tmp, path)), exist_ok=True)
+                    with open(os.path.join(tmp, path), "wb") as fh:
+                        fh.write(data)
+                with open(os.path.join(tmp, "settings.json"), "w") as fh:
+                    json.dump({"x1Active": True}, fh)
+                with open(os.path.join(tmp, "overlay.json"), "w") as fh:
+                    json.dump(overlay, fh)
+                r = subprocess.run(["php", os.path.join(ROOT, "zx", "portkit", "tests", "ports.php"), tmp,
+                                    os.path.join(tmp, "settings.json"), os.path.join(tmp, "overlay.json")], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            return json.loads(r.stdout)["small"]
+
+        plain = run({})
+        self.assertEqual(plain["messages"], [])
+        self.assertEqual(plain["shipping"], ["s-std", "s-exp"])
+        bad = run({"shipping": {"street": ["{{var this.getTemplateFilter()}}"]}})
+        self.assertIn("This address is not permitted.", [m["text"] for m in bad["messages"]])
+        self.assertEqual(run({"shipping": {"postcode": "99100"}})["shipping"], [])
+
+    @unittest.skipUnless(shutil.which("php"), "no PHP on this machine")
+    def test_the_contract_runs_every_platform_of_a_bundle(self):
+        """zx/portkit/tests/ports.php: the bridge's runtimes on requests of the request schema, without Shopware."""
+        name, out = self._bundle(WOOFIX, MAGENTO, GIFT)
+        rules = [{"rule_id": 7, "name": "Free mug", "simple_action": "acme_gift", "discount_amount": 2, "gift_sku": "SW-GIFT", "sort_order": 1,
+                  "conditions": {"type": "Magento\\SalesRule\\Model\\Rule\\Condition\\Combine", "aggregator": "all", "value": "1", "conditions": [
+                      {"type": "Magento\\SalesRule\\Model\\Rule\\Condition\\Address", "attribute": "base_subtotal", "operator": ">=", "value": "50"}]}},
+                 {"rule_id": 8, "name": "10 % off", "simple_action": "by_percent", "discount_amount": 10, "sort_order": 2}]
+
+        def run(settings, overlay=None):
+            with tempfile.TemporaryDirectory() as tmp:
+                for path, data in out.items():
+                    os.makedirs(os.path.dirname(os.path.join(tmp, path)), exist_ok=True)
+                    with open(os.path.join(tmp, path), "wb") as fh:
+                        fh.write(data)
+                with open(os.path.join(tmp, "settings.json"), "w") as fh:
+                    json.dump(settings, fh)
+                with open(os.path.join(tmp, "overlay.json"), "w") as fh:
+                    json.dump(overlay or {}, fh)
+                r = subprocess.run(["php", os.path.join(ROOT, "zx", "portkit", "tests", "ports.php"), tmp,
+                                    os.path.join(tmp, "settings.json"), os.path.join(tmp, "overlay.json")], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            return json.loads(r.stdout)
+
+        on = {"x1Active": True, "x2Active": True, "x2Mode": "surcharge", "x2Amount": 50, "x2Fee": 4.95, "x2Enabled": True,
+              "x3Active": True, "x3MgSalesRules": json.dumps(rules)}
+        d = run(on, {"checkout": {"fields": {"acme_delivery_date": "2020-01-01"}}})
+        self.assertEqual(d["platforms"], ["Zx\\Wp\\Port", "Zx\\Mg\\Port"])
+        small = {(l["port"], l["code"]): l for l in d["small"]["lines"]}
+        self.assertEqual(small[("wc-smart-fees", "small-order-fee-free-from-50-00-eur")]["amount"], 4.95)   # a WooCommerce fee
+        self.assertEqual(small[("Acme_MinimumOrder", "acme_surcharge")]["amount"], 4.95)                   # a Magento totals collector
+        self.assertEqual(small[("Acme_GiftRule", "salesrule_8")]["tax"], "goods")                          # a cart price rule
+        self.assertEqual(d["small"]["payments"], ["p-pre", "p-inv"])                                       # cash on delivery refused
+        large = {(l["port"], l["code"]): l for l in d["large"]["lines"]}
+        self.assertEqual(large[("Acme_GiftRule", "gift_sw-gift")]["gift"], {"sku": "SW-GIFT", "qty": 2, "rule": 7})   # the module's action
+        self.assertAlmostEqual(large[("Acme_GiftRule", "salesrule_8")]["amount"], -10.084)                 # the gift gets no discount
+        self.assertEqual(large[("Acme_GiftRule", "acme_packaging")]["tax"], {"rate": 19})                  # Magento's tax calculation
+        self.assertIn({"port": "wc-smart-fees", "type": "error", "text": "You can order at most 10 of Mug."}, d["large"]["messages"])
+        self.assertIn("The delivery date 2020-01-01 is in the past.", [m["text"] for m in d["large"]["messages"]])   # a checkout field
+        self.assertEqual(d["small"]["order"]["Acme_MinimumOrder"], {"data": {"acme_surcharge": 4.95}, "comments": ["Minimum order surcharge of 4.95 applied."]})
+        # WooCommerce's fees of the order: its own and the Magento collector's charge; the cart rule's discount is a discount
+        self.assertEqual(d["small"]["order"]["wc-smart-fees"]["data"]["_wcsf_fee_paid"], "9.90")
+        # the merchant switches an extension off: its code takes no part, the others' does
+        off = run(dict(on, x2Active=False))
+        self.assertNotIn("Acme_MinimumOrder", {l["port"] for l in off["small"]["lines"]})
+        self.assertIn("p-cash", off["small"]["payments"] or ["p-cash"])                             # nothing refuses it now
+        self.assertIn("wc-smart-fees", {l["port"] for l in off["small"]["lines"]})

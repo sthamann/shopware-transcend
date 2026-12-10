@@ -14,6 +14,15 @@ namespace Magento\Quote\Api\Data {
 
     interface CartItemInterface
     {
+        public const KEY_ITEM_ID = 'item_id';
+        public const KEY_SKU = 'sku';
+        public const KEY_QTY = 'qty';
+        public const KEY_NAME = 'name';
+        public const KEY_PRICE = 'price';
+        public const KEY_PRODUCT_TYPE = 'product_type';
+        public const KEY_QUOTE_ID = 'quote_id';
+        public const KEY_PRODUCT_OPTION = 'product_option';
+        public const KEY_EXTENSION_ATTRIBUTES = 'extension_attributes';
     }
 
     interface AddressInterface
@@ -56,6 +65,11 @@ namespace Magento\Quote\Api {
 
     interface PaymentMethodManagementInterface
     {
+        public function get($cartId);
+
+        public function getList($cartId);
+
+        public function set($cartId, \Magento\Quote\Api\Data\PaymentInterface $method);
     }
 
     interface ShippingMethodManagementInterface
@@ -64,11 +78,70 @@ namespace Magento\Quote\Api {
 
     interface BillingAddressManagementInterface
     {
+        public function assign($cartId, \Magento\Quote\Api\Data\AddressInterface $address, $useForShipping = false);
+
+        public function get($cartId);
     }
 }
 
 namespace Magento\Quote\Model {
     use Magento\Framework\DataObject;
+
+    interface ShippingAddressManagementInterface
+    {
+        public function assign($cartId, \Magento\Quote\Api\Data\AddressInterface $address);
+
+        public function get($cartId);
+    }
+
+    /**
+     * Magento's checkout services that take the customer's addresses and payment method. The shop has taken
+     * them already; here they accept what they are given, and a module's plugin on them may refuse it.
+     */
+    class ShippingAddressManagement implements ShippingAddressManagementInterface
+    {
+        public function assign($cartId, \Magento\Quote\Api\Data\AddressInterface $address)
+        {
+            return $address->getId();
+        }
+
+        public function get($cartId)
+        {
+            return \Zx\Mg\Mg::quote()->getShippingAddress();
+        }
+    }
+
+    class BillingAddressManagement implements \Magento\Quote\Api\BillingAddressManagementInterface
+    {
+        public function assign($cartId, \Magento\Quote\Api\Data\AddressInterface $address, $useForShipping = false)
+        {
+            return $address->getId();
+        }
+
+        public function get($cartId)
+        {
+            return \Zx\Mg\Mg::quote()->getBillingAddress();
+        }
+    }
+
+    class PaymentMethodManagement implements \Magento\Quote\Api\PaymentMethodManagementInterface
+    {
+        public function get($cartId)
+        {
+            return \Zx\Mg\Mg::quote()->getPayment();
+        }
+
+        /** The payment methods the checkout offers: the shop's of the request. */
+        public function getList($cartId)
+        {
+            return (new \Magento\Payment\Model\MethodList())->getAvailableMethods(\Zx\Mg\Mg::quote());
+        }
+
+        public function set($cartId, \Magento\Quote\Api\Data\PaymentInterface $method)
+        {
+            return \Zx\Mg\Mg::quote()->getPayment()->getId();
+        }
+    }
 
     /** The shop's cart as Magento's quote. Items, addresses and payment are made once per request. */
     class Quote extends \Magento\Framework\Model\AbstractExtensibleModel implements \Magento\Quote\Api\Data\CartInterface
@@ -141,8 +214,8 @@ namespace Magento\Quote\Model {
             return $this->isVirtual();
         }
 
-        /** @return list<Quote\Item> */
-        public function getAllItems()
+        /** @return list<Quote\Item> every item, a deleted one too (Magento's item collection) */
+        private function itemList(): array
         {
             if ($this->items === null) {
                 $this->items = [];
@@ -152,6 +225,12 @@ namespace Magento\Quote\Model {
             }
 
             return $this->items;
+        }
+
+        /** @return list<Quote\Item> */
+        public function getAllItems()
+        {
+            return array_values(array_filter($this->itemList(), static fn ($i) => !$i->isDeleted()));
         }
 
         public function getAllVisibleItems()
@@ -164,9 +243,65 @@ namespace Magento\Quote\Model {
             return $this->getAllVisibleItems();
         }
 
+        /** Magento keeps the items it loaded; a module that sets them (a gift removed) leaves the others. */
+        public function setItems($items)
+        {
+            $keep = [];
+            foreach ((array) $items as $i) {
+                $keep[spl_object_id($i)] = true;
+            }
+            foreach ($this->itemList() as $i) {
+                if (!isset($keep[spl_object_id($i)]) && !$i->getParentItemId()) {
+                    $i->isDeleted(true);
+                }
+            }
+
+            return $this;
+        }
+
         public function getItemsCollection($useCache = true)
         {
-            return new \Zx\Mg\Collection($this->getAllItems());
+            return new \Zx\Mg\Collection($this->itemList());
+        }
+
+        /**
+         * A product added to the cart (a gift of a sales rule): an item of the quote from then on; the bridge
+         * adds it to the shop's cart (Zx\Mg\Port: a line with `gift`).
+         */
+        public function addProduct(\Magento\Catalog\Model\Product $product, $request = null, $processMode = null)
+        {
+            $qty = is_numeric($request) ? (float) $request : (float) (($request instanceof \Magento\Framework\DataObject ? $request->getQty() : null) ?? 1);
+            $item = new Quote\Item(['id' => 'zx-added-' . (\count($this->itemList()) + 1), 'productId' => $product->getId(), 'sku' => $product->getSku(),
+                'name' => $product->getName() ?? $product->getSku(), 'qty' => $qty, 'price' => $product->getFinalPrice(), 'type' => $product->getTypeId()], $this, $product);
+            foreach ($product->getCustomOptions() as $code => $option) {
+                $item->addOption(['code' => $code, 'value' => $option->getValue()]);
+            }
+            if (($type = $product->getCustomOption('product_type')) !== null) {
+                $item->setProductType($type->getValue());
+            }
+            $item->setData('zx_added', true);
+            $this->itemList();
+            $this->items[] = $item;
+
+            return $item;
+        }
+
+        public function removeItem($itemId)
+        {
+            foreach ($this->itemList() as $i) {
+                if ((string) $i->getId() === (string) $itemId) {
+                    $i->isDeleted(true);
+                }
+            }
+
+            return $this;
+        }
+
+        public function deleteItem($item)
+        {
+            $item->isDeleted(true);
+
+            return $this;
         }
 
         public function getItemById($itemId)
@@ -369,6 +504,25 @@ namespace Magento\Quote\Model\Cart {
 }
 
 namespace Magento\Quote\Model\Quote\Item {
+    class Option extends \Magento\Framework\Model\AbstractModel
+    {
+        private bool $deleted = false;
+
+        public function setItem($item)
+        {
+            return $this->setData('item', $item);
+        }
+
+        public function isDeleted($isDeleted = null)
+        {
+            if ($isDeleted !== null) {
+                $this->deleted = (bool) $isDeleted;
+            }
+
+            return $this->deleted;
+        }
+    }
+
     /** Magento's base of quote items (and of order items' quote side): an extensible model. */
     abstract class AbstractItem extends \Magento\Framework\Model\AbstractExtensibleModel
     {
@@ -384,8 +538,14 @@ namespace Magento\Quote\Model\Quote {
     {
         private ?\Magento\Catalog\Model\Product $product = null;
 
-        public function __construct(array $i = [], private ?\Magento\Quote\Model\Quote $quote = null)
+        /** @var array<string, Item\Option> */
+        private array $options = [];
+
+        private bool $deleted = false;
+
+        public function __construct(array $i = [], private ?\Magento\Quote\Model\Quote $quote = null, ?\Magento\Catalog\Model\Product $product = null)
         {
+            $this->product = $product;
             $qty = (float) ($i['qty'] ?? 1);
             parent::__construct([
                 'item_id' => $i['id'] ?? null,
@@ -484,17 +644,36 @@ namespace Magento\Quote\Model\Quote {
 
         public function isDeleted($isDeleted = null)
         {
-            return false;
+            if ($isDeleted !== null) {
+                $this->deleted = (bool) $isDeleted;
+            }
+
+            return $this->deleted;
         }
 
         public function getOptionByCode($code)
         {
-            return null;
+            return $this->options[$code] ?? null;
         }
 
         public function getOptions()
         {
-            return [];
+            return array_values($this->options);
+        }
+
+        public function addOption($option)
+        {
+            $option = $option instanceof Item\Option ? $option : new Item\Option(\is_array($option) ? $option : $option->getData());
+            $this->options[(string) $option->getCode()] = $option->setItem($this);
+
+            return $this;
+        }
+
+        public function removeOption($code)
+        {
+            unset($this->options[$code]);
+
+            return $this;
         }
 
         public function getBuyRequest()
@@ -1310,7 +1489,29 @@ namespace Magento\Tax\Model {
 
         public function applyTaxAfterDiscount($store = null)
         {
-            return true;
+            $v = \Zx\Mg\Mg::value('tax/calculation/apply_after_discount');
+
+            return $v === null || $v === '' ? true : (bool) (int) $v;
+        }
+
+        public function discountTax($store = null)
+        {
+            return (bool) (int) (\Zx\Mg\Mg::value('tax/calculation/discount_tax') ?? 0);
+        }
+
+        public function getAlgorithm($store = null)
+        {
+            return 'TOTAL_BASE_CALCULATION';
+        }
+
+        public function crossBorderTradeEnabled($store = null)
+        {
+            return false;
+        }
+
+        public function needPriceConversion($store = null)
+        {
+            return false;
         }
     }
 }
@@ -1823,9 +2024,10 @@ namespace Zx\Mg {
             self::$last = $total;
             $events->dispatch('sales_quote_collect_totals_before', ['quote' => $quote]);
             $events->dispatch('sales_quote_address_collect_totals_before', ['quote' => $quote, 'shipping_assignment' => $assignment, 'total' => $total]);
-            $collectors = (array) (Mg::$conf['totals'] ?? []);
+            $collectors = array_values(array_filter((array) (Mg::$conf['totals'] ?? []), static fn ($c) => Mg::takesPart($c['module'] ?? null)));
             usort($collectors, static fn ($a, $b) => ((int) ($a['sort'] ?? 0)) <=> ((int) ($b['sort'] ?? 0)));
-            $out = [];
+            // Magento's discount total (sort order 300), before the modules' own: the cart price rules
+            $out = \Zx\Mg\SalesRules::apply($quote, $address, $total);
             foreach ($collectors as $c) {
                 $before = $total->getAllTotalAmounts();
                 try {
@@ -1835,6 +2037,10 @@ namespace Zx\Mg {
                 } catch (\Zx\Mg\Unsupported $e) {
                     // the collector needs what the runtime does not have: it is left out, the others run (noted)
                     Mg::note('collector not run', $c['code'] . ': ' . $e->getMessage());
+                    continue;
+                } catch (\Throwable $e) {
+                    // a collector that fails is left out the same way; in Magento it would stop the checkout
+                    Mg::note('collector failed', $c['code'] . ': ' . $e::class . ': ' . $e->getMessage());
                     continue;
                 }
                 $after = $total->getAllTotalAmounts();
@@ -1862,12 +2068,23 @@ namespace Zx\Mg {
                     }
                 }
                 $tax = round((float) ($after['tax'] ?? 0) - (float) ($before['tax'] ?? 0), 4);
+                if ($changed === [] && abs($tax) > 0.000001) {
+                    // a tax collector of its own amounts (CommonTaxCollector's way): the tax goes to the lines it was
+                    // computed for, which Magento keeps as <code>_tax_amount on the total
+                    foreach ($out as $i => $line) {
+                        $own = (float) ($total->getData($line['code'] . '_tax_amount') ?? 0);
+                        if (abs($own) > 0.000001 && empty($line['goods'])) {
+                            $out[$i]['tax'] = round((float) ($line['tax'] ?? 0) + $own, 4);
+                            $tax = round($tax - $own, 4);
+                        }
+                    }
+                }
                 $sum = array_sum(array_map('abs', $changed));
                 foreach ($changed as $code => $amount) {
                     $core = \in_array($code, ['subtotal', 'shipping', 'discount'], true);
                     $out[] = ['code' => $core ? $c['code'] . '_' . $code : $code, 'title' => $titles[$code] ?? ($label !== '' ? $label : $c['code']),
                         'amount' => $amount, 'base' => $core ? $amount : (float) ($total->getBaseTotalAmount($code) ?? $amount),
-                        'tax' => $sum > 0 ? round($tax * abs($amount) / $sum, 4) : 0.0, 'collector' => $c['code']];
+                        'tax' => $sum > 0 ? round($tax * abs($amount) / $sum, 4) : 0.0, 'collector' => $c['code'], 'module' => $c['module'] ?? null];
                 }
             }
             $grand = 0.0;
@@ -1908,7 +2125,7 @@ namespace Zx\Mg {
         public static function paymentMethods(): ?array
         {
             $list = Mg::$om->get(\Magento\Payment\Model\MethodList::class);
-            $observed = !empty(Mg::$conf['events']['payment_method_is_active']);
+            $observed = array_filter((array) (Mg::$conf['events']['payment_method_is_active'] ?? []), static fn ($o) => Mg::takesPart($o['module'] ?? null)) !== [];
             if (\get_class($list) === \Magento\Payment\Model\MethodList::class && !$observed) {
                 return null;
             }
@@ -1988,6 +2205,107 @@ namespace Magento\SalesRule\Model {
         public function getIsActive()
         {
             return $this->getData('is_active') ?? 1;
+        }
+
+        public function getId()
+        {
+            return $this->getData('rule_id') ?? $this->getData('id');
+        }
+
+        public function getStoreLabel($store = null)
+        {
+            return $this->getData('store_label') ?? $this->getData('label');
+        }
+
+        public const COUPON_TYPE_NO_COUPON = 1;
+        public const COUPON_TYPE_SPECIFIC = 2;
+        public const COUPON_TYPE_AUTO = 3;
+
+        public function getRuleId()
+        {
+            return $this->getId();
+        }
+
+        public function getCouponType()
+        {
+            return $this->getData('coupon_type') ?? (($this->getData('coupon_code') ?? '') !== '' ? self::COUPON_TYPE_SPECIFIC : self::COUPON_TYPE_NO_COUPON);
+        }
+
+        /** The rule's actions: which items (or other objects) it applies to; none means all. */
+        public function getActions()
+        {
+            return new \Zx\Mg\Conditions(\Zx\Mg\Conditions::decode($this->getData('actions_serialized')));
+        }
+    }
+
+    /**
+     * Magento's validator of cart price rules, as modules ask it: the rules that apply to an address (those of the
+     * modules taking part, Zx\Mg\SalesRules), the coupons, the discount description. The discount itself is
+     * applied by the runtime's totals (SalesRules::apply).
+     */
+    class Validator extends \Magento\Framework\DataObject
+    {
+        public function init($websiteId, $customerGroupId, $couponCode)
+        {
+            return $this->setCouponCode($couponCode);
+        }
+
+        public function getRules($address = null)
+        {
+            $quote = $address !== null && method_exists($address, 'getQuote') ? $address->getQuote() : null;
+
+            return new \Magento\Framework\DataObject(['items' => $quote !== null && $address !== null ? \Zx\Mg\SalesRules::rules($quote, $address) : []]);
+        }
+
+        public function reset($address)
+        {
+            return $this;
+        }
+
+        public function getCouponCode()
+        {
+            return $this->getData('coupon_code') ?? ((\Zx\Mg\Mg::$request['coupons'] ?? [])[0] ?? null);
+        }
+
+        public function getCouponCodes()
+        {
+            return $this->getData('coupon_codes') ?? (array) (\Zx\Mg\Mg::$request['coupons'] ?? []);
+        }
+
+        public function canApplyRules($item)
+        {
+            return true;
+        }
+
+        public function process($item, $rule = null)
+        {
+            return $this;
+        }
+
+        public function prepareDescription($address, $separator = ', ')
+        {
+            $descriptions = array_filter((array) ($address->getDiscountDescriptionArray() ?? []), static fn ($d) => $d !== null && $d !== '');
+            $address->setDiscountDescription($descriptions !== [] ? implode($separator, array_unique($descriptions)) : '');
+
+            return $this;
+        }
+    }
+
+    /** Magento's rule utility: whether a rule may run for an address, and merging lists of applied rule ids. */
+    class Utility
+    {
+        public function canProcessRule($rule, $address)
+        {
+            return (bool) $rule->getIsActive() && $rule->validate($address);
+        }
+
+        public function mergeIds($a1, $a2, $asString = true)
+        {
+            $a = \is_array($a1) ? $a1 : array_filter(explode(',', (string) $a1), 'strlen');
+            $b = \is_array($a2) ? $a2 : array_filter(explode(',', (string) $a2), 'strlen');
+            $ids = array_values(array_unique(array_merge($a, $b)));
+
+            return $asString ? implode(',', $ids) : $ids;
         }
     }
 }
@@ -2134,6 +2452,297 @@ namespace Zx\Mg {
                 '!()' => !self::compare($actual, '()', $expected),
                 default => false,
             };
+        }
+    }
+}
+
+namespace Laminas\Validator {
+    interface ValidatorInterface
+    {
+        public function isValid($value);
+
+        public function getMessages();
+    }
+}
+
+namespace Magento\SalesRule\Model\Rule\Action\Discount {
+    interface DiscountInterface
+    {
+        public function calculate($rule, $item, $qty);
+
+        public function fixQuantity($qty, $rule);
+    }
+
+    class Data
+    {
+        private float $amount;
+        private float $baseAmount;
+        private float $originalAmount;
+        private float $baseOriginalAmount;
+
+        public function __construct($amount = 0.0, $baseAmount = 0.0, $originalAmount = 0.0, $baseOriginalAmount = 0.0)
+        {
+            $this->amount = (float) $amount;
+            $this->baseAmount = (float) $baseAmount;
+            $this->originalAmount = (float) $originalAmount;
+            $this->baseOriginalAmount = (float) $baseOriginalAmount;
+        }
+
+        public function setAmount($amount) { $this->amount = (float) $amount; return $this; }
+        public function getAmount() { return $this->amount; }
+        public function setBaseAmount($amount) { $this->baseAmount = (float) $amount; return $this; }
+        public function getBaseAmount() { return $this->baseAmount; }
+        public function setOriginalAmount($amount) { $this->originalAmount = (float) $amount; return $this; }
+        public function getOriginalAmount() { return $this->originalAmount; }
+        public function setBaseOriginalAmount($amount) { $this->baseOriginalAmount = (float) $amount; return $this; }
+        public function getBaseOriginalAmount() { return $this->baseOriginalAmount; }
+    }
+
+    class DataFactory
+    {
+        public function create(array $data = [])
+        {
+            return new Data($data['amount'] ?? 0.0, $data['baseAmount'] ?? 0.0, $data['originalAmount'] ?? 0.0, $data['baseOriginalAmount'] ?? 0.0);
+        }
+    }
+
+    /** Magento's own actions, as its calculators compute them for one item (by_percent, by_fixed, cart_fixed). */
+    class ByPercent implements DiscountInterface
+    {
+        public function calculate($rule, $item, $qty)
+        {
+            $pct = min(100.0, (float) $rule->getDiscountAmount()) / 100;
+            $amount = round((float) $item->getPrice() * (float) $qty * $pct, 4);
+
+            return new Data($amount, $amount, $amount, $amount);
+        }
+
+        public function fixQuantity($qty, $rule)
+        {
+            $max = (float) $rule->getDiscountQty();
+
+            return $max > 0 ? min((float) $qty, $max) : $qty;
+        }
+    }
+
+    class ByFixed extends ByPercent
+    {
+        public function calculate($rule, $item, $qty)
+        {
+            $amount = round(min((float) $item->getPrice(), (float) $rule->getDiscountAmount()) * (float) $qty, 4);
+
+            return new Data($amount, $amount, $amount, $amount);
+        }
+    }
+
+    class CartFixed extends ByPercent
+    {
+        public function calculate($rule, $item, $qty)
+        {
+            // the rule's amount, shared among the items in proportion to their rows (Magento: CartFixed)
+            $rows = (float) $rule->getData('zx_rows_total');
+            $row = (float) $item->getPrice() * (float) $qty;
+            $amount = $rows > 0 ? round(min($row, (float) $rule->getDiscountAmount() * $row / $rows), 4) : 0.0;
+
+            return new Data($amount, $amount, $amount, $amount);
+        }
+    }
+}
+
+namespace Magento\SalesRule\Model\Rule\Action\Discount {
+    class CalculatorFactory
+    {
+        public const BUILT_IN = ['by_percent' => ByPercent::class, 'by_fixed' => ByFixed::class, 'cart_fixed' => CartFixed::class];
+
+        /** @param array<string, string> $discountRules the actions modules add (di.xml) */
+        public function __construct(private array $discountRules = [])
+        {
+        }
+
+        public function create($type)
+        {
+            $class = $this->discountRules[$type] ?? self::BUILT_IN[$type] ?? null;
+            if ($class === null) {
+                throw new \InvalidArgumentException(sprintf('There is no action %s: no module adds it.', $type));
+            }
+
+            return \Zx\Mg\Mg::$om->get($class);
+        }
+
+        /** @return list<string> */
+        public function actions(): array
+        {
+            return array_keys($this->discountRules + self::BUILT_IN);
+        }
+    }
+}
+
+namespace Magento\SalesRule\Model\Validator {
+    class Pool
+    {
+        /** @param array<string, array<string, object>> $validators by type ("discount"): the validators modules add */
+        public function __construct(private array $validators = [])
+        {
+        }
+
+        public function getValidators($type)
+        {
+            $out = [];
+            foreach ((array) ($this->validators[$type] ?? []) as $v) {
+                $out[] = \is_string($v) ? \Zx\Mg\Mg::$om->get($v) : $v;
+            }
+
+            return $out;
+        }
+    }
+}
+
+namespace Zx\Mg {
+    /**
+     * Magento's cart price rules, run as its discount total runs them (Magento\SalesRule\Model\Quote\Discount):
+     * the rules are the merchant's (they live in Magento's database, here in each module's configuration,
+     * mgSalesRules: a JSON list of salesrule rows), the actions are Magento's and the modules' (CalculatorFactory
+     * of di.xml), the conditions Magento's rule editor's (Zx\Mg\Conditions). What a rule discounts is a line
+     * of the module that carries the rule; a product a rule adds (a gift) is a line with `gift`.
+     */
+    final class SalesRules
+    {
+        public static bool $running = false;
+
+        /** @var null|\Closure(): list<array> the rules of the modules that take part, each with zx_module */
+        public static ?\Closure $source = null;
+
+        /** @return list<array> lines of Totals::collect */
+        public static function apply(\Magento\Quote\Model\Quote $quote, $address, $total): array
+        {
+            $rules = self::$source !== null ? (self::$source)() : [];
+            if ($rules === []) {
+                return [];
+            }
+            $factory = Mg::$om->get(\Magento\SalesRule\Model\Rule\Action\Discount\CalculatorFactory::class);
+            $pool = Mg::$om->get(\Magento\SalesRule\Model\Validator\Pool::class);
+            $events = Mg::$om->get(\Magento\Framework\Event\ManagerInterface::class);
+            $before = [];
+            foreach ($quote->getAllItems() as $item) {
+                $before[spl_object_id($item)] = true;
+            }
+            $out = [];
+            self::$running = true;
+            try {
+                foreach (self::rules($quote, $address) as $rule) {
+                    $module = $rule->getData('zx_module');
+                    try {
+                        $calculator = $factory->create((string) $rule->getSimpleAction());
+                    } catch (\InvalidArgumentException $e) {
+                        Mg::note('sales rule', $e->getMessage());
+                        continue;
+                    }
+                    try {
+                        self::one($rule, $calculator, $quote, $address, $total, $pool, $events, $module, $before, $out);
+                    } catch (\Throwable $e) {
+                        // a rule whose action fails is noted and left out; the other rules and the cart go on
+                        Mg::note('sales rule', 'rule ' . ($rule->getId() ?? '?') . ' (' . $rule->getSimpleAction() . '): ' . $e::class . ': ' . $e->getMessage());
+                        continue;
+                    }
+                    if ($rule->getStopRulesProcessing()) {
+                        break;
+                    }
+                }
+            } finally {
+                self::$running = false;
+            }
+
+            return $out;
+        }
+
+        /** One rule that applies: its action on each item it takes, the discount line and what it added (gifts). */
+        private static function one(\Magento\SalesRule\Model\Rule $rule, $calculator, \Magento\Quote\Model\Quote $quote, $address, $total, $pool, $events,
+            ?string $module, array &$before, array &$out): void
+        {
+            $actions = new Conditions(Conditions::decode($rule->getData('actions_serialized')));
+            $items = array_values(array_filter($quote->getAllVisibleItems(), static fn ($i) => isset($before[spl_object_id($i)]) && $actions->validate($i)));
+            $rule->setData('zx_rows_total', array_sum(array_map(static fn ($i) => (float) $i->getPrice() * (float) $i->getQty(), $items)));
+            $discount = 0.0;
+            foreach ($items as $item) {
+                foreach ($pool->getValidators('discount') as $v) {
+                    if (!$v->isValid($item)) {
+                        continue 2;
+                    }
+                }
+                $qty = $calculator->fixQuantity($item->getTotalQty() ?: $item->getQty(), $rule);
+                $data = $calculator->calculate($rule, $item, $qty);
+                $events->dispatch('salesrule_validator_process', ['rule' => $rule, 'item' => $item, 'address' => $address, 'quote' => $quote, 'qty' => $qty, 'result' => $data]);
+                $amount = max(0.0, min((float) $data->getAmount(), (float) $item->getPrice() * (float) $qty - (float) $item->getDiscountAmount()));
+                $item->setDiscountAmount((float) $item->getDiscountAmount() + $amount);
+                $item->setBaseDiscountAmount((float) $item->getBaseDiscountAmount() + $amount);
+                $discount += $amount;
+            }
+            if ($discount > 0.00001) {
+                $total->setTotalAmount('discount', (float) $total->getTotalAmount('discount') - $discount);
+                $total->setBaseTotalAmount('discount', (float) $total->getBaseTotalAmount('discount') - $discount);
+                $out[] = ['code' => 'salesrule_' . ($rule->getId() ?? \count($out) + 1), 'title' => self::label($rule), 'amount' => -round($discount, 4),
+                    'base' => -round($discount, 4), 'tax' => 0.0, 'collector' => 'discount', 'module' => $module, 'goods' => true];
+            }
+            // what the rule added: its gifts, for the shop's cart
+            foreach ($quote->getAllVisibleItems() as $item) {
+                if (isset($before[spl_object_id($item)])) {
+                    continue;
+                }
+                $before[spl_object_id($item)] = true;
+                $out[] = ['code' => 'gift_' . strtolower(preg_replace('/[^A-Za-z0-9]+/', '-', (string) $item->getSku())), 'title' => (string) ($item->getName() ?: $item->getSku()),
+                    'amount' => 0.0, 'base' => 0.0, 'tax' => 0.0, 'collector' => 'discount', 'module' => $module,
+                    'gift' => ['sku' => (string) $item->getSku(), 'qty' => (float) $item->getQty(), 'rule' => $rule->getId()]];
+            }
+        }
+
+        /**
+         * The rules that apply to the address, in their order: active, their coupon given, the customer's group
+         * among theirs, their conditions met.
+         * @return list<\Magento\SalesRule\Model\Rule>
+         */
+        public static function rules(\Magento\Quote\Model\Quote $quote, $address): array
+        {
+            $rows = self::$source !== null ? (self::$source)() : [];
+            usort($rows, static fn ($a, $b) => ((int) ($a['sort_order'] ?? 0)) <=> ((int) ($b['sort_order'] ?? 0)));
+            $coupons = array_map('strtolower', array_filter(array_merge([(string) ($quote->getCouponCode() ?? '')], (array) (Mg::$request['coupons'] ?? []))));
+            $group = (string) ($quote->getCustomerGroupId() ?? 0);
+            $out = [];
+            foreach ($rows as $row) {
+                $rule = new \Magento\SalesRule\Model\Rule(self::row($row));
+                if (!$rule->getIsActive()
+                    || ($rule->getCouponCode() !== null && $rule->getCouponCode() !== '' && !\in_array(strtolower((string) $rule->getCouponCode()), $coupons, true))
+                    || ((array) $rule->getCustomerGroupIds() !== [] && !\in_array($group, array_map('strval', (array) $rule->getCustomerGroupIds()), true))
+                    || !$rule->validate($address)) {
+                    continue;
+                }
+                $out[] = $rule;
+            }
+
+            return $out;
+        }
+
+        /** A rule as the merchant writes it: Magento's salesrule columns; conditions/actions as trees or serialized. */
+        private static function row(array $r): array
+        {
+            $r['rule_id'] ??= $r['id'] ?? null;
+            $r['simple_action'] ??= $r['action'] ?? 'by_percent';
+            $r['is_active'] ??= 1;
+            if (isset($r['conditions']) && !isset($r['conditions_serialized'])) {
+                $r['conditions_serialized'] = $r['conditions'];
+            }
+            if (isset($r['actions']) && !isset($r['actions_serialized'])) {
+                $r['actions_serialized'] = $r['actions'];
+            }
+            unset($r['conditions'], $r['actions']);
+
+            return $r;
+        }
+
+        private static function label(\Magento\SalesRule\Model\Rule $rule): string
+        {
+            $label = $rule->getData('store_label') ?? $rule->getData('label') ?? $rule->getName();
+
+            return (string) ($label ?: 'Discount');
         }
     }
 }

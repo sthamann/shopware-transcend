@@ -1,0 +1,8 @@
+{
+    "name": "acme/module-address-guard",
+    "description": "Refuses checkout addresses with template code and offers no shipping to blocked postcodes (written for the TRANSCEND tests).",
+    "type": "magento2-module",
+    "version": "1.0.0",
+    "license": "MIT",
+    "autoload": {"files": ["registration.php"], "psr-4": {"Acme\\AddressGuard\\": ""}}
+}

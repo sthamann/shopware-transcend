@@ -232,12 +232,34 @@ namespace Zx\Mg {
 }
 
 namespace {
+    // PHP 8.5's array_first() and array_last(), which modules use through symfony/polyfill-php85; the host's PHP may be older
+    if (!function_exists('array_first')) {
+        function array_first(array $array): mixed
+        {
+            return $array === [] ? null : $array[array_key_first($array)];
+        }
+    }
+    if (!function_exists('array_last')) {
+        function array_last(array $array): mixed
+        {
+            return $array === [] ? null : $array[array_key_last($array)];
+        }
+    }
+
     if (!function_exists('__')) {
         function __(...$args)
         {
+            // WordPress and Magento both name their translation __(): one process may carry both (a bundle of the port).
+            // A WordPress extension's code (its callbacks, its loading) gets WordPress's, a Magento module's gets Magento's.
             $text = array_shift($args);
+            $wordpress = \class_exists('Zx\\Wp\\Wp', false) && (!\class_exists('Zx\\Mg\\Mg', false) || \Zx\Wp\Wp::owner() !== null);
+            if ($wordpress) {
+                $domain = (string) ($args[0] ?? 'default');
 
-            return new \Magento\Framework\Phrase((string) $text, isset($args[0]) && is_array($args[0]) ? $args[0] : $args);
+                return apply_filters('gettext', (string) $text, (string) $text, $domain);
+            }
+
+            return new \Magento\Framework\Phrase((string) $text, isset($args[0]) && \is_array($args[0]) ? $args[0] : $args);
         }
     }
 }
@@ -758,9 +780,12 @@ namespace Magento\Framework\App {
         public const MODE_DEVELOPER = 'developer';
         public const MODE_PRODUCTION = 'production';
 
+        /** the area of the code that runs: the storefront, or Magento's REST checkout while it assigns addresses */
+        public static string $area = Area::AREA_FRONTEND;
+
         public function getAreaCode()
         {
-            return Area::AREA_FRONTEND;
+            return self::$area;
         }
 
         public function setAreaCode($code)
@@ -1046,7 +1071,7 @@ namespace Magento\Framework\Module {
     {
         public function isEnabled($moduleName)
         {
-            return $moduleName === (\Zx\Mg\Mg::$conf['module'] ?? '') || str_starts_with((string) $moduleName, 'Magento_');
+            return isset(\Zx\Mg\Mg::$modules[(string) $moduleName]) || str_starts_with((string) $moduleName, 'Magento_');
         }
 
         public function isOutputEnabled($moduleName)
@@ -1059,22 +1084,27 @@ namespace Magento\Framework\Module {
     {
         public function getNames()
         {
-            return [\Zx\Mg\Mg::$conf['module'] ?? ''];
+            return array_keys(\Zx\Mg\Mg::$modules);
         }
 
         public function has($name)
         {
-            return $name === (\Zx\Mg\Mg::$conf['module'] ?? '');
+            return isset(\Zx\Mg\Mg::$modules[(string) $name]);
         }
 
         public function getOne($name)
         {
-            return $this->has($name) ? ['name' => $name, 'setup_version' => \Zx\Mg\Mg::$conf['version'] ?? null] : null;
+            return $this->has($name) ? ['name' => $name, 'setup_version' => \Zx\Mg\Mg::$modules[(string) $name]['conf']['version'] ?? null] : null;
         }
 
         public function getAll()
         {
-            return [\Zx\Mg\Mg::$conf['module'] ?? '' => $this->getOne(\Zx\Mg\Mg::$conf['module'] ?? '')];
+            $out = [];
+            foreach (array_keys(\Zx\Mg\Mg::$modules) as $name) {
+                $out[$name] = $this->getOne($name);
+            }
+
+            return $out;
         }
     }
 }
@@ -1117,7 +1147,7 @@ namespace Magento\Framework\Event {
             self::$fired[] = $eventName;
             $event = new Event($data + ['name' => $eventName]);
             foreach ($observers as $o) {
-                if (!empty($o['disabled']) || empty($o['instance'])) {
+                if (!empty($o['disabled']) || empty($o['instance']) || !\Zx\Mg\Mg::takesPart($o['module'] ?? null)) {
                     continue;
                 }
                 $instance = ($o['shared'] ?? true) ? \Zx\Mg\Mg::$om->get($o['instance']) : \Zx\Mg\Mg::$om->create($o['instance']);
@@ -2014,6 +2044,26 @@ namespace Magento\Catalog\Model {
     /** A product of the cart (or of the request): its id, SKU, name, price and attributes as the shop sent them. */
     class Product extends \Magento\Framework\DataObject implements \Magento\Catalog\Api\Data\ProductInterface
     {
+        /** @var array<string, \Magento\Framework\DataObject> */
+        private array $customOptions = [];
+
+        public function addCustomOption($code, $value, $product = null)
+        {
+            $this->customOptions[(string) $code] = new \Magento\Framework\DataObject(['code' => (string) $code, 'value' => $value, 'product' => $product ?? $this]);
+
+            return $this;
+        }
+
+        public function getCustomOption($code)
+        {
+            return $this->customOptions[(string) $code] ?? null;
+        }
+
+        public function getCustomOptions()
+        {
+            return $this->customOptions;
+        }
+
         public function getId()
         {
             return $this->_data['entity_id'] ?? $this->_data['id'] ?? null;
@@ -2101,8 +2151,13 @@ namespace Magento\Catalog\Model {
         {
             foreach (\Zx\Mg\Mg::quote()->getAllItems() as $item) {
                 if ((string) $item->getSku() === (string) $sku) {
-                    return $item->getProduct();
+                    return new \Magento\Catalog\Model\Product($item->getProduct()->getData());
                 }
+            }
+            if (\Zx\Mg\SalesRules::$running && trim((string) $sku) !== '') {
+                // a product a sales rule adds (a gift): the shop knows it by its number; the bridge looks it up
+                return new \Magento\Catalog\Model\Product(['sku' => trim((string) $sku), 'name' => trim((string) $sku), 'price' => 0.0,
+                    'final_price' => 0.0, 'type_id' => 'simple', 'status' => 1, 'visibility' => 4, 'zx_by_number' => true]);
             }
             throw \Magento\Framework\Exception\NoSuchEntityException::singleField('sku', $sku);
         }
@@ -2110,4 +2165,252 @@ namespace Magento\Catalog\Model {
 }
 
 namespace Magento\Catalog\Api\Data {
+}
+
+namespace Magento\Framework\Config {
+    interface DataInterface
+    {
+        public function merge(array $config);
+
+        public function get($path = null, $default = null);
+    }
+
+    interface ReaderInterface
+    {
+        public function read($scope = null);
+    }
+
+    interface ConverterInterface
+    {
+        public function convert($source);
+    }
+
+    interface SchemaLocatorInterface
+    {
+        public function getSchema();
+
+        public function getPerFileSchema();
+    }
+
+    interface ValidationStateInterface
+    {
+        public function isValidationRequired();
+    }
+
+    interface FileResolverInterface
+    {
+        public function get($filename, $scope);
+    }
+
+    /**
+     * Magento's configuration of a module's own XML file (etc/<name>.xml), read by its reader: the data a
+     * module declares in a virtual type of Config\Data. Read once per request, as Magento reads it from cache.
+     */
+    class Data implements DataInterface
+    {
+        protected $_data = [];
+
+        private bool $read = false;
+
+        public function __construct(ReaderInterface $reader, $cache = null, $cacheId = null, $cacheTags = null, $serializer = null)
+        {
+            $this->reader = $reader;
+        }
+
+        private ReaderInterface $reader;
+
+        public function merge(array $config)
+        {
+            $this->load();
+            $this->_data = array_replace_recursive($this->_data, $config);
+        }
+
+        public function get($path = null, $default = null)
+        {
+            $this->load();
+            if ($path === null || $path === '') {
+                return $this->_data;
+            }
+            $data = $this->_data;
+            foreach (explode('/', (string) $path) as $key) {
+                if (!\is_array($data) || !\array_key_exists($key, $data)) {
+                    return $default;
+                }
+                $data = $data[$key];
+            }
+
+            return $data;
+        }
+
+        public function reset()
+        {
+            $this->read = false;
+            $this->_data = [];
+        }
+
+        private function load(): void
+        {
+            if (!$this->read) {
+                $this->read = true;
+                $this->_data = (array) $this->reader->read();
+            }
+        }
+    }
+}
+
+namespace Magento\Framework\Config\Reader {
+    /**
+     * Magento's reader of a module XML file: etc/<fileName> (and etc/<scope>/<fileName>) of every module that
+     * takes part, each converted by the module's converter, merged in module order. No schema validation.
+     */
+    class Filesystem implements \Magento\Framework\Config\ReaderInterface
+    {
+        protected $_fileName;
+
+        protected $_converter;
+
+        protected $_idAttributes = [];
+
+        protected $_defaultScope;
+
+        public function __construct($fileResolver = null, ?\Magento\Framework\Config\ConverterInterface $converter = null, $schemaLocator = null,
+            $validationState = null, $fileName = '', $idAttributes = [], $domDocumentClass = null, $defaultScope = 'global')
+        {
+            $this->_converter = $converter;
+            $this->_fileName = (string) $fileName;
+            $this->_idAttributes = $idAttributes !== [] ? array_replace($this->_idAttributes, (array) $idAttributes) : $this->_idAttributes;
+            $this->_defaultScope = (string) $defaultScope;
+        }
+
+        public function read($scope = null)
+        {
+            $scope = $scope ?: $this->_defaultScope;
+            $out = [];
+            if ($this->_fileName === '') {
+                return $out;
+            }
+            foreach (\Zx\Mg\Mg::$modules as $m) {
+                foreach ([$m['dir'] . '/etc/' . $this->_fileName, $m['dir'] . '/etc/' . $scope . '/' . $this->_fileName] as $file) {
+                    if ($scope === 'global' && str_contains($file, '/etc/global/')) {
+                        continue;
+                    }
+                    if (!is_file($file)) {
+                        continue;
+                    }
+                    $dom = new \DOMDocument();
+                    if (!@$dom->load($file, \LIBXML_NONET)) {
+                        \Zx\Mg\Mg::note('config file not read', $file);
+                        continue;
+                    }
+                    $data = $this->_converter !== null ? $this->_converter->convert($dom) : [];
+                    $out = array_replace_recursive($out, (array) $data);
+                }
+            }
+
+            return $out;
+        }
+    }
+}
+
+namespace Magento\Framework\Module {
+    /** Magento's directories of a module, for the modules that take part (their own folder). */
+    class Dir
+    {
+        public const MODULE_ETC_DIR = 'etc';
+        public const MODULE_I18N_DIR = 'i18n';
+        public const MODULE_VIEW_DIR = 'view';
+        public const MODULE_CONTROLLER_DIR = 'Controller';
+        public const MODULE_SETUP_DIR = 'Setup';
+
+        public function getDir($moduleName, $type = '')
+        {
+            $dir = (string) (\Zx\Mg\Mg::$modules[(string) $moduleName]['dir'] ?? '');
+            if ($dir === '') {
+                throw new \InvalidArgumentException(sprintf('Module \'%s\' is not correctly registered.', $moduleName));
+            }
+
+            return $type === '' ? $dir : $dir . '/' . $type;
+        }
+    }
+}
+
+namespace Magento\Framework\Module\Dir {
+    class Reader
+    {
+        public function getModuleDir($type, $moduleName)
+        {
+            return (new \Magento\Framework\Module\Dir())->getDir($moduleName, (string) $type);
+        }
+    }
+}
+
+namespace Magento\Framework\Stdlib {
+    /** Magento's reading of a boolean from configuration text: true/1/yes and false/0/no. */
+    class BooleanUtils
+    {
+        private array $true;
+
+        private array $false;
+
+        public function __construct(array $trueValues = [true, 1, 'true', '1'], array $falseValues = [false, 0, 'false', '0'])
+        {
+            $this->true = $trueValues;
+            $this->false = $falseValues;
+        }
+
+        public function toBoolean($value)
+        {
+            if (\in_array($value, $this->true, true)) {
+                return true;
+            }
+            if (\in_array($value, $this->false, true)) {
+                return false;
+            }
+            throw new \InvalidArgumentException('Boolean value is expected, supported values: ' . var_export(array_merge($this->true, $this->false), true));
+        }
+
+        public function convert($value)
+        {
+            if (\in_array($value, ['true', '1', 1, true], true)) {
+                return true;
+            }
+            if (\in_array($value, ['false', '0', 0, false], true)) {
+                return false;
+            }
+
+            return $value;
+        }
+    }
+}
+
+namespace Magento\Framework\Webapi\Rest {
+    /**
+     * The body of Magento's REST checkout call while it runs (Zx\Mg\Address::assign): the customer's addresses,
+     * e-mail and payment, as the storefront's checkout sends them to /V1/carts/mine/payment-information.
+     */
+    class Request extends \Magento\Framework\App\Request\Http
+    {
+        /** @var array<string, mixed> */
+        public static array $body = [];
+
+        public function getBodyParams()
+        {
+            return self::$body;
+        }
+
+        public function getRequestData()
+        {
+            return self::$body;
+        }
+
+        public function getHttpMethod()
+        {
+            return 'POST';
+        }
+
+        public function getContent()
+        {
+            return (string) json_encode(self::$body);
+        }
+    }
 }

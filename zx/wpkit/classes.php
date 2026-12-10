@@ -1,19 +1,12 @@
 <?php
 /**
- * WooCommerce's objects as the extension sees them, read from the shop's own objects of the request:
- * WC_Cart over Shopware's Cart, WC_Product over a product line item, WC_Customer over the sales channel
- * context, WC_Order over the placed order. A method WooCommerce has and this runtime has not fails as
- * an undefined method: the shop goes on as for a host that is down (the hook's failure mode).
+ * WooCommerce's objects as the extension sees them, read from the port request (zx/portkit/Port.php):
+ * WC_Cart over the request's items, lines and totals, WC_Product over an item or a loaded product,
+ * WC_Customer over its customer and addresses, WC_Order over the placed order. Nothing here knows the
+ * shop. A method WooCommerce has and this runtime has not fails as an undefined method: the shop goes on
+ * as for a host that is down (the hook's failure mode).
  */
 
-use Shopware\Core\Checkout\Cart\Cart;
-use Shopware\Core\Checkout\Cart\LineItem\LineItem;
-use Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice;
-use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTaxCollection;
-use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemEntity;
-use Shopware\Core\Checkout\Order\OrderEntity;
-use Shopware\Core\Content\Product\ProductEntity;
-use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Zx\Wp\Wp;
 
 final class WooCommerce
@@ -254,31 +247,9 @@ final class WC_Logger
     public function critical($message, $context = []): void { $this->log('critical', $message); }
 }
 
-/** Net and tax of a price of the shop, in either tax state of the request. */
-final class WC_Zx_Price
-{
-    /** @return array{0: float, 1: float} [net, tax] of the total */
-    public static function split(?CalculatedPrice $price): array
-    {
-        if ($price === null) {
-            return [0.0, 0.0];
-        }
-        $tax = $price->getCalculatedTaxes()->getAmount();
-        $total = $price->getTotalPrice();
-        $gross = Wp::$cart?->context->getTaxState() !== 'net';
-
-        return [$gross ? $total - $tax : $total, $tax];
-    }
-
-    public static function taxes(CalculatedTaxCollection $taxes): float
-    {
-        return $taxes->getAmount();
-    }
-}
-
 /**
- * A product of the request: a product line item of the cart, or a product the shop loaded (a product
- * page, a listing). Its id is a number, as WooCommerce's are (Wp::id of the shop's UUID); its meta data
+ * A product of the request: an item of the cart, or a product the shop loaded (a product page, a
+ * listing). Its id is a number, as WooCommerce's are (Wp::id of the shop's UUID); its meta data
  * are the product's custom fields.
  */
 class WC_Product
@@ -289,35 +260,18 @@ class WC_Product
     /** @var array<string, mixed> */
     private array $d;
 
-    public function __construct(LineItem|ProductEntity $source)
+    /** @param array<string, mixed> $item an item of the request (a line of the cart, a product the shop loaded) */
+    public function __construct(array $item)
     {
-        if ($source instanceof LineItem) {
-            $price = $source->getPrice();
-            $info = $source->getDeliveryInformation();
-            $this->d = [
-                'uuid' => (string) ($source->getReferencedId() ?? $source->getId()), 'parent' => (string) ($source->getPayloadValue('parentId') ?? ''),
-                'name' => (string) $source->getLabel(), 'sku' => (string) ($source->getPayloadValue('productNumber') ?? ''),
-                'price' => $price?->getUnitPrice(), 'list' => $price?->getListPrice()?->getPrice(), 'weight' => $info?->getWeight(),
-                'stock' => $info?->getStock(), 'virtual' => $source->getStates() !== [] && !\in_array('is-physical', $source->getStates(), true),
-                'categories' => array_values((array) ($source->getPayloadValue('categoryIds') ?? [])), 'tags' => array_values((array) ($source->getPayloadValue('tagIds') ?? [])),
-                'meta' => (array) ($source->getPayloadValue('customFields') ?? []), 'min' => null, 'max' => null, 'step' => null,
-            ];
-        } else {
-            // when the shop has just loaded it, a product's prices are not calculated yet: its gross price then
-            $price = self::safe(static fn () => $source->getCalculatedPrice());
-            $gross = self::safe(static fn () => $source->getPrice()?->first()?->getGross());
-            $this->d = [
-                'uuid' => $source->getId(), 'parent' => (string) ($source->getParentId() ?? ''),
-                'name' => (string) ($source->getTranslation('name') ?? $source->getName()), 'sku' => (string) $source->getProductNumber(),
-                'price' => $price?->getUnitPrice() ?? $gross, 'list' => $price?->getListPrice()?->getPrice(), 'weight' => $source->getWeight(),
-                'stock' => self::safe(static fn () => $source->getAvailableStock() ?? $source->getStock()),
-                'virtual' => (array) self::safe(static fn () => $source->getStates()) !== [] && !\in_array('is-physical', (array) self::safe(static fn () => $source->getStates()), true),
-                'categories' => array_values((array) self::safe(static fn () => $source->getCategoryTree() ?? $source->getCategoryIds() ?? [])),
-                'tags' => array_values((array) self::safe(static fn () => $source->getTagIds() ?? [])),
-                'meta' => (array) ($source->getTranslation('customFields') ?? $source->getCustomFields() ?? []),
-                'min' => $source->getMinPurchase(), 'max' => $source->getMaxPurchase(), 'step' => $source->getPurchaseSteps(),
-            ];
-        }
+        $this->d = [
+            'uuid' => (string) ($item['productId'] ?? $item['id'] ?? ''), 'parent' => (string) ($item['parentId'] ?? ''),
+            'name' => (string) ($item['name'] ?? ''), 'sku' => (string) ($item['sku'] ?? ''),
+            'price' => isset($item['price']) ? (float) (Wp::$gross ? ($item['priceInclTax'] ?? $item['price']) : $item['price']) : null,
+            'list' => $item['listPrice'] ?? null, 'weight' => $item['weight'] ?? null, 'stock' => $item['stock'] ?? null,
+            'virtual' => (bool) ($item['virtual'] ?? false), 'categories' => array_values((array) ($item['categories'] ?? [])),
+            'tags' => array_values((array) ($item['tags'] ?? [])), 'meta' => (array) ($item['attributes'] ?? []),
+            'min' => $item['minPurchase'] ?? null, 'max' => $item['maxPurchase'] ?? null, 'step' => $item['purchaseSteps'] ?? null,
+        ];
         self::$known[(string) $this->get_id()] = $this;
         if ($this->d['parent'] !== '') {
             self::$known[(string) Wp::id($this->d['parent'])] ??= $this;
@@ -337,15 +291,6 @@ class WC_Product
 
     /** @var array<string, mixed> what the extension set on the product in the request */
     private array $set = [];
-
-    private static function safe(\Closure $read): mixed
-    {
-        try {
-            return $read();
-        } catch (\Error) {
-            return null; // a typed property the shop has not filled yet
-        }
-    }
 
     /** WooCommerce's getters and setters of a property the shop has no field for. */
     public function __call(string $name, array $args): mixed
@@ -416,27 +361,45 @@ class WC_Product_Variation extends WC_Product
 {
 }
 
-/** The customer of the request: the sales channel context's. */
+/** The customer of the request. */
 final class WC_Customer
 {
-    public function __construct(private readonly SalesChannelContext $context) {}
+    /** @param array<string, mixed> $r the request */
+    public function __construct(private readonly array $r) {}
 
-    public function get_id() { return $this->context->getCustomer()?->getId() ?? 0; }
-    public function get_email() { return (string) ($this->context->getCustomer()?->getEmail() ?? ''); }
+    private function c(string $k): mixed { return $this->r['customer'][$k] ?? null; }
+    private function a(string $which, string $k): string { return (string) (($this->r[$which] ?? [])[$k] ?? ''); }
+
+    public function get_id() { return !empty($this->r['customer']['loggedIn']) ? (string) $this->c('id') : 0; }
+    public function get_email() { return (string) ($this->c('email') ?? ''); }
     public function get_billing_email() { return $this->get_email(); }
-    public function get_first_name() { return (string) ($this->context->getCustomer()?->getFirstName() ?? ''); }
-    public function get_last_name() { return (string) ($this->context->getCustomer()?->getLastName() ?? ''); }
-    public function get_billing_country() { return (string) ($this->context->getCustomer()?->getActiveBillingAddress()?->getCountry()?->getIso() ?? $this->get_shipping_country()); }
-    public function get_shipping_country() { return (string) ($this->context->getShippingLocation()->getCountry()->getIso() ?? ''); }
-    public function get_billing_postcode() { return (string) ($this->context->getCustomer()?->getActiveBillingAddress()?->getZipcode() ?? ''); }
-    public function get_shipping_postcode() { return (string) ($this->context->getShippingLocation()->getAddress()?->getZipcode() ?? ''); }
-    public function get_is_vat_exempt() { return $this->context->getTaxState() === 'tax-free'; }
+    public function get_first_name() { return (string) ($this->c('firstname') ?? ''); }
+    public function get_last_name() { return (string) ($this->c('lastname') ?? ''); }
+    public function get_display_name() { return trim($this->get_first_name() . ' ' . $this->get_last_name()); }
+    public function get_billing_country() { return $this->a('billing', 'country') ?: $this->get_shipping_country(); }
+    public function get_billing_postcode() { return $this->a('billing', 'postcode'); }
+    public function get_billing_city() { return $this->a('billing', 'city'); }
+    public function get_billing_state() { return $this->a('billing', 'regionCode'); }
+    public function get_billing_company() { return $this->a('billing', 'company'); }
+    public function get_billing_phone() { return $this->a('billing', 'telephone'); }
+    public function get_billing_address() { return (string) ((($this->r['billing'] ?? [])['street'] ?? [])[0] ?? ''); }
+    public function get_billing_address_1() { return $this->get_billing_address(); }
+    public function get_shipping_country() { return $this->a('shipping', 'country') ?: (string) ($this->r['store']['country'] ?? ''); }
+    public function get_shipping_postcode() { return $this->a('shipping', 'postcode'); }
+    public function get_shipping_city() { return $this->a('shipping', 'city'); }
+    public function get_shipping_state() { return $this->a('shipping', 'regionCode'); }
+    public function get_shipping_address() { return (string) ((($this->r['shipping'] ?? [])['street'] ?? [])[0] ?? ''); }
+    public function get_shipping_address_1() { return $this->get_shipping_address(); }
+    public function get_taxable_address() { return [$this->get_shipping_country(), $this->get_shipping_state(), $this->get_shipping_postcode(), $this->get_shipping_city()]; }
+    public function get_is_vat_exempt() { return ($this->r['taxState'] ?? 'gross') === 'tax-free'; }
     public function is_vat_exempt() { return $this->get_is_vat_exempt(); }
-    public function get_is_paying_customer() { return $this->context->getCustomer() !== null && $this->context->getCustomer()->getOrderCount() > 0; }
-    public function get_role() { return $this->context->getCustomer() !== null ? 'customer' : 'guest'; }
+    public function get_is_paying_customer() { return (int) ($this->c('orderCount') ?? 0) > 0; }
+    public function get_order_count() { return (int) ($this->c('orderCount') ?? 0); }
+    public function get_role() { return !empty($this->r['customer']['loggedIn']) ? 'customer' : 'guest'; }
+    public function get_meta($key = '', $single = true) { $v = ((array) ($this->c('attributes') ?? []))[(string) $key] ?? ''; return $single ? $v : [$v]; }
 }
 
-/** A fee as WC_Cart::add_fee() records it. */
+/** A fee as WC_Cart::add_fee() records it, with the extension that added it. */
 final class WC_Zx_Fee
 {
     public string $id;
@@ -445,14 +408,17 @@ final class WC_Zx_Fee
 
     public float $tax = 0.0;
 
+    public ?string $plugin;
+
     public function __construct(public string $name, public float $amount, public bool $taxable, public string $tax_class)
     {
         $this->id = sanitize_title($name);
         $this->total = $amount;
+        $this->plugin = Wp::owner();
     }
 }
 
-/** The cart being calculated, over Shopware's cart. Fees the extension adds become line items of the shop. */
+/** The cart being calculated: the request's items, lines and totals. Fees the extension adds become lines of the shop's cart. */
 final class WC_Cart
 {
     /** @var array<string, WC_Zx_Fee> */
@@ -461,7 +427,8 @@ final class WC_Cart
     /** @var array<string, array<string, mixed>>|null */
     private ?array $items = null;
 
-    public function __construct(public readonly Cart $cart, public readonly SalesChannelContext $context) {}
+    /** @param array<string, mixed> $r the request */
+    public function __construct(public readonly array $r) {}
 
     /** WooCommerce's cart properties (WC_Cart keeps its totals as public properties too). */
     public function __get(string $name): mixed
@@ -486,17 +453,18 @@ final class WC_Cart
             return $this->items;
         }
         $items = [];
-        foreach ($this->cart->getLineItems()->filterType(LineItem::PRODUCT_LINE_ITEM_TYPE) as $item) {
-            [$net, $tax] = WC_Zx_Price::split($item->getPrice());
-            $product = $item->getPayloadValue('parentId') !== null ? new WC_Product_Variation($item) : new WC_Product($item);
-            $items[$item->getId()] = [
-                'key' => $item->getId(),
+        foreach ((array) ($this->r['items'] ?? []) as $item) {
+            $product = !empty($item['parentId']) ? new WC_Product_Variation($item) : new WC_Product($item);
+            $net = (float) ($item['rowTotal'] ?? 0);
+            $tax = (float) ($item['taxAmount'] ?? 0);
+            $items[(string) $item['id']] = [
+                'key' => (string) $item['id'],
                 'product_id' => $product->get_parent_id() ?: $product->get_id(),
                 'variation_id' => $product->get_parent_id() ? $product->get_id() : 0,
                 'variation' => [],
-                'quantity' => $item->getQuantity(),
+                'quantity' => (int) ($item['qty'] ?? 1),
                 'data' => $product,
-                'data_hash' => md5($item->getId()),
+                'data_hash' => md5((string) $item['id']),
                 'line_subtotal' => $net, 'line_subtotal_tax' => $tax,
                 'line_total' => $net, 'line_tax' => $tax,
                 'line_tax_data' => ['subtotal' => [], 'total' => []],
@@ -505,6 +473,11 @@ final class WC_Cart
 
         return $this->items = $items;
     }
+
+    private function t(string $k): float { return (float) (($this->r['totals'] ?? [])[$k] ?? 0); }
+
+    /** @return list<array<string, mixed>> the request's discount lines (promotions) */
+    private function discounts(): array { return array_values(array_filter((array) ($this->r['lines'] ?? []), static fn ($l) => ($l['type'] ?? '') === 'promotion')); }
 
     public function get_cart_contents() { return $this->get_cart(); }
     public function get_cart_item($key) { return $this->get_cart()[(string) $key] ?? []; }
@@ -518,25 +491,34 @@ final class WC_Cart
     public function get_cart_contents_tax() { return $this->get_subtotal_tax(); }
     public function get_cart_contents_weight() { $w = 0.0; foreach ($this->get_cart() as $i) { $w += (float) $i['data']->get_weight() * $i['quantity']; } return $w; }
     public function get_displayed_subtotal() { return $this->display_prices_including_tax() ? $this->get_subtotal() + $this->get_subtotal_tax() : $this->get_subtotal(); }
-    public function display_prices_including_tax() { return $this->context->getTaxState() === 'gross'; }
-    public function get_shipping_total() { $t = 0.0; foreach ($this->cart->getDeliveries() as $d) { $t += WC_Zx_Price::split($d->getShippingCosts())[0]; } return $t; }
-    public function get_shipping_tax() { $t = 0.0; foreach ($this->cart->getDeliveries() as $d) { $t += WC_Zx_Price::split($d->getShippingCosts())[1]; } return $t; }
+    public function display_prices_including_tax() { return ($this->r['taxState'] ?? 'gross') === 'gross'; }
+    public function get_shipping_total() { return $this->t('shipping'); }
+    public function get_shipping_tax() { return $this->t('shippingTax'); }
     public function get_fee_total() { return array_sum(array_map(static fn ($f) => $f->amount, $this->fees)); }
     public function get_fee_tax() { return 0.0; }
-    public function get_discount_total() { $t = 0.0; foreach ($this->cart->getLineItems()->filterType(LineItem::PROMOTION_LINE_ITEM_TYPE) as $l) { $t -= WC_Zx_Price::split($l->getPrice())[0]; } return $t; }
-    public function get_discount_tax() { $t = 0.0; foreach ($this->cart->getLineItems()->filterType(LineItem::PROMOTION_LINE_ITEM_TYPE) as $l) { $t -= WC_Zx_Price::split($l->getPrice())[1]; } return $t; }
+    public function get_discount_total() { return -array_sum(array_map(static fn ($l) => (float) ($l['net'] ?? 0), $this->discounts())); }
+    public function get_discount_tax() { return -array_sum(array_map(static fn ($l) => (float) ($l['tax'] ?? 0), $this->discounts())); }
     public function get_total_tax() { return $this->get_subtotal_tax() + $this->get_shipping_tax(); }
-    public function get_taxes() { $out = []; foreach ($this->cart->getLineItems()->filterGoods()->getPrices()->getCalculatedTaxes() as $t) { $out[(string) $t->getTaxRate()] = $t->getTax(); } return $out; }
+    public function get_taxes() { return (array) (($this->r['totals'] ?? [])['taxes'] ?? []); }
     public function get_cart_contents_taxes() { return $this->get_taxes(); }
     public function get_shipping_taxes() { return []; }
     public function get_tax_totals() { return []; }
     public function get_cart_hash() { return md5(json_encode(array_map(static fn ($i) => [$i['product_id'], $i['quantity']], $this->get_cart()))); }
     public function get_cart_subtotal($compound = false) { return wc_price($this->get_displayed_subtotal()); }
     public function get_cart_total() { return wc_price($this->get_cart_contents_total() + ($this->display_prices_including_tax() ? $this->get_cart_contents_tax() : 0)); }
-    public function get_shipping_packages() { return [['contents' => $this->get_cart(), 'contents_cost' => $this->get_cart_contents_total(), 'destination' => ['country' => Wp::$customer?->get_shipping_country() ?? '']]]; }
+    public function get_shipping_packages()
+    {
+        $c = Wp::$customer;
+
+        return [['contents' => $this->get_cart(), 'contents_cost' => $this->get_cart_contents_total(), 'applied_coupons' => $this->get_applied_coupons(),
+            'user' => ['ID' => get_current_user_id()],
+            'destination' => ['country' => $c?->get_shipping_country() ?? '', 'state' => $c?->get_shipping_state() ?? '', 'postcode' => $c?->get_shipping_postcode() ?? '',
+                'city' => $c?->get_shipping_city() ?? '', 'address' => $c?->get_shipping_address() ?? '', 'address_1' => $c?->get_shipping_address() ?? '', 'address_2' => '']]];
+    }
     public function show_shipping() { return $this->needs_shipping(); }
     public function calculate_totals() {}
     public function calculate_fees() {}
+    public function calculate_shipping() { return []; }
     public function get_coupons() { return []; }
     public function get_removed_cart_contents() { return []; }
     public function get_coupon_discount_totals() { return []; }
@@ -547,8 +529,9 @@ final class WC_Cart
         return $context === 'edit' ? $total : wc_price($total);
     }
     public function needs_shipping() { foreach ($this->get_cart() as $i) { if ($i['data']->needs_shipping()) { return true; } } return false; }
+    public function needs_payment() { return $this->get_total('edit') > 0; }
     public function get_customer() { return Wp::$customer; }
-    public function get_applied_coupons() { return array_values(array_filter(array_map(static fn (LineItem $l) => $l->getReferencedId(), $this->cart->getLineItems()->filterType(LineItem::PROMOTION_LINE_ITEM_TYPE)->getElements()))); }
+    public function get_applied_coupons() { return array_values(array_map('strval', (array) ($this->r['coupons'] ?? []))); }
     public function has_discount($code = '') { return \in_array($code, $this->get_applied_coupons(), true); }
 
     public function add_fee($name, $amount, $taxable = false, $tax_class = '')
@@ -565,52 +548,66 @@ final class WC_Cart
     public function remove_all_fees() { $this->fees = []; }
 }
 
+/** A shipping method of the shop as WooCommerce's rate: method_id:instance_id, its cost where the shop knows it. */
+class WC_Shipping_Rate
+{
+    /** @var array<string, mixed> */
+    private array $meta = [];
+
+    public function __construct(public string $id = '', public string $label = '', public $cost = 0, public $taxes = [], public string $method_id = '',
+        public int|string $instance_id = 0, public string $uuid = '')
+    {
+    }
+
+    public function get_id() { return $this->id; }
+    public function get_label() { return $this->label; }
+    public function get_cost() { return $this->cost; }
+    public function get_taxes() { return $this->taxes; }
+    public function get_shipping_tax() { return array_sum((array) $this->taxes); }
+    public function get_method_id() { return $this->method_id; }
+    public function get_instance_id() { return $this->instance_id; }
+    public function set_cost($cost) { $this->cost = $cost; }
+    public function set_label($label) { $this->label = (string) $label; }
+    public function set_taxes($taxes) { $this->taxes = $taxes; }
+    public function add_meta_data($key, $value) { $this->meta[(string) $key] = $value; }
+    public function get_meta_data() { return $this->meta; }
+}
+
 /** A line of the placed order. */
 final class WC_Order_Item_Product
 {
-    public function __construct(private readonly OrderLineItemEntity $item) {}
+    /** @param array<string, mixed> $line */
+    public function __construct(private readonly array $line) {}
 
-    public function get_id() { return $this->item->getId(); }
+    public function get_id() { return $this->line['id']; }
     public function get_type() { return 'line_item'; }
-    public function get_name() { return (string) $this->item->getLabel(); }
-    public function get_quantity() { return $this->item->getQuantity(); }
-    public function get_product_id() { return (string) ($this->item->getProductId() ?? $this->item->getReferencedId()); }
+    public function get_name() { return (string) $this->line['name']; }
+    public function get_quantity() { return (int) $this->line['qty']; }
+    public function get_product_id() { return Wp::id((string) ($this->line['productId'] ?? '')); }
     public function get_variation_id() { return 0; }
-    public function get_total() { return WC_Zx_Order_Price::net($this->item->getPrice(), $this->item); }
+    public function get_product() { return WC_Product::$known[(string) $this->get_product_id()] ?? new WC_Product($this->line); }
+    public function get_total() { return (float) $this->line['rowTotal']; }
     public function get_subtotal() { return $this->get_total(); }
-    public function get_total_tax() { return $this->item->getPrice()?->getCalculatedTaxes()->getAmount() ?? 0.0; }
-    public function get_meta($key = '', $single = true) { $v = ((array) ($this->item->getPayload()['customFields'] ?? []))[(string) $key] ?? ''; return $single ? $v : [$v]; }
+    public function get_total_tax() { return (float) ($this->line['taxAmount'] ?? 0); }
+    public function get_meta($key = '', $single = true) { $v = ((array) ($this->line['attributes'] ?? []))[(string) $key] ?? ''; return $single ? $v : [$v]; }
 }
 
 final class WC_Order_Item_Fee
 {
-    public function __construct(private readonly OrderLineItemEntity $item) {}
+    /** @param array<string, mixed> $line */
+    public function __construct(private readonly array $line) {}
 
-    public function get_id() { return $this->item->getId(); }
+    public function get_id() { return $this->line['id']; }
     public function get_type() { return 'fee'; }
-    public function get_name() { return (string) $this->item->getLabel(); }
+    public function get_name() { return (string) $this->line['name']; }
     public function get_amount() { return $this->get_total(); }
-    public function get_total() { return WC_Zx_Order_Price::net($this->item->getPrice(), $this->item); }
-    public function get_total_tax() { return $this->item->getPrice()?->getCalculatedTaxes()->getAmount() ?? 0.0; }
-}
-
-final class WC_Zx_Order_Price
-{
-    public static ?string $taxStatus = null;
-
-    public static function net(?CalculatedPrice $price, OrderLineItemEntity $item): float
-    {
-        if ($price === null) {
-            return 0.0;
-        }
-
-        return self::$taxStatus === 'net' || self::$taxStatus === 'tax-free' ? $price->getTotalPrice() : $price->getTotalPrice() - $price->getCalculatedTaxes()->getAmount();
-    }
+    public function get_total() { return (float) $this->line['rowTotal']; }
+    public function get_total_tax() { return (float) ($this->line['taxAmount'] ?? 0); }
 }
 
 /**
- * The placed order. Its meta data and notes are the order's custom fields in the shop (`wc_meta`,
- * `wc_order_notes`): Shopware orders have no notes of their own. save() writes them to the shop.
+ * The placed order. What an extension writes to it (meta data, notes) is kept by the bridge as the
+ * order's custom field of that extension (data, comments): Shopware orders have no notes of their own.
  */
 final class WC_Order
 {
@@ -618,90 +615,124 @@ final class WC_Order
     public static array $known = [];
 
     /** @var array<string, mixed> */
-    private array $meta;
+    private array $meta = [];
 
-    /** @var list<array{note: string, customer: bool, date: string}> */
-    private array $notes;
+    /** @var array<string, mixed> what the extension wrote, read by the bridge */
+    public array $written = [];
 
-    private bool $changed = false;
+    /** @var list<string> */
+    public array $notes = [];
 
-    /** @param \Closure(string, array<string, mixed>): void $save */
-    public function __construct(public readonly OrderEntity $order, private readonly \Closure $save)
+    /** @param array<string, mixed> $r the request of order.placed */
+    public function __construct(public readonly array $r)
     {
-        $custom = (array) ($order->getCustomFields() ?? []);
-        $this->meta = (array) ($custom['wc_meta'] ?? []);
-        $this->notes = array_values((array) ($custom['wc_order_notes'] ?? []));
-        WC_Zx_Order_Price::$taxStatus = $order->getTaxStatus() ?? $order->getPrice()->getTaxStatus();
-        self::$known[$order->getId()] = $this;
+        foreach ((array) ($r['order']['customFields'] ?? []) as $field) {
+            if (\is_array($field) && \is_array($field['data'] ?? null)) {
+                $this->meta += $field['data']; // what the extensions of the bundle wrote before
+            }
+        }
+        self::$known[(string) $r['order']['id']] = $this;
+        self::$known[(string) Wp::id((string) $r['order']['id'])] = $this;
     }
 
-    public function get_id() { return $this->order->getId(); }
-    public function get_order_number() { return (string) $this->order->getOrderNumber(); }
-    public function get_order_key() { return $this->order->getDeepLinkCode() ?? ''; }
-    public function get_currency() { return (string) ($this->order->getCurrency()?->getIsoCode() ?? ''); }
-    public function get_total($context = 'view') { return $this->order->getAmountTotal(); }
-    public function get_subtotal() { return $this->order->getPositionPrice(); }
-    public function get_total_tax($context = 'view') { return $this->order->getPrice()->getCalculatedTaxes()->getAmount(); }
-    public function get_shipping_total($context = 'view') { return $this->order->getShippingTotal(); }
+    private function o(string $k): mixed { return $this->r['order'][$k] ?? null; }
+    private function a(string $which, string $k): string { return (string) (($this->r[$which] ?? [])[$k] ?? ''); }
+
+    public function get_id() { return Wp::id((string) $this->o('id')); }
+    public function get_order_number() { return (string) $this->o('number'); }
+    public function get_order_key() { return (string) ($this->o('deepLinkCode') ?? ''); }
+    public function get_currency() { return (string) ($this->r['store']['currency'] ?? ''); }
+    public function get_total($context = 'view') { return (float) $this->o('amountTotal'); }
+    public function get_subtotal() { return (float) $this->o('positionPrice'); }
+    public function get_total_tax($context = 'view') { return (float) $this->o('amountTotal') - (float) $this->o('amountNet'); }
+    public function get_shipping_total($context = 'view') { return (float) $this->o('shippingTotal'); }
+    public function get_shipping_method() { return (string) ($this->r['shippingMethod']['title'] ?? ''); }
     public function get_status($context = 'view')
     {
-        return match ($this->order->getStateMachineState()?->getTechnicalName()) {
+        return match ($this->o('state')) {
             'in_progress' => 'processing', 'completed' => 'completed', 'cancelled' => 'cancelled', default => 'pending',
         };
     }
     public function has_status($status) { return \in_array($this->get_status(), (array) $status, true); }
-    public function get_customer_id() { return $this->order->getOrderCustomer()?->getCustomerId() ?? 0; }
-    public function get_billing_email() { return (string) ($this->order->getOrderCustomer()?->getEmail() ?? ''); }
-    public function get_billing_first_name() { return (string) ($this->order->getOrderCustomer()?->getFirstName() ?? ''); }
-    public function get_billing_last_name() { return (string) ($this->order->getOrderCustomer()?->getLastName() ?? ''); }
-    public function get_billing_country() { return (string) ($this->order->getBillingAddress()?->getCountry()?->getIso() ?? ''); }
-    public function get_customer_note() { return (string) ($this->order->getCustomerComment() ?? ''); }
-    public function get_payment_method() { return (string) ($this->order->getTransactions()?->last()?->getPaymentMethod()?->getTechnicalName() ?? ''); }
-    public function get_date_created() { return $this->order->getOrderDateTime(); }
+    public function get_customer_id() { return !empty($this->r['customer']['loggedIn']) ? (string) ($this->r['customer']['id'] ?? '') : 0; }
+    public function get_user_id() { return $this->get_customer_id(); }
+    public function get_billing_email() { return (string) ($this->r['customer']['email'] ?? ''); }
+    public function get_billing_first_name() { return $this->a('billing', 'firstname') ?: (string) ($this->r['customer']['firstname'] ?? ''); }
+    public function get_billing_last_name() { return $this->a('billing', 'lastname') ?: (string) ($this->r['customer']['lastname'] ?? ''); }
+    public function get_billing_company() { return $this->a('billing', 'company'); }
+    public function get_billing_phone() { return $this->a('billing', 'telephone'); }
+    public function get_billing_country() { return $this->a('billing', 'country'); }
+    public function get_billing_postcode() { return $this->a('billing', 'postcode'); }
+    public function get_billing_city() { return $this->a('billing', 'city'); }
+    public function get_billing_address_1() { return (string) ((($this->r['billing'] ?? [])['street'] ?? [])[0] ?? ''); }
+    public function get_shipping_country() { return $this->a('shipping', 'country'); }
+    public function get_shipping_postcode() { return $this->a('shipping', 'postcode'); }
+    public function get_shipping_city() { return $this->a('shipping', 'city'); }
+    public function get_shipping_address_1() { return (string) ((($this->r['shipping'] ?? [])['street'] ?? [])[0] ?? ''); }
+    public function get_customer_note() { return (string) ($this->o('comment') ?? ''); }
+    public function get_payment_method() { return Wp::gatewayId((array) ($this->r['payment'] ?? [])); }
+    public function get_payment_method_title() { return (string) ($this->r['payment']['title'] ?? ''); }
+    public function get_date_created() { $at = $this->o('createdAt'); return $at !== null ? new \DateTimeImmutable((string) $at) : null; }
+    public function get_coupon_codes() { return array_values(array_map('strval', (array) ($this->r['coupons'] ?? []))); }
 
     /** @return array<string, WC_Order_Item_Product|WC_Order_Item_Fee> */
     public function get_items($types = 'line_item')
     {
         $out = [];
-        foreach ($this->order->getLineItems() ?? [] as $item) {
-            if ($item->getType() === LineItem::PRODUCT_LINE_ITEM_TYPE && \in_array('line_item', (array) $types, true)) {
-                $out[$item->getId()] = new WC_Order_Item_Product($item);
-            } elseif ($item->getType() === 'wc-fee' && \in_array('fee', (array) $types, true)) {
-                $out[$item->getId()] = new WC_Order_Item_Fee($item);
+        foreach ((array) $this->o('lines') as $line) {
+            $kind = self::kind($line);
+            if ($kind !== null && \in_array($kind, (array) $types, true)) {
+                $out[(string) $line['id']] = $kind === 'line_item' ? new WC_Order_Item_Product($line) : new WC_Order_Item_Fee($line);
             }
         }
 
         return $out;
     }
 
+    /**
+     * What a line of the order is in WooCommerce: a product (a good, or a gift another extension added at 0) is a
+     * line item; a charge of an extension (its own or another platform's) is a fee; a reduction (a promotion,
+     * another extension's discount) is part of the order's discount, as a coupon's is, and not a fee.
+     */
+    private static function kind(array $line): ?string
+    {
+        $type = (string) ($line['type'] ?? '');
+        if ($type === 'product' || ($type === 'zx-port' && !empty($line['gift']))) {
+            return 'line_item';
+        }
+        if ($type === 'zx-port' && (float) ($line['rowTotal'] ?? 0) >= 0) {
+            return 'fee';
+        }
+
+        return null;
+    }
+
+    /** @return list<array<string, mixed>> the order's reductions: promotions and extensions' negative lines */
+    private function reductions(): array
+    {
+        return array_values(array_filter((array) $this->o('lines'), static fn ($l) => ($l['type'] ?? '') === 'promotion'
+            || (($l['type'] ?? '') === 'zx-port' && empty($l['gift']) && (float) ($l['rowTotal'] ?? 0) < 0)));
+    }
+
+    public function get_discount_total($context = 'view') { return -array_sum(array_map(static fn ($l) => (float) ($l['rowTotal'] ?? 0), $this->reductions())); }
+    public function get_discount_tax($context = 'view') { return -array_sum(array_map(static fn ($l) => (float) ($l['taxAmount'] ?? 0), $this->reductions())); }
+    public function get_total_discount($ex_tax = true) { return $ex_tax ? $this->get_discount_total() : $this->get_discount_total() + $this->get_discount_tax(); }
+
     public function get_fees() { return $this->get_items('fee'); }
     public function get_item_count() { return array_sum(array_map(static fn ($i) => $i->get_quantity(), $this->get_items())); }
 
     public function get_meta($key = '', $single = true, $context = 'view') { $v = $this->meta[(string) $key] ?? ''; return $single ? $v : ($v === '' ? [] : [$v]); }
     public function meta_exists($key = '') { return \array_key_exists((string) $key, $this->meta); }
-    public function update_meta_data($key, $value, $meta_id = 0) { $this->meta[(string) $key] = $value; $this->changed = true; }
+    public function update_meta_data($key, $value, $meta_id = 0) { $this->meta[(string) $key] = $value; $this->written[(string) $key] = $value; }
     public function add_meta_data($key, $value, $unique = false) { if (!$unique || !$this->meta_exists($key)) { $this->update_meta_data($key, $value); } }
-    public function delete_meta_data($key) { unset($this->meta[(string) $key]); $this->changed = true; }
+    public function delete_meta_data($key) { unset($this->meta[(string) $key]); $this->written[(string) $key] = null; }
 
     public function add_order_note($note, $is_customer_note = 0, $added_by_user = false)
     {
-        $this->notes[] = ['note' => (string) $note, 'customer' => (bool) $is_customer_note, 'date' => gmdate('c')];
-        $this->changed = true;
-        $this->save();
+        $this->notes[] = (string) $note;
 
         return \count($this->notes);
     }
 
-    public function save()
-    {
-        if ($this->changed) {
-            $custom = (array) ($this->order->getCustomFields() ?? []);
-            $custom['wc_meta'] = $this->meta;
-            $custom['wc_order_notes'] = $this->notes;
-            ($this->save)($this->order->getId(), $custom);
-            $this->changed = false;
-        }
-
-        return $this->get_id();
-    }
+    public function save() { return $this->get_id(); }
 }

@@ -190,6 +190,9 @@ final class Interception
     /** @var array<string, list<object>> */
     private static array $plugins = [];
 
+    /** @var array<string, list<?string>> the module of each plugin: a module switched off for the request is passed by */
+    private static array $modules = [];
+
     public static function of(string $class, ObjectManager $om): string
     {
         if (isset(self::$made[$class])) {
@@ -201,9 +204,11 @@ final class Interception
             return self::$made[$class] = $class;
         }
         $instances = [];
+        $modules = [];
         foreach ($plugins as $p) {
             try {
                 $instances[] = $om->get($p['type']);
+                $modules[] = $p['module'] ?? null;
             } catch (\Throwable $e) {
                 Mg::note('plugin not loaded', $p['type'] . ': ' . $e->getMessage());
             }
@@ -213,6 +218,7 @@ final class Interception
         }
         $generated = 'Zx\\Mg\\Generated\\I' . substr(sha1($class), 0, 12);
         self::$plugins[$generated] = $instances;
+        self::$modules[$generated] = $modules;
         $methods = [];
         foreach ($ref->getMethods(\ReflectionMethod::IS_PUBLIC) as $m) {
             if ($m->isStatic() || $m->isFinal() || $m->isConstructor() || str_starts_with($m->getName(), '__')) {
@@ -238,7 +244,12 @@ final class Interception
     /** @param list<mixed> $args */
     public static function call(string $generated, object $subject, string $method, array $args, \Closure $original): mixed
     {
-        $chain = self::$plugins[$generated] ?? [];
+        $chain = [];
+        foreach (self::$plugins[$generated] ?? [] as $i => $plugin) {
+            if (Mg::takesPart(self::$modules[$generated][$i] ?? null)) {
+                $chain[] = $plugin;
+            }
+        }
         $Method = ucfirst($method);
         $run = static function (int $i, array $args) use (&$run, $chain, $subject, $Method, $original): mixed {
             if ($i >= \count($chain)) {

@@ -94,6 +94,8 @@ Veyndo app         ◀──convert──
 python3 -m zx host path/to/Plugin -o out --url https://host.example     # the plugin as app + host
 python3 -m zx host path/to/woo-extension -o out --url https://host.example   # a WooCommerce extension, the same
 python3 -m zx host path/to/magento-module -o out --url https://host.example  # a Magento 2 module, the same
+python3 -m zx describe path/to/any-extension     # what it is in the one port schema (transcend.port/1)
+python3 -m zx bundle ext-a ext-b ext-c -o out    # extensions of any platform as one plugin, one host
 python3 -m zx recompile path/to/Extension.zip -o zx-out --backend https://my-backend.example
 ```
 
@@ -114,7 +116,8 @@ of code the shop runs on behalf of all apps, and builds nothing but data from wh
   shop, and the Lean document states what a finished migration has to satisfy. A migration is done
   when its obligations are closed and its comparisons are equal.
 - **Other platforms as sources and targets.** WooCommerce extensions and Magento 2 modules come in
-  today, Veyndo apps go out. A plugin understood once is a plugin that can move.
+  today, through [one port schema](#one-schema-for-every-platform-the-port) that a further platform
+  joins with an adapter and a runtime; Veyndo apps go out. A plugin understood once is a plugin that can move.
 
 ## The pieces and who does what
 
@@ -661,11 +664,12 @@ Shopware plugin, without running it, and writes the Shopware plugin that carries
 
 ```
 woo extension  ──zx woo──▶  bridge plugin  ──zx host──▶  host + app  ──▶  the shop, through the bus
-                             wordpress/wp-content/plugins/<slug>/  the extension, byte for byte, where WordPress keeps it
-                             wordpress/runtime/      a headless WordPress and WooCommerce (zx/wpkit), missing.php: stubs
-                             wordpress/options.json  its options, read from its settings arrays, forms and activation
-                             src/Bridge/             FeeProcessor, CartCheck, Quantity, OrderPlaced: they fire its hooks
-                             src/Resources/config/   config.xml from its settings, services.xml
+                             port/wordpress/wp-content/plugins/<slug>/  the extension, byte for byte, where WordPress keeps it
+                             port/wordpress/runtime/  a headless WordPress and WooCommerce (zx/wpkit), missing.php: stubs
+                             port/woo/<slug>/         port.json: its options, read from its settings arrays, forms and activation
+                             port/kit/, port/ports.json  the port contract every platform shares (see below)
+                             src/Bridge/              Totals, Check, Quantity, OrderPlaced: the contract's services
+                             src/Resources/config/    config.xml from its settings, services.xml
 ```
 
 **What can run in the shop is read first** (`zx/wpreach.py`). A real extension is mostly code that
@@ -686,7 +690,7 @@ document as for any plugin. Where each hook goes:
 | `woocommerce_before_calculate_totals`, `woocommerce_cart_calculate_fees`, `woocommerce_after_calculate_totals` | a cart processor (bus: `cart.process`) | fires them on a `WC_Cart` over the cart being calculated; each `add_fee()` becomes a line item of type `wc-fee`. A taxable fee is net, as in WooCommerce, and taxed like the cart's goods, in proportion to their rates |
 | `woocommerce_check_cart_items`, `woocommerce_update_cart_validation`, `woocommerce_add_to_cart_validation` | a cart validator (bus: `service.tagged`) | the item checks for each line with its quantity, then the cart's; each `wc_add_notice()` is an error of the cart: an error notice blocks the order, with the extension's own text (snippet `checkout.wc-notice`). A `false` without a notice of its own is one |
 | `woocommerce_quantity_input_args`, `_min`, `_max`, `_step`, `woocommerce_store_api_product_quantity_*` | a subscriber of `sales_channel.product.loaded` (bus: `event.sync`) | asks them for each product the shop loads; the answer is the product's `minPurchase`, `maxPurchase` and `purchaseSteps`: the storefront's quantity field and the shop's own cart follow it |
-| `woocommerce_new_order`, `woocommerce_checkout_order_created`, `woocommerce_checkout_order_processed` | a subscriber of `checkout.order.placed` (webhook) | the host reads the order again through the Admin API and fires them on a `WC_Order`; meta data and notes are the order's custom fields `wc_meta` and `wc_order_notes`, written back by `save()` |
+| `woocommerce_new_order`, `woocommerce_checkout_order_created`, `woocommerce_checkout_order_processed` | a subscriber of `checkout.order.placed` (webhook) | the host reads the order again through the Admin API and fires them on a `WC_Order`; its meta data and notes are the order's custom field named after the extension (`wc_smart_fees`: `{data, comments}`), written back by `save()` |
 | `plugins_loaded`, `init`, `woocommerce_init`, ... | the host, once per worker | fired when the host loads the extension |
 | `register_activation_hook` | the host, once per worker | run as WordPress runs it on activation; what it writes (`add_option`, `update_option`) are the extension's defaults |
 | `woocommerce_get_settings_*`, `register_setting`, its own settings form | the app's configuration | read, not run: each setting (`checkbox`, `number`, `text`, `select`, ...) becomes a field of `config.xml`, and `get_option()` answers from the shop's configuration, a checkbox as `'yes'`/`'no'`. An option of its own shape (an array its settings page writes) is set by its WordPress name in the field *Further WordPress options (JSON)* |
@@ -734,7 +738,7 @@ as the thirteenth app of the shop above, next to the twelve:
 | One product of 19.99 in the cart (below the threshold of 50) | the line item "Small order fee (free from €50.00)", 5.89: the fee of 4.95 plus 19 % tax, in the Store API and on the storefront's cart page |
 | Three of them (59.97) | no fee |
 | Eleven of them (limit 10) | the error "You can order at most 10 of Variant product." on the cart page, the order blocked |
-| An order with the fee | the order has the fee line, `wc_meta._wcsf_fee_paid = 4.95` and the note "Small order fee of €4.95 charged." |
+| An order with the fee | the order has the fee line, the meta `_wcsf_fee_paid = 4.95` and the note "Small order fee of €4.95 charged." in its order data |
 
 The twelve apps' cart is unchanged with it (481.09). The runtime's own tests run without a shop
 (`php zx/wpkit/tests/runtime.php`, 32 checks): hooks by priority with their argument counts, filters,
@@ -765,10 +769,10 @@ where each part can act in a shop, and writes the Shopware plugin that carries i
 
 ```
 magento module  ──zx magento──▶  bridge plugin  ──zx host──▶  host + app  ──▶  the shop, through the bus
-                                 magento/module/        the module, byte for byte
-                                 magento/runtime/       Magento's object manager, events, config, quote, order (zx/mgkit)
-                                 magento/mg-config.json what its XML says: di, events, totals, fields, defaults
-                                 src/Bridge/            Totals, QuoteCheck, OrderPlaced: they run its code
+                                 port/magento/<Vendor_Module>/  the module, byte for byte; port.json: what its XML says
+                                 port/magento/runtime/  Magento's object manager, events, config, quote, order, sales rules, tax (zx/mgkit)
+                                 port/kit/, port/ports.json  the port contract every platform shares (see below)
+                                 src/Bridge/            Totals, Check, OrderPlaced: the contract's services
                                  src/Resources/config/  config.xml from system.xml, services.xml
 ```
 
@@ -781,7 +785,7 @@ or a repository with one inside); `zx magento` writes the bridge, to read it. Wh
 | observers of `checkout_submit_before`, `sales_model_service_quote_submit_before` | a cart validator (bus: `service.tagged`) | runs them on the quote; an exception (`LocalizedException` or any other) is an error of the cart with the module's message: the order is blocked |
 | plugins on `Magento\Payment\Model\MethodList`, observers of `payment_method_is_active` | the same validator | the shop's payment methods as Magento's (`cashondelivery`, `banktransfer`, `checkmo`, else the technical name); a method the module removes is refused (`payment-method-blocked`) |
 | plugins on `Magento\Shipping\Model\Rate\Result` | the same validator | the shop's shipping methods as rates (`carrier_method` from the technical name, the cart's price); a rate the module removes is a refused method (`shipping-method-blocked`) |
-| observers of the placed order: `sales_order_place_before/after`, `sales_order_save_after`, `sales_order_save_commit_after`, `sales_model_service_quote_submit_success`, `checkout_submit_all_after`, ... | a subscriber of `checkout.order.placed` (webhook) | the host reads the order and fires them on Magento's order and its quote; what they set on the order and the comments they add are the order's custom field `mg_<module>` (`{data, comments}`), one per module, so that several modules' webhooks do not write over each other. An exception is too late here and is noted as a comment |
+| observers of the placed order: `sales_order_place_before/after`, `sales_order_save_after`, `sales_order_save_commit_after`, `sales_model_service_quote_submit_success`, `checkout_submit_all_after`, ... | a subscriber of `checkout.order.placed` (webhook) | the host reads the order and fires them on Magento's order and its quote; what they set on the order and the comments they add are the order's custom field named after the module (`bold_ordercomment`: `{data, comments}`), one per module, so that several modules' webhooks do not write over each other. An exception is too late here and is noted as a comment |
 | `system.xml` with `config.xml`'s defaults | the app's configuration | switches, numbers, texts, selects with their options, secrets; a list of payment methods, shipping methods, countries or customer groups selects the shop's own and is read back as Magento's codes; a table (`ArraySerialized`) is JSON. `ScopeConfigInterface` answers from it, any other path from the field *Magento: further configuration* (JSON, path to value), then from `config.xml` |
 | `di.xml`: preferences, arguments, virtual types, plugins on its own classes or the runtime's | the host | Magento's object manager: shared instances for one request, generated factories, proxies and extension attributes, around, before and after plugins in `sortOrder` |
 | controllers and routes, layouts, templates and UI components, admin pages and ACL, cron, the web API, `db_schema.xml` and setup scripts, catalog price rendering, invoices and credit memos | not carried | named with the reason in the report; a module with nothing else is written as an app of its settings, what it does in Magento listed in `Resources/zx-port.json` |
@@ -804,15 +808,15 @@ lab's host container. 14 have code with a place in the shop and run in a host ea
 
 | Module (licence) | Carried | In the lab shop |
 |---|---|---|
-| JosephLeedy Custom Fees 1.0.0 (OSL-3.0), 93 PHP files | totals collector, order observers | its fee table as JSON, a fixed handling fee of 2.50 and an eco fee of 3 %: the lines *Handling fee* 2.50 and *Eco fee (3%)* 0.50 (3 % of Magento's net subtotal, 16.80) in the cart and on order 10042, 1.51 on three products. Its tax collector needs Magento's tax engine: skipped and noted |
+| JosephLeedy Custom Fees 1.0.0 (OSL-3.0), 93 PHP files | totals collector, order observers | its fee table as JSON, a fixed handling fee of 2.50 and an eco fee of 3 %: the lines *Handling fee* 2.50 and *Eco fee (3%)* 0.50 (3 % of Magento's net subtotal, 16.80) in the cart and on order 10042, 1.51 on three products. Its tax collector needed Magento's tax calculation and was skipped; since then it taxes its fee: 2.50 net is a line of 2.98 with 19 % ([the port](#one-schema-for-every-platform-the-port)) |
 | Mageprince Payment Fee 2.1.9 (GPL-3.0 in composer.json, a vendor licence in the files) | totals collector, order observers | fees per method as JSON: *Payment Fee* 3.50 with cash on delivery, 1.00 with prepayment, none with invoice |
 | Mageprince Extra Fee 3.1.0 (same) | totals collector, order observers | *Extra Fee* 10.00 on every cart (its default), 7.50 as configured; on order 10041 |
 | SwiftOtter Shipping Surcharge 2.1.1 (no licence) | totals collector, `sales_model_service_quote_submit_success` | the product's custom field `shipping_surcharge` = 1.25: *Shipping Surcharge* 1.25 for one, 3.75 for three; order 10049 with the line 2.50 and `shipping_surcharge: 2.5` written by its order observer |
 | LCB Shipping Method Filter 1.0.5 (OSL-3.0) | plugin on `Rate\Result` | Express at most 2 kg: 0.5 kg in the cart, Express offered; 2.5 kg, Express chosen: `shipping-method-blocked` |
 | MageKey Customer Restriction 2.1.4 (MIT) | `checkout_submit_before` | e-mail rule *deny* `@example\.com$`: a guest order with such an address is refused with *This action is currently restricted* |
-| Bold Order Comment 0.0.1 (MIT), Risecommerce Order Comments 1.0.1 (OSL-3.0), SR Delivery Date 2.0.3 (OSL-3.0) | `sales_model_service_quote_submit_before` | they run on every order and copy fields of Magento's checkout onto it; the shop's checkout does not ask for them, so they arrive empty (`mg_bold_ordercomment: {bold_order_comment: null}`). SR's check only rejects a malformed date |
+| Bold Order Comment 0.0.1 (MIT), Risecommerce Order Comments 1.0.1 (OSL-3.0), SR Delivery Date 2.0.3 (OSL-3.0) | `sales_model_service_quote_submit_before` | they run on every order and copy fields of Magento's checkout onto it; the shop's checkout did not ask for them, so they arrived empty. Since then Bold's and Risecommerce's field is the customer's comment of the shop's checkout (on the order: `bold_ordercomment: {bold_order_comment: "Please ring twice"}`), and SR's delivery date and comment are checkout fields, custom fields of the order. SR's check only rejects a malformed date |
 | Panth Advanced Cart 1.0.18 (MIT), Phpro Sales State Events 1.0.1 (MIT) | order observers | run on every order: Panth copies a note the shop's cart does not have, Phpro dispatches its own events when state or status change; nothing to write |
-| C4B Free Product 1.0.0 (OSL-3.0) | `sales_quote_collect_totals_before` | resets gift items before the totals; the gifts come from a cart price rule's action, which is not carried: no effect |
+| C4B Free Product 1.0.0 (OSL-3.0) | `sales_quote_collect_totals_before` | resets gift items before the totals; the gifts come from a cart price rule's action, which was not carried. Since then cart price rules and their actions are: its rule adds the free product, a line of the shop's product at 0 |
 | Faonni Shipping Tweaks 2.4.1 (OSL-3.0) | plugin on `Rate\Result` | hides the other rates when a free one exists; the lab has no free shipping method, so nothing to hide |
 | Beecom Payment Restriction 0.1.1 (MIT) | plugin on `MethodList` | needs `Beecom\Core`, a package not in the module: its plugin is not loaded and noted; the app installs and does nothing |
 
@@ -823,7 +827,11 @@ comsolit Rappenrunden, Deved Disable Registration, EcomHouse Free Shipping Goal 
 Lillik Price Decimal, MagePal Custom Shipping Rate and Guest to Customer, MageSuite Shipping Addons,
 mediarox Checkout Placeholder, Team23 Restrict Zip Codes. Each is an app of its settings, installed
 and active, and its report says what it does in Magento and why that is not carried (for example
-a plugin on `PriceCurrency`: the shop rounds and shows prices itself).
+a plugin on `PriceCurrency`: the shop rounds and shows prices itself). Since then two of them run
+as code: Team23 reads its postcode list from its own XML file and leaves listed postcodes no
+shipping and only the payment methods it allows; Deploy eCommerce checks the body of Magento's
+REST checkout call, which the runtime now gives the address plugins, and refuses an address with
+template code (*This request is not permitted.*).
 
 What a call costs, from the shop's bus log (calls that reached the host, median): 5.9 to 11.4 ms
 per call, of it 2.3 to 2.7 ms in the host and 0.2 to 0.6 ms in the module's own PHP; of 1,550 to
@@ -835,13 +843,115 @@ order webhooks of several Magento apps writing over each other's custom field, a
 custom fields, which the shop keeps in a stored cart only for its rules: a module that reads product
 attributes gets them from the product repository, cached five minutes per product.
 
+**Since then** (each through the [port](#one-schema-for-every-platform-the-port), so for WooCommerce
+the same): **cart price rules with their actions.** Magento keeps a merchant's rules in its database;
+here they are the field *Magento: cart price rules* (JSON, Magento's `salesrule` columns with the
+rule editor's condition tree) of the module that adds an action (`discountRules` of
+`CalculatorFactory`, validators of `Validator\Pool`). `by_percent`, `by_fixed` and `cart_fixed` are
+built in; a module's own action runs as in Magento, C4B's free product among them: its gift is a
+line of the shop's product of that number at 0. **A tax calculation**: `TaxCalculationInterface`
+and `CommonTaxCollector` for collectors that tax their own amounts (JosephLeedy's fee tax): the
+rate of a tax class is the setting `zx/tax/class/<id>`, else the rate of the cart's goods.
+**Checkout fields**: an attribute a module adds to the quote and order (`db_schema.xml`, setup
+scripts) is either the customer's comment of the shop's checkout (Bold, Risecommerce) or a custom
+field of the order (SR's delivery date). **A module's own XML configuration** (`Config\Data` with
+its reader, Team23's list of postcodes). **Magento's REST checkout call** for plugins on the
+address services: they run in the area `webapi_rest` with the call's body (addresses, e-mail,
+payment), as Deploy eCommerce expects; an HTTP error they throw blocks the order.
+
 What it is not yet: 29 modules ran, and the runtime covers what they and modules of their kind
-call, not Magento. Not carried: Magento's tax engine, cart price rules and their actions,
-checkout fields of its own (delivery dates, comments), invoices, credit memos and shipments, admin
-pages, layouts, templates and UI components, cron, the web API, the module's own tables and EAV
-attributes (a product attribute is the product's custom field of the same name). Six modules name a
-vendor core package that is not in them. A module's settings are set in the shop; a table of rows
-as JSON. Order observers run after the order is placed and cannot stop it, as in WooCommerce.
+call, not Magento. Not carried: Magento's tax engine with its rules, zones and rates (a tax class
+has one rate, as above), the shop's checkout asking for a module's field (the field is the
+order's custom field; the storefront has no input for it), stock for a gift, invoices, credit
+memos and shipments, admin pages, layouts, templates and UI components, cron, the web API, the
+module's own tables and EAV attributes (a product attribute is the product's custom field of the
+same name). Six modules name a vendor core package that is not in them. A module's settings are
+set in the shop; a table of rows as JSON. Order observers run after the order is placed and cannot
+stop it, as in WooCommerce.
+
+### One schema for every platform: the port
+
+WooCommerce and Magento are two platforms; the next is meant to be a third adapter, not a third
+bridge. Every carried extension is described in **one schema** (`transcend.port/1`, `zx/port.py`)
+and runs against **one contract** (`zx/portkit`), whatever it was written for:
+
+```
+zx describe <any extension>         the descriptor: platform, id, places, hooks, settings,
+                                    checkout fields, what is not carried and why
+zx bundle <a> <b> <c> -o out        extensions of any platforms as one Shopware plugin:
+                                    one runtime per platform, one host, one app
+```
+
+**The places** are the shop's, named once: `cart.totals` (lines of the cart), `cart.check`
+(errors that block the order), `cart.payment` and `cart.shipping` (methods a cart refuses),
+`product.quantity` (minimum, maximum, steps), `order.placed` (data and notes on the order),
+`checkout.fields` (values the order carries), `settings`. A WooCommerce fee and a Magento totals
+collector are both `cart.totals`; `woocommerce_check_cart_items` and `checkout_submit_before` are
+both `cart.check`. A Shopware plugin or app is described in the same schema from its capability
+graph (`zx describe` on a Shopware plugin), with the places only Shopware has (`storefront.route`,
+`storefront.template`, `admin`, `api`, `flow.action`, ...) named as such.
+
+**The contract.** A platform's runtime implements `Zx\Port\Platform`: `cart()`, `check()`,
+`product()`, `order()`, each taking one neutral request (the shop's cart, customer, addresses,
+methods, totals, the order's checkout fields; built by `Zx\Port\Shop`) and answering one neutral
+result (lines with a net amount and a tax of `goods`, `none` or a rate; messages; the methods left;
+purchase limits; data per extension for the order). The Shopware side (`Zx\Port\Bridge`: Totals,
+Check, Quantity, OrderPlaced) is the same for every platform. Adding a platform is an adapter in
+`zx/platforms.py` (`detect`, `descriptor`, `extension`, `kit`) and a runtime of its API that
+implements `Platform`; neither the bridge nor the bus changes. What the contract carries is
+checked without a shop: `php zx/portkit/tests/ports.php <plugin> <settings.json>` runs every
+platform of a bundle on a small and a large cart.
+
+**A bundle** is one plugin and one host for many extensions, of one platform or several. Each
+extension keeps its own settings, prefixed in the app's configuration (`x1…`, `x2…`), and a switch
+of its own (`x1Active`): switched off, its code takes no part, the others' does. Each writes its
+own order data (a custom field of the order named after it, `{data, comments}`); checkout fields are custom fields
+`zx_checkout_<plugin>__<key>` of the set `zx_checkout_<plugin>`, created when the app is installed.
+
+**Idle hosts.** `zx serve --idle=S` (or `ZX_IDLE=S`) links the host on the first request and ends its
+workers after S seconds without one; the next request links again (about 0.2 to 0.5 s). A lab
+installs with it when `ZX_LAB_IDLE` is set. With a bundle, one listening process stands in for
+many extensions, and none uses memory while no shop asks.
+
+**A product's custom fields** reach every runtime the same way (`attributes` of an item): the
+shop's stored cart keeps them only for its rules, so the contract reads them from the product
+repository, cached per product.
+
+**In the lab**: `python3 tools/port_lab.py <extensions...> --name X --settings s.json --order` builds
+the bundle, installs it with its host, sets each extension's settings (a Magento path is mapped to
+its field), fills carts through the Store API and places an order, and prints one JSON line per
+step. The extensions' code runs only in the host container.
+
+What the lab showed (10 Dec 2026, a Shopware 6.7.16 lab shop with other apps installed):
+
+| Bundle | What ran | Result in the shop |
+| --- | --- | --- |
+| 7 downloaded Magento modules as one plugin (`x1` to `x7`) | Bold, Risecommerce, SR Delivery Date, C4B Free Product, JosephLeedy Custom Fees, Team23 Restrict Zip Codes, DeployEcommerce Trojan Order Prevent | installed and active, one host; at 6 items (over 100) C4B's rule adds the gift, a line of the shop's product at 0; JosephLeedy's handling fee 2.50 net is a line of 2.98 with 19 % tax; the order carries the customer's comment in Bold's and Risecommerce's order data and SR's delivery date and comment as checkout fields |
+| the same, through the contract in the host container | Team23 with its own `restrict_zip_codes.xml` | postcode 26465 (on its list): no shipping method, and of the payment methods only paid in advance (Magento's bank transfer, as set); postcode 48624: everything |
+| WooCommerce and Magento in one plugin | wc-smart-fees, Acme_MinimumOrder, Acme_GiftRule (the test fixtures) | the WooCommerce fee, the Magento collector's surcharge and the rule's 10 % in one cart; at 6 items the rule's gift and gift wrap; the WooCommerce extension's order hook sees the other extensions' charges as fees and their discounts as discounts |
+
+The lab found these, each fixed and covered by a test where it could be: setting names Shopware's
+`config.xsd` refuses (`x1_active`, now `x1Active`), a bundle taken for a Magento module, hooks of
+methods a bridge class inherits, three missing rights (`product:read`,
+`shipping_method_price:read`, `order:update`), calls to `parent::` not followed, a gift line the
+bus refused as a good, Magento constants and classes the modules use (`CartItemInterface`, the
+rule `Validator`, `Config\Data`, `Module\Dir`, `BooleanUtils`, `array_first`), a fee's tax not
+attributed to its line and a rate of 19.2 instead of 19, the address of shipping rates without its
+country, and a WooCommerce order that counted another platform's discount as a fee. One module
+still notes a failure: JosephLeedy's discount on fees reads `Discount::COLLECTOR_TYPE_CODE`, a
+constant of Magento's own discount collector, which is not carried; its fees are not affected.
+SR's own order data stays empty in the lab: the shop's checkout has no input for its field, so
+the lab writes the field after the order.
+
+The lab also showed why idle hosts matter: twelve hosts of earlier runs with four workers each
+filled the host container's memory (5.2 GB, swap full) and slowed the shop's console to minutes;
+with one worker each, all hosts together need 1.25 GB.
+
+What "complete" can and cannot mean here: a platform is not its API. What a runtime offers is what
+the extensions of its kind call, read from them and tested on them; a class or function it lacks
+is named before anything runs and fails where it is called, and every extension's descriptor lists
+what of it is not carried (`notCarried`), with the reason. Templates, admin pages, a platform's own
+database and its checkout UI stay with the platform.
 
 ### What the shop can rely on
 
@@ -2288,11 +2398,16 @@ the view as in the screenshot above.
 
 ## Not done
 
-- **Magento 2: the runtime covers what 29 modules call, not Magento.** Its tax engine, cart price
-  rules and their actions, checkout fields of its own, invoices, admin pages, templates, cron, the
-  web API and the module's own tables are not carried ([details](#magento-2-modules-in-the-same-format)).
-  Of 29 modules 14 run code; the others are apps of their settings. In the lab the 14 bridges were
-  switched on together for the tests and switched off afterwards (the host container's memory).
+- **Magento 2: the runtime covers what 29 modules call, not Magento.** Cart price rules with their
+  actions and a tax rate per tax class are carried; Magento's tax engine with its rules and zones,
+  an input in the shop's checkout for a module's field, stock for a gift, invoices, admin pages,
+  templates, cron, the web API and the module's own tables are not
+  ([details](#magento-2-modules-in-the-same-format)). Of 29 modules 16 run code; the others are
+  apps of their settings. In the lab the 14 bridges of the first run were switched on together for
+  the tests and switched off afterwards (the host container's memory).
+- **One schema, two platforms beside Shopware.** The port is built so that a third platform is an
+  adapter and a runtime ([the port](#one-schema-for-every-platform-the-port)); no third one was
+  written, so that claim is the design's, not a measurement.
 - **The studio's agent button was built against the documented interfaces, not run here**: every
   run costs tokens, so it runs only when someone clicks it. Its JSON contract and its prompt are tested.
 - **Load profiles measure the lab** on a laptop that runs other work too: they compare runs on the

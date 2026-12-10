@@ -52,7 +52,7 @@ function is_user_logged_in() { return Wp::$customer !== null && Wp::$customer->g
 function get_current_user_id() { return Wp::$customer !== null ? Wp::$customer->get_id() : 0; }
 function current_user_can($capability, ...$args) { return false; }
 function WC() { return WooCommerce::instance(); }
-function wc_add_notice($message, $notice_type = 'success', $data = []) { Wp::$notices[] = ['message' => (string) $message, 'type' => (string) $notice_type]; }
+function wc_add_notice($message, $notice_type = 'success', $data = []) { Wp::$notices[] = ['message' => (string) $message, 'type' => (string) $notice_type, 'plugin' => Wp::owner()]; }
 function wc_has_notice($message, $notice_type = 'success') { foreach (Wp::$notices as $n) { if ($n['message'] === $message && $n['type'] === $notice_type) { return true; } } return false; }
 function wc_notice_count($notice_type = '') { return count(array_filter(Wp::$notices, static fn ($n) => $notice_type === '' || $n['type'] === $notice_type)); }
 function wc_clear_notices() { Wp::$notices = []; }
@@ -70,7 +70,22 @@ function load_plugin_textdomain($domain, $deprecated = false, $path = false) { r
 
 // -- text: translation is the msgid (the extension's .mo files are not read) ----------------------------
 
-function __($text, $domain = 'default') { return apply_filters('gettext', (string) $text, (string) $text, $domain); }
+if (!function_exists('__')) {
+    function __(...$args)
+    {
+        // WordPress and Magento both name their translation __(): one process may carry both (a bundle of the port).
+        // A WordPress extension's code (its callbacks, its loading) gets WordPress's, a Magento module's gets Magento's.
+        $text = array_shift($args);
+        $wordpress = \class_exists('Zx\\Wp\\Wp', false) && (!\class_exists('Zx\\Mg\\Mg', false) || \Zx\Wp\Wp::owner() !== null);
+        if ($wordpress) {
+            $domain = (string) ($args[0] ?? 'default');
+
+            return apply_filters('gettext', (string) $text, (string) $text, $domain);
+        }
+
+        return new \Magento\Framework\Phrase((string) $text, isset($args[0]) && \is_array($args[0]) ? $args[0] : $args);
+    }
+}
 function _x($text, $context, $domain = 'default') { return __($text, $domain); }
 function _n($single, $plural, $number, $domain = 'default') { return (int) $number === 1 ? __($single, $domain) : __($plural, $domain); }
 function _nx($single, $plural, $number, $context, $domain = 'default') { return _n($single, $plural, $number, $domain); }

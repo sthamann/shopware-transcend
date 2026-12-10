@@ -56,6 +56,27 @@ final class Wp
     /** @var string the extension's main file, relative to wordpress/plugin/ (as WordPress names a plugin) */
     public static string $basename = '';
 
+    /** @var list<string> every extension loaded, by its basename (one WordPress with several plugins) */
+    public static array $plugins = [];
+
+    /** @var array<string, bool>|null the extensions switched on for this request, by basename (null: all) */
+    public static ?array $enabled = null;
+
+    /** the one extension whose callbacks run (an order's hooks, extension by extension), or null for all */
+    public static ?string $only = null;
+
+    /** @var list<string|null> the extension of the callback running now, innermost last */
+    private static array $owners = [];
+
+    /** the extension WordPress is including (its main file, its activation) */
+    private static ?string $loading = null;
+
+    /** @var array<string, mixed> the port request (zx/portkit/Port.php) the hooks run for */
+    public static array $request = [];
+
+    /** whether the request's prices include tax */
+    public static bool $gross = true;
+
     /** @var array<string, mixed> what the extension's activation wrote: its defaults, for the worker's life */
     public static array $installed = [];
 
@@ -89,13 +110,28 @@ final class Wp
      */
     public static function boot(string $main, array $options): void
     {
+        self::bootAll([$main], $options);
+    }
+
+    /**
+     * Several extensions in one WordPress, as WordPress loads its active plugins: each main file in turn,
+     * then the actions WordPress fires while it starts, then each one's activation.
+     *
+     * @param list<string> $mains
+     * @param array<string, array{type: string, default: mixed}> $options the options of all of them
+     */
+    public static function bootAll(array $mains, array $options): void
+    {
         if (self::$booted) {
             return;
         }
         self::$booted = true;
         self::$options = $options;
-        self::$dir = \dirname($main);
-        self::$basename = basename(self::$dir) . '/' . basename($main);
+        self::$dir = \dirname($mains[0]);
+        self::$basename = basename(self::$dir) . '/' . basename($mains[0]);
+        foreach ($mains as $main) {
+            self::$plugins[] = basename(\dirname($main)) . '/' . basename($main);
+        }
         self::constants();
         require_once __DIR__ . '/functions.php';
         require_once __DIR__ . '/wordpress.php';
@@ -105,9 +141,16 @@ final class Wp
         if (is_file(__DIR__ . '/missing.php')) {
             require_once __DIR__ . '/missing.php';
         }
-        (static function (string $file): void {
-            require_once $file;
-        })($main);
+        foreach ($mains as $i => $main) {
+            self::$loading = self::$plugins[$i];
+            try {
+                (static function (string $file): void {
+                    require_once $file;
+                })($main);
+            } finally {
+                self::$loading = null;
+            }
+        }
         foreach (['plugins_loaded', 'before_woocommerce_init', 'after_setup_theme', 'init', 'woocommerce_loaded', 'woocommerce_init', 'wp_loaded'] as $action) {
             do_action($action);
         }
@@ -115,10 +158,54 @@ final class Wp
         // writes; the host runs it once per worker and keeps what it writes as the extension's defaults
         self::$activating = true;
         try {
-            do_action('activate_' . self::$basename, false); // $network_wide: a single site
+            foreach (self::$plugins as $basename) {
+                do_action('activate_' . $basename, false); // $network_wide: a single site
+            }
         } finally {
             self::$activating = false;
         }
+    }
+
+    /** The extension whose code runs now: the callback's, else the one being included. */
+    public static function owner(): ?string
+    {
+        return self::$owners !== [] ? end(self::$owners) : self::$loading;
+    }
+
+    /** Whether an extension's callbacks take part in this request. */
+    public static function takesPart(?string $plugin): bool
+    {
+        if ($plugin === null) {
+            return true;
+        }
+        if (self::$only !== null && $plugin !== self::$only) {
+            return false;
+        }
+
+        return self::$enabled === null || !empty(self::$enabled[$plugin]);
+    }
+
+    /** A payment method of the request as WooCommerce's gateway id: cash on delivery and prepayment by WooCommerce's own. */
+    public static function gatewayId(array $method): string
+    {
+        $technical = (string) ($method['technicalName'] ?? '');
+
+        return match ($technical) {
+            'payment_cashpayment' => 'cod',
+            'payment_prepayment' => 'bacs',
+            'payment_invoicepayment' => 'cheque',
+            '' => (string) ($method['id'] ?? ''),
+            default => (string) preg_replace('/^payment_/', '', $technical),
+        };
+    }
+
+    /** A shipping method of the request as WooCommerce's rate id (method_id:instance_id). */
+    public static function rateId(array $method): string
+    {
+        $technical = (string) ($method['technicalName'] ?? '');
+        $id = $technical !== '' ? (string) preg_replace('/^shipping_/', '', $technical) : (string) ($method['id'] ?? '');
+
+        return $id . ':' . self::id((string) ($method['id'] ?? ''));
     }
 
     /** The constants WordPress and WooCommerce define before a plugin loads. */
@@ -161,13 +248,15 @@ final class Wp
         return (string) ($_SERVER['APP_SECRET'] ?? getenv('APP_SECRET') ?: 'zx-wp');
     }
 
-    /** The plugins WordPress would list: WooCommerce and the extension. @return array<string, array<string, string>> */
+    /** The plugins WordPress would list: WooCommerce and the extensions. @return array<string, array<string, string>> */
     public static function plugins(): array
     {
-        return [
-            'woocommerce/woocommerce.php' => ['Name' => 'WooCommerce', 'Version' => WC_VERSION, 'TextDomain' => 'woocommerce'],
-            self::$basename => get_plugin_data(self::$dir . '/' . basename(self::$basename)),
-        ];
+        $out = ['woocommerce/woocommerce.php' => ['Name' => 'WooCommerce', 'Version' => WC_VERSION, 'TextDomain' => 'woocommerce']];
+        foreach (self::$plugins ?: [self::$basename] as $basename) {
+            $out[$basename] = get_plugin_data(\dirname(self::$dir) . '/' . $basename);
+        }
+
+        return $out;
     }
 
     /** WooCommerce's dependency container, for what an extension asks of it: nothing is registered there. */
@@ -221,7 +310,7 @@ final class Wp
 
     public static function add(string $hook, mixed $callback, int $priority, int $args): void
     {
-        self::$hooks[$hook][$priority][] = [$callback, $args];
+        self::$hooks[$hook][$priority][] = [$callback, $args, self::owner()];
     }
 
     public static function remove(string $hook, mixed $callback, int $priority): bool
@@ -249,11 +338,19 @@ final class Wp
         self::$current[] = $hook;
         try {
             foreach (self::$hooks[$hook] as $callbacks) {
-                foreach ($callbacks as [$callback, $accepted]) {
+                foreach ($callbacks as [$callback, $accepted, $owner]) {
+                    if (!self::takesPart($owner)) {
+                        continue; // an extension of the bundle the merchant switched off, or not the one asked now
+                    }
                     if ($filter) {
                         $args[0] = $value;
                     }
-                    $result = \call_user_func_array($callback, \array_slice($args, 0, max(0, $accepted)));
+                    self::$owners[] = $owner;
+                    try {
+                        $result = \call_user_func_array($callback, \array_slice($args, 0, max(0, $accepted)));
+                    } finally {
+                        array_pop(self::$owners);
+                    }
                     if ($filter) {
                         $value = $result;
                     }
@@ -310,7 +407,7 @@ final class Wp
     private static function core(string $name): mixed
     {
         return match ($name) {
-            'active_plugins' => ['woocommerce/woocommerce.php', self::$basename],
+            'active_plugins' => array_merge(['woocommerce/woocommerce.php'], self::$plugins ?: [self::$basename]),
             'siteurl', 'home' => rtrim(self::$site, '/'),
             'blog_charset' => 'UTF-8',
             'WPLANG' => self::$locale,

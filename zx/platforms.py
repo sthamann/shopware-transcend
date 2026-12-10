@@ -38,6 +38,22 @@ class Platform(object):
     def to_shopware(self, files, name):
         return name, files
 
+    def descriptor(self, files, name):
+        """The package in the port schema (zx/port.py, transcend.port/1): its places, hooks and what is not carried."""
+        from . import port
+        _, sw = self.to_shopware(files, name)
+        m = port.manifest(sw)
+        if m:
+            return [json.loads(sw["port/%s/descriptor.json" % e["dir"]]) for e in m["extensions"]][0]
+        from .decompile import decompile
+        return port.shopware_descriptor(decompile(sw, name, ""))
+
+    def extension(self, files, name):
+        """The package as an extension of a port bridge (zx/port.py), if its code runs on a runtime of its own API."""
+        raise NotImplementedError("%s runs natively in the shop: it is no extension of a port bridge" % self.label)
+
+    kit = None   # callable(extensions) -> the runtime's files under port/, for a platform with a runtime of its own
+
     def describe(self):
         return {"key": self.key, "label": self.label, "language": self.language, "carriesCode": self.carries_code,
                 "runtime": self.runtime}
@@ -89,6 +105,15 @@ class WooCommerce(Platform):
         name, files, _ = woo.bridge(files, name)
         return name, files
 
+    def extension(self, files, name):
+        from . import woo
+        return woo.extension(files, name)
+
+    @staticmethod
+    def kit(exts):
+        from . import woo
+        return woo.kit(exts)
+
 
 class Magento(Platform):
     """Magento 2 modules: registration.php and etc/module.xml. Carried by a bridge plugin (zx/magento.py) with a
@@ -114,6 +139,15 @@ class Magento(Platform):
         name, files, _ = magento.bridge(files, name)
         return name, files
 
+    def extension(self, files, name):
+        from . import magento
+        return magento.extension(files, name)
+
+    @staticmethod
+    def kit(exts):
+        from . import magento
+        return magento.kit(exts)
+
 
 REGISTRY = [WooCommerce(), Magento(), ShopwareApp(), ShopwarePlugin()]
 
@@ -126,6 +160,20 @@ def detect(files):
         except Exception:
             continue
     return None
+
+
+def bundle(packages, name=None, title=None):
+    """[(name, files)] of packages of any carried platform -> (name, files) of one Shopware plugin carrying all of
+    them (zx/port.py): one runtime per platform, each extension with its own switch and configuration."""
+    from . import port
+    exts, kits = [], {}
+    for pname, files in packages:
+        p = detect(files)
+        if p is None:
+            raise ValueError("%s: no platform of TRANSCEND reads it" % pname)
+        exts.append(p.extension(files, pname))
+        kits[p.key] = p.kit
+    return port.bridge(exts, name, title, kits)
 
 
 def all_platforms():

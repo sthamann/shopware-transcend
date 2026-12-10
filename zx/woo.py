@@ -32,6 +32,11 @@ PLACES = {
     "woocommerce_new_order": ("order", "fired when the shop's order is placed (checkout.order.placed)"),
     "woocommerce_checkout_order_created": ("order", "fired when the shop's order is placed (checkout.order.placed)"),
     "woocommerce_checkout_order_processed": ("order", "fired when the shop's order is placed (checkout.order.placed)"),
+    "woocommerce_checkout_create_order": ("order", "fired when the shop's order is placed, with the checkout's fields"),
+    "woocommerce_checkout_update_order_meta": ("order", "fired when the shop's order is placed, with the checkout's fields"),
+    "woocommerce_after_checkout_validation": ("check", "fired by the cart validator with the checkout's data; each error is a cart error"),
+    "woocommerce_available_payment_gateways": ("payment", "fired by the cart validator over the sales channel's payment methods: one it removes is blocked"),
+    "woocommerce_package_rates": ("shipping", "fired by the cart validator over the sales channel's shipping methods: one it removes is blocked"),
 }
 BOOT = {"plugins_loaded", "after_setup_theme", "init", "woocommerce_loaded", "woocommerce_init", "wp_loaded"}
 SETTINGS = re.compile(r"^woocommerce_(get_sections_|get_settings_|settings_tabs_array$|settings_|update_options_|admin_field_)")
@@ -43,7 +48,7 @@ NOT_CARRIED = [
     (re.compile(r"^(wp_enqueue_scripts|wp_head|wp_footer|woocommerce_(before|after)_|woocommerce_(single_product|cart|checkout|review_order|shop_loop|mini_cart)_)"), "a storefront template or asset hook; the shop renders Twig templates (not carried yet)"),
     (re.compile(r"^woocommerce_(add_to_cart_validation|update_cart_validation|add_cart_item|add_cart_item_data|get_item_data|cart_item_)"), "a cart item hook (not carried yet)"),
     (re.compile(r"^woocommerce_(product_get_|product_variation_get_|get_price|variation_prices)"), "a product price filter (not carried yet)"),
-    (re.compile(r"^woocommerce_(payment_gateways|shipping_methods|package_rates)"), "a payment or shipping method (not carried yet)"),
+    (re.compile(r"^woocommerce_(payment_gateways|shipping_methods)$"), "a payment gateway or shipping method of its own: the shop's payment and shipping methods are its own (not carried)"),
     (re.compile(r"^(rest_api_init|woocommerce_rest_|wp_ajax_)"), "a REST or AJAX endpoint (not carried yet)"),
     (re.compile(r"^woocommerce_order_status_|^woocommerce_payment_complete"), "an order status change (not carried yet)"),
 ]
@@ -455,7 +460,8 @@ def read(files):
     own = {o: options[o] for o in options if not o.startswith("woocommerce_") and o not in CORE_OPTIONS}
     return {"main": main, "header": head, "hooks": hooks, "options": own,
             "missingFunctions": missing_fn, "missingClasses": missing_cls, "optional": optional,
-            "notReached": {"hooks": unreached, "functions": not_reached}, "reach": reach.stats()}
+            "notReached": {"hooks": unreached, "functions": not_reached}, "reach": reach.stats(),
+            "definedFunctions": sorted(defined_fn)}
 
 
 _PHP_CLASSES = None
@@ -529,79 +535,65 @@ def config_xml(title, options):
             '    <card>\n        <title>%s</title>\n%s\n    </card>\n</config>\n' % (_xml(title), "\n".join(fields))).encode("utf-8")
 
 
-def bridge(files, folder=""):
-    """-> (name, files of the Shopware plugin that carries the extension, what was read)."""
+def extension(files, folder=""):
+    """-> the extension for the port bridge (zx/port.py): its files under port/, its configuration, its descriptor."""
+    from . import port
     info = read(files)
     head = info["header"]
     slug = re.sub(r"[^A-Za-z0-9_-]", "-", folder) if folder else os.path.splitext(info["main"])[0]
-    name = "Woo" + studly(slug)
-    ns = "Woo\\" + studly(slug)
-    title = head.get("Plugin Name") or name
-    places = {h["place"] for h in info["hooks"] if h["carried"]}
-    hooked = {h["hook"] for h in info["hooks"] if h["carried"]}
+    info["slug"] = slug
+    title = head.get("Plugin Name") or "Woo" + studly(slug)
+    options = {oid: dict(spec, config=camel(oid)) for oid, spec in info["options"].items()}
     out = {}
-    # a WordPress install's layout: the extension where WordPress keeps it, its runtime beside
+    # a WordPress install's layout: the extension where WordPress keeps it, the runtime beside it (one for all of a bundle)
     for path, data in files.items():
         out["wordpress/wp-content/plugins/%s/%s" % (slug, path)] = data
-    for kit in RUNTIME:
-        with open(os.path.join(KIT, kit), "rb") as fh:
-            out["wordpress/runtime/" + kit] = fh.read()
+    d = "woo/" + slug
+    conf = {"main": "../../wordpress/wp-content/plugins/%s/%s" % (slug, info["main"]), "options": options}
+    out[d + "/port.json"] = (json.dumps(conf, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
+    out[d + "/report.json"] = (json.dumps(info, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
+    hooks = [{"name": h["hook"], "kind": h["kind"], "place": h["place"], "note": h["note"], "at": h["at"]} for h in info["hooks"] if h["carried"]]
+    not_carried = [{"kind": "hook", "name": h["hook"], "at": h["at"], "why": h["note"]} for h in info["hooks"] if not h["carried"]]
+    from .platforms import WooCommerce
+    desc = port.descriptor("woocommerce", slug, title, head.get("Version"), hooks, not_carried, WooCommerce().surfaces(files))
+    carries = any(p not in ("settings",) for p in desc["places"])
+    return {"id": slug, "platform": "woocommerce", "platform_label": "a WooCommerce extension", "name": "Woo" + studly(slug),
+            "ns": "Woo\\" + studly(slug), "title": title, "version": head.get("Version"), "license": head.get("License"),
+            "description": head.get("Description") or title, "package": "zx-woo/" + slug.lower(),
+            "origin": {"kind": "woocommerce-plugin", "main": info["main"], "version": head.get("Version")},
+            "dir": d, "files": out, "descriptor": desc, "report": "report.json", "info": info,
+            "runtime": {"class": "Zx\\Wp\\Port", "file": "wordpress/runtime/Port.php"} if carries else None,
+            "configXml": config_xml(title, options)}
+
+
+def kit(exts):
+    """The WordPress runtime of a bridge, once for all of its WooCommerce extensions."""
+    out = {}
+    for f in RUNTIME + ("Port.php",):
+        with open(os.path.join(KIT, f), "rb") as fh:
+            out["wordpress/runtime/" + f] = fh.read()
     for stub in ABSPATH_FILES:
         out["wordpress/" + stub] = ("<?php\n// WordPress's %s: what an extension uses of it is in wordpress/runtime/wordpress.php\n" % stub).encode("utf-8")
-    out["wordpress/runtime/missing.php"] = missing_php(info)
-    info["slug"] = slug
-    options = {oid: dict(spec, config=camel(oid)) for oid, spec in info["options"].items()}
-    out["wordpress/options.json"] = (json.dumps(options, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
-    out["wordpress/zx-woo.json"] = (json.dumps(info, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
-    out["composer.json"] = (json.dumps({
-        "name": "zx-woo/" + slug.lower(),
-        "description": (head.get("Description") or title)[:240],
-        "version": head.get("Version", "1.0.0"),
-        "type": "shopware-platform-plugin",
-        "license": head.get("License", "proprietary"),
-        "require": {"shopware/core": "~6.6.0 || ~6.7.0"},
-        "extra": {"shopware-plugin-class": ns + "\\" + name,
-                  "label": {"en-GB": title, "de-DE": title},
-                  "zx-origin": {"kind": "woocommerce-plugin", "main": info["main"], "version": head.get("Version")}},
-        "autoload": {"psr-4": {ns + "\\": "src/"}},
-    }, indent=4, ensure_ascii=False) + "\n").encode("utf-8")
-    out["src/%s.php" % name] = ("<?php declare(strict_types=1);\n\nnamespace %s;\n\nuse Shopware\\Core\\Framework\\Plugin;\n\n"
-                                "/**\n * %s, a WooCommerce extension, carried by `zx woo`: its own PHP is in wordpress/wp-content/plugins/.\n */\n"
-                                "class %s extends Plugin\n{\n}\n" % (ns, title.replace("*/", ""), name)).encode("utf-8")
-    out["src/Bridge/Woo.php"] = _woo_php(ns, name, slug + "/" + info["main"])
-    services = []
-    if "cart" in places:
-        out["src/Bridge/FeeProcessor.php"] = _fee_php(ns, [h["hook"] for h in info["hooks"] if h["place"] == "cart"])
-        services.append('        <service id="%s\\Bridge\\FeeProcessor">\n'
-                        '            <argument type="service" id="Shopware\\Core\\System\\SystemConfig\\SystemConfigService"/>\n'
-                        '            <argument type="service" id="Shopware\\Core\\Checkout\\Cart\\Price\\QuantityPriceCalculator"/>\n'
-                        '            <argument type="service" id="Shopware\\Core\\Checkout\\Cart\\Tax\\PercentageTaxRuleBuilder"/>\n'
-                        '            <tag name="shopware.cart.processor" priority="4000"/>\n        </service>' % ns)
-    if "check" in places:
-        out["src/Bridge/CartCheck.php"] = _check_php(ns, hooked)
-        services.append('        <service id="%s\\Bridge\\CartCheck">\n'
-                        '            <argument type="service" id="Shopware\\Core\\System\\SystemConfig\\SystemConfigService"/>\n'
-                        '            <tag name="shopware.cart.validator"/>\n        </service>' % ns)
-    if "order" in places:
-        out["src/Bridge/OrderPlaced.php"] = _order_php(ns, [h["hook"] for h in info["hooks"] if h["place"] == "order"])
-        services.append('        <service id="%s\\Bridge\\OrderPlaced">\n'
-                        '            <argument type="service" id="Shopware\\Core\\System\\SystemConfig\\SystemConfigService"/>\n'
-                        '            <argument type="service" id="order.repository"/>\n'
-                        '            <tag name="kernel.event_subscriber"/>\n        </service>' % ns)
-    if "quantity" in places:
-        out["src/Bridge/Quantity.php"] = _quantity_php(ns, hooked)
-        services.append('        <service id="%s\\Bridge\\Quantity">\n'
-                        '            <argument type="service" id="Shopware\\Core\\System\\SystemConfig\\SystemConfigService"/>\n'
-                        '            <tag name="kernel.event_subscriber"/>\n        </service>' % ns)
-    out["src/Resources/config/services.xml"] = ('<?xml version="1.0" ?>\n<container xmlns="http://symfony.com/schema/dic/services"\n'
-                                                '           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n'
-                                                '           xsi:schemaLocation="http://symfony.com/schema/dic/services http://symfony.com/schema/dic/services/services-1.0.xsd">\n'
-                                                '    <services>\n%s\n    </services>\n</container>\n' % "\n".join(services)).encode("utf-8")
-    out["src/Resources/config/config.xml"] = config_xml(title, options)
-    if "check" in places or "cart" in places:
-        for locale in ("en-GB", "de-DE"):
-            out["src/Resources/snippet/%s/woo-bridge.%s.json" % (locale.replace("-", "_"), locale)] = (
-                json.dumps({"checkout": {"wc-notice": "%message%"}}, indent=4) + "\n").encode("utf-8")
+    # what one extension calls and none of the bundle defines (another one's function is no gap)
+    defined = {f.lower() for e in exts for f in e["info"].get("definedFunctions", [])}
+    merged = {"missingFunctions": {}, "notReached": {"functions": {}}}
+    for e in exts:
+        for k, v in e["info"]["missingFunctions"].items():
+            if k.lower() not in defined:
+                merged["missingFunctions"].setdefault(k, v)
+        for k, v in e["info"]["notReached"]["functions"].items():
+            if k.lower() not in defined:
+                merged["notReached"]["functions"].setdefault(k, v)
+    out["wordpress/runtime/missing.php"] = missing_php(merged)
+    return out
+
+
+def bridge(files, folder=""):
+    """-> (name, files of the Shopware plugin that carries the extension, what was read)."""
+    from . import port
+    ext = extension(files, folder)
+    name, out = port.bridge([ext], kits={"woocommerce": kit})
+    info = ext["info"]
     return name, out, info
 
 
@@ -625,362 +617,6 @@ def missing_php(info):
         if re.match(r"^[A-Za-z_]\w*$", name):
             lines.append("if (!function_exists('%s')) { function %s(...$args) { \\Zx\\Wp\\Wp::unsupported('%s'); } }" % (name, name, name))
     return ("\n".join(lines) + "\n").encode("utf-8")
-
-
-def _woo_php(ns, name, main):
-    return ("""<?php declare(strict_types=1);
-
-namespace %(ns)s\\Bridge;
-
-use Shopware\\Core\\Checkout\\Cart\\Cart;
-use Shopware\\Core\\Checkout\\Cart\\Error\\Error;
-use Shopware\\Core\\Checkout\\Cart\\Error\\ErrorCollection;
-use Shopware\\Core\\Checkout\\Cart\\Error\\GenericCartError;
-use Shopware\\Core\\Checkout\\Order\\OrderEntity;
-use Shopware\\Core\\Checkout\\Payment\\PaymentMethodEntity;
-use Shopware\\Core\\System\\SalesChannel\\SalesChannelContext;
-use Shopware\\Core\\System\\SystemConfig\\SystemConfigService;
-use Zx\\Wp\\Wp;
-
-/**
- * The WooCommerce extension in wordpress/wp-content/plugins/, loaded once with the runtime in
- * wordpress/runtime/. Its options are this plugin's configuration in the shop; an option of any other
- * shape (an array the extension's own settings page writes) is set there as JSON.
- */
-final class Woo
-{
-    public static function boot(SystemConfigService $config, ?string $salesChannelId): void
-    {
-        require_once __DIR__ . '/../../wordpress/runtime/Wp.php';
-        static $options = null;
-        $options ??= (array) json_decode((string) file_get_contents(__DIR__ . '/../../wordpress/options.json'), true);
-        Wp::$config = static fn (string $option) => isset($options[$option]) ? $config->get('%(name)s.config.' . $options[$option]['config'], $salesChannelId) : null;
-        Wp::$configWrite = static function (string $option, mixed $value) use ($config, $options, $salesChannelId): void {
-            $config->set('%(name)s.config.' . $options[$option]['config'], $value, $salesChannelId);
-        };
-        $extra = json_decode((string) $config->get('%(name)s.config.wpOptions', $salesChannelId), true);
-        Wp::$extra = \\is_array($extra) ? $extra : [];
-        Wp::boot(__DIR__ . '/../../wordpress/wp-content/plugins/%(main)s', $options);
-    }
-
-    /** The request: the cart being calculated (or none), its customer, its currency, its payment and shipping method. */
-    public static function request(SystemConfigService $config, SalesChannelContext $context, ?Cart $cart): ?\\WC_Cart
-    {
-        self::boot($config, $context->getSalesChannelId());
-        $locale = $context->getLanguageInfo()->localeCode;
-        $comma = !str_starts_with($locale, 'en');
-        $payment = $context->getPaymentMethod();
-        $gateway = self::gateway($payment);
-        $shipping = $context->getShippingMethod();
-        Wp::$site = (string) ($context->getSalesChannel()->getDomains()?->first()?->getUrl() ?? '');
-        Wp::$locale = str_replace('-', '_', $locale);
-        Wp::request($cart !== null ? new \\WC_Cart($cart, $context) : null, new \\WC_Customer($context), [
-            'symbol' => $context->getCurrency()->getSymbol(),
-            'iso' => $context->getCurrency()->getIsoCode(),
-            'decimals' => $context->getItemRounding()->getDecimals(),
-            'decimal' => $comma ? ',' : '.',
-            'thousand' => $comma ? '.' : ',',
-            'position' => $comma ? 'right_space' : 'left',
-        ], [
-            'chosen_payment_method' => $gateway->id,
-            'chosen_shipping_methods' => [(string) ($shipping->getTechnicalName() ?? $shipping->getId()) . ':' . Wp::id($shipping->getId())],
-        ], [$gateway->id => $gateway]);
-
-        return Wp::$cart;
-    }
-
-    /** A payment method of the shop as WooCommerce's gateway: cash on delivery and prepayment by WooCommerce's own ids. */
-    public static function gateway(PaymentMethodEntity $method): \\WC_Payment_Gateway
-    {
-        $technical = (string) ($method->getTechnicalName() ?? '');
-        $id = match ($technical) {
-            'payment_cashpayment' => 'cod',
-            'payment_prepayment' => 'bacs',
-            '' => $method->getId(),
-            default => preg_replace('/^payment_/', '', $technical),
-        };
-        $gateway = new \\WC_Payment_Gateway($id, (string) ($method->getTranslation('name') ?? $method->getName()), $method->getId());
-        $gateway->description = (string) ($method->getTranslation('description') ?? '');
-        $gateway->chosen = true;
-
-        return $gateway;
-    }
-
-    /** The request of an order hook: the order's currency and language. */
-    public static function order(SystemConfigService $config, OrderEntity $order): void
-    {
-        self::boot($config, $order->getSalesChannelId());
-        $comma = !str_starts_with((string) ($order->getLanguage()?->getLocale()?->getCode() ?? 'en-GB'), 'en');
-        $payment = $order->getTransactions()?->last()?->getPaymentMethod();
-        $gateway = $payment !== null ? self::gateway($payment) : null;
-        Wp::request(null, null, [
-            'symbol' => $order->getCurrency()?->getSymbol() ?? '',
-            'iso' => $order->getCurrency()?->getIsoCode() ?? 'EUR',
-            'decimals' => $order->getItemRounding()?->getDecimals() ?? 2,
-            'decimal' => $comma ? ',' : '.',
-            'thousand' => $comma ? '.' : ',',
-            'position' => $comma ? 'right_space' : 'left',
-        ], $gateway !== null ? ['chosen_payment_method' => $gateway->id] : [], $gateway !== null ? [$gateway->id => $gateway] : []);
-    }
-
-    /** What the extension told the customer (wc_add_notice) as errors of the cart: an error blocks the order. */
-    public static function errors(ErrorCollection $errors): void
-    {
-        foreach (Wp::takeNotices() as $notice) {
-            $message = trim(wp_kses($notice['message'], ['strong' => [], 'b' => [], 'em' => [], 'i' => [], 'br' => []]));
-            $error = $notice['type'] === 'error';
-            $errors->add(new GenericCartError('wc-notice-' . substr(sha1($message), 0, 12), 'wc-notice', ['message' => $message],
-                $error ? Error::LEVEL_ERROR : Error::LEVEL_NOTICE, $error, false, false));
-        }
-    }
-}
-""" % {"ns": ns, "name": name, "main": main}).encode("utf-8")
-
-
-def _fee_php(ns, hooks):
-    fire = "\n".join("        do_action('%s', $cart);" % h for h in ("woocommerce_before_calculate_totals", "woocommerce_cart_calculate_fees") if h in hooks)
-    after = "        do_action('woocommerce_after_calculate_totals', $cart);\n" if "woocommerce_after_calculate_totals" in hooks else ""
-    return ("""<?php declare(strict_types=1);
-
-namespace %(ns)s\\Bridge;
-
-use Shopware\\Core\\Checkout\\Cart\\Cart;
-use Shopware\\Core\\Checkout\\Cart\\CartBehavior;
-use Shopware\\Core\\Checkout\\Cart\\CartProcessorInterface;
-use Shopware\\Core\\Checkout\\Cart\\LineItem\\CartDataCollection;
-use Shopware\\Core\\Checkout\\Cart\\LineItem\\LineItem;
-use Shopware\\Core\\Checkout\\Cart\\Price\\QuantityPriceCalculator;
-use Shopware\\Core\\Checkout\\Cart\\Price\\Struct\\CartPrice;
-use Shopware\\Core\\Checkout\\Cart\\Price\\Struct\\QuantityPriceDefinition;
-use Shopware\\Core\\Checkout\\Cart\\Tax\\PercentageTaxRuleBuilder;
-use Shopware\\Core\\Checkout\\Cart\\Tax\\Struct\\TaxRuleCollection;
-use Shopware\\Core\\System\\SalesChannel\\SalesChannelContext;
-use Shopware\\Core\\System\\SystemConfig\\SystemConfigService;
-
-/**
- * WooCommerce calculates a cart's fees on its hooks: this processor fires them on a WC_Cart over the
- * shop's cart, and each fee the extension adds (WC_Cart::add_fee) becomes a line item of type wc-fee.
- * A taxable fee is net, as in WooCommerce, and taxed like the cart's goods (in proportion to their rates).
- */
-class FeeProcessor implements CartProcessorInterface
-{
-    public const TYPE = 'wc-fee';
-
-    public function __construct(
-        private readonly SystemConfigService $config,
-        private readonly QuantityPriceCalculator $calculator,
-        private readonly PercentageTaxRuleBuilder $taxRules
-    ) {
-    }
-
-    public function process(CartDataCollection $data, Cart $original, Cart $toCalculate, SalesChannelContext $context, CartBehavior $behavior): void
-    {
-        // the fees of the last calculation are decided anew
-        foreach ($original->getLineItems()->filterType(self::TYPE) as $old) {
-            $original->getLineItems()->remove($old->getId());
-        }
-        $cart = Woo::request($this->config, $context, $toCalculate);
-%(fire)s
-        $goods = $toCalculate->getLineItems()->filterGoods()->getPrices()->sum();
-        foreach ($cart->get_fees() as $fee) {
-            $rules = $fee->taxable && $goods->getTotalPrice() > 0 ? $this->taxRules->buildRules($goods) : new TaxRuleCollection();
-            $amount = $fee->amount;
-            if ($fee->taxable && $context->getTaxState() === CartPrice::TAX_STATE_GROSS) {
-                $rate = 0.0;
-                foreach ($rules as $rule) {
-                    $rate += $rule->getTaxRate() * $rule->getPercentage() / 100;
-                }
-                $amount = round($amount * (1 + $rate / 100), $context->getItemRounding()->getDecimals());
-            }
-            $item = new LineItem('wc-fee-' . $fee->id, self::TYPE, null, 1);
-            $item->setLabel($fee->name);
-            $item->setGood(false);
-            $item->setStackable(false);
-            $item->setRemovable(false);
-            $item->setPayloadValue('taxable', $fee->taxable);
-            $definition = new QuantityPriceDefinition($amount, $rules, 1);
-            $item->setPriceDefinition($definition);
-            $item->setPrice($this->calculator->calculate($definition, $context));
-            $toCalculate->add($item);
-        }
-%(after)s        Woo::errors($toCalculate->getErrors());
-    }
-}
-""" % {"ns": ns, "fire": fire, "after": after}).encode("utf-8")
-
-
-def _check_php(ns, hooked):
-    item = next((h for h in ITEM_CHECKS if h in hooked), None)
-    if item == "woocommerce_update_cart_validation":
-        per_item = "$ok = apply_filters('woocommerce_update_cart_validation', true, $key, $values, $values['quantity']);"
-    elif item:
-        per_item = ("$ok = apply_filters('woocommerce_add_to_cart_validation', true, $values['product_id'], $values['quantity'], "
-                    "$values['variation_id'], $values['variation']);")
-    else:
-        per_item = ""
-    items = ("""        // each line as WooCommerce checks a quantity the customer sets: a false answer without a notice of its own is one
-        foreach ($cart->get_cart() as $key => $values) {
-            $before = \\count(\\Zx\\Wp\\Wp::$notices);
-            %s
-            if (!$ok && \\count(\\Zx\\Wp\\Wp::$notices) === $before) {
-                wc_add_notice(sprintf('%%s cannot be bought in this quantity.', $values['data']->get_name()), 'error');
-            }
-        }
-""" % per_item) if per_item else ""
-    check = "        do_action('woocommerce_check_cart_items');\n" if "woocommerce_check_cart_items" in hooked else ""
-    return ("""<?php declare(strict_types=1);
-
-namespace %(ns)s\\Bridge;
-
-use Shopware\\Core\\Checkout\\Cart\\Cart;
-use Shopware\\Core\\Checkout\\Cart\\CartValidatorInterface;
-use Shopware\\Core\\Checkout\\Cart\\Error\\ErrorCollection;
-use Shopware\\Core\\System\\SalesChannel\\SalesChannelContext;
-use Shopware\\Core\\System\\SystemConfig\\SystemConfigService;
-
-/**
- * WooCommerce checks a cart on its hooks (a line's quantity, then woocommerce_check_cart_items): this
- * validator fires them, and every notice the extension adds is an error of the shop's cart (an error
- * notice blocks the order, as in WooCommerce).
- */
-class CartCheck implements CartValidatorInterface
-{
-    public function __construct(private readonly SystemConfigService $config)
-    {
-    }
-
-    public function validate(Cart $shopCart, ErrorCollection $errors, SalesChannelContext $context): void
-    {
-        $cart = Woo::request($this->config, $context, $shopCart);
-%(items)s%(check)s        Woo::errors($errors);
-    }
-}
-""" % {"ns": ns, "items": items, "check": check}).encode("utf-8")
-
-
-def _quantity_php(ns, hooked):
-    def f(hook, value):
-        return "apply_filters('%s', %s, $product)" % (hook, value) if hook in hooked else value
-    classic = any(h in hooked for h in QUANTITY[:4])
-    if classic:
-        lines = """            $args = [
-                'input_value' => %(min)s,
-                'min_value' => %(min)s,
-                'max_value' => %(max)s,
-                'step' => %(step)s,
-            ];
-            $args = %(args)s;""" % {"min": f("woocommerce_quantity_input_min", "$product->get_min_purchase_quantity()"),
-                                    "max": f("woocommerce_quantity_input_max", "$product->get_max_purchase_quantity()"),
-                                    "step": f("woocommerce_quantity_input_step", "$entity->getPurchaseSteps() ?? 1"),
-                                    "args": f("woocommerce_quantity_input_args", "$args")}
-    else:
-        lines = """            $args = [
-                'min_value' => %(min)s,
-                'max_value' => %(max)s,
-                'step' => %(step)s,
-            ];""" % {"min": f("woocommerce_store_api_product_quantity_minimum", "$product->get_min_purchase_quantity()"),
-                     "max": f("woocommerce_store_api_product_quantity_maximum", "$product->get_max_purchase_quantity()"),
-                     "step": f("woocommerce_store_api_product_quantity_multiple_of", "$entity->getPurchaseSteps() ?? 1")}
-    return ("""<?php declare(strict_types=1);
-
-namespace %(ns)s\\Bridge;
-
-use Shopware\\Core\\Content\\Product\\SalesChannel\\SalesChannelProductEntity;
-use Shopware\\Core\\System\\SalesChannel\\Entity\\SalesChannelEntityLoadedEvent;
-use Shopware\\Core\\System\\SystemConfig\\SystemConfigService;
-use Symfony\\Component\\EventDispatcher\\EventSubscriberInterface;
-
-/**
- * WooCommerce asks its quantity hooks how many of a product may be bought (the quantity field, its
- * minimum, maximum and steps). This subscriber asks them when the shop loads a product, and the answer
- * is the product's minimum, maximum and steps of purchase: the storefront's quantity field and the
- * shop's own cart follow it.
- */
-class Quantity implements EventSubscriberInterface
-{
-    public function __construct(private readonly SystemConfigService $config)
-    {
-    }
-
-    public static function getSubscribedEvents(): array
-    {
-        return ['sales_channel.product.loaded' => 'onProductsLoaded'];
-    }
-
-    public function onProductsLoaded(SalesChannelEntityLoadedEvent $event): void
-    {
-        Woo::request($this->config, $event->getSalesChannelContext(), null);
-        foreach ($event->getEntities() as $entity) {
-            if (!$entity instanceof SalesChannelProductEntity) {
-                continue;
-            }
-            $product = $entity->getParentId() !== null ? new \\WC_Product_Variation($entity) : new \\WC_Product($entity);
-            \\Zx\\Wp\\Wp::$post = $product->get_id();
-%(lines)s
-            $min = max(1, (int) ($args['min_value'] ?? 1));
-            $step = max(1, (int) ($args['step'] ?? 1));
-            $max = (int) ($args['max_value'] ?? -1);
-            $entity->setMinPurchase($min);
-            $entity->setPurchaseSteps($step);
-            if ($max > 0) {
-                $entity->setMaxPurchase($max);
-                try {
-                    // the shop's own subscriber may have computed it from the stock already: the lower of both
-                    $entity->setCalculatedMaxPurchase(min($max, $entity->getCalculatedMaxPurchase()));
-                } catch (\\Error) {
-                    // not yet: the shop computes it from the maximum set here
-                }
-            }
-        }
-        \\Zx\\Wp\\Wp::$post = null;
-    }
-}
-""" % {"ns": ns, "lines": lines}).encode("utf-8")
-
-
-def _order_php(ns, hooks):
-    calls = {"woocommerce_new_order": "do_action('woocommerce_new_order', $order->get_id(), $order);",
-             "woocommerce_checkout_order_created": "do_action('woocommerce_checkout_order_created', $order);",
-             "woocommerce_checkout_order_processed": "do_action('woocommerce_checkout_order_processed', $order->get_id(), [], $order);"}
-    fire = "\n".join("        " + calls[h] for h in calls if h in hooks)
-    return ("""<?php declare(strict_types=1);
-
-namespace %(ns)s\\Bridge;
-
-use Shopware\\Core\\Checkout\\Cart\\Event\\CheckoutOrderPlacedEvent;
-use Shopware\\Core\\Framework\\DataAbstractionLayer\\EntityRepository;
-use Shopware\\Core\\System\\SystemConfig\\SystemConfigService;
-use Symfony\\Component\\EventDispatcher\\EventSubscriberInterface;
-
-/**
- * WooCommerce's order hooks, fired when the shop's order is placed, on a WC_Order over it. Meta data and
- * notes the extension writes are the order's custom fields (wc_meta, wc_order_notes).
- */
-class OrderPlaced implements EventSubscriberInterface
-{
-    public function __construct(
-        private readonly SystemConfigService $config,
-        private readonly EntityRepository $orderRepository
-    ) {
-    }
-
-    public static function getSubscribedEvents(): array
-    {
-        return [CheckoutOrderPlacedEvent::class => 'onOrderPlaced'];
-    }
-
-    public function onOrderPlaced(CheckoutOrderPlacedEvent $event): void
-    {
-        Woo::order($this->config, $event->getOrder());
-        $repository = $this->orderRepository;
-        $context = $event->getContext();
-        $order = new \\WC_Order($event->getOrder(), static function (string $id, array $customFields) use ($repository, $context): void {
-            $repository->update([['id' => $id, 'customFields' => $customFields]], $context);
-        });
-%(fire)s
-    }
-}
-""" % {"ns": ns, "fire": fire}).encode("utf-8")
 
 
 def report(info):

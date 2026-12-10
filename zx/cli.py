@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import sys
@@ -31,30 +33,40 @@ def _load(path):
 
 def _decompile(files, name, root):
     g = decompile(files, name, root)
-    if "wordpress/zx-woo.json" in files:
-        info = json.loads(files["wordpress/zx-woo.json"].decode("utf-8"))
-        g.meta["from"] = "woocommerce-plugin"
-        g.meta["wordpressReach"] = info.get("reach")
-        where = "wordpress/wp-content/plugins/%s/" % info.get("slug", "")
-        for h in info["hooks"]:
-            if not h["carried"]:
-                g.diag("warning", "WOO_HOOK_NOT_CARRIED", "%s (%s): %s" % (h["hook"], h["at"], h["note"]), file=where + h["at"].split(":")[0])
-        # in code the host may run: defined to end the hook with Zx\Wp\Unsupported when called (wordpress/runtime/missing.php)
-        for n, at in sorted(info["missingFunctions"].items()):
-            g.diag("warning", "WOO_RUNTIME_MISSING", "%s() is called (%s) and the WordPress runtime does not provide it: if it is reached, the hook ends as its failure mode says" % (n, at), file=where + at.split(":")[0])
-        for n, at in sorted(info["missingClasses"].items()):
-            g.diag("warning", "WOO_RUNTIME_MISSING", "class %s is used (%s) and the WordPress runtime does not provide it: if it is reached, the hook ends as its failure mode says" % (n, at), file=where + at.split(":")[0])
-    if "magento/zx-magento.json" in files:
-        info = json.loads(files["magento/zx-magento.json"].decode("utf-8"))
-        g.meta["from"] = "magento2-module"
-        g.meta["magentoPlaces"] = info.get("carried")
-        for n in info["notCarried"]:
-            g.diag("warning", "MAGENTO_NOT_CARRIED", "%s %s%s: %s" % (n["kind"], n["name"], " (%s)" % n["class"] if n.get("class") else "", n["why"]),
-                   file="magento/module/etc/")
-        for n, at in sorted(info["missingClasses"].items()):
-            g.diag("warning", "MAGENTO_RUNTIME_MISSING", "class %s is used (%s) and the Magento runtime does not provide it: if it is called, the hook ends as its failure mode says" % (n, at),
-                   file="magento/module/" + at)
+    from . import port
+    m = port.manifest(files)
+    for ext in (m or {}).get("extensions", []):
+        if ext["platform"] == "woocommerce":
+            _woo_diagnostics(g, port.report(files, ext))
+        elif ext["platform"] == "magento2":
+            _magento_diagnostics(g, port.report(files, ext))
+    if m:
+        g.meta["port"] = {"schema": m["schema"], "extensions": [{k: e.get(k) for k in ("id", "platform", "places")} for e in m["extensions"]]}
     return g
+
+
+def _woo_diagnostics(g, info):
+    g.meta["wordpressReach"] = info.get("reach")
+    where = "port/wordpress/wp-content/plugins/%s/" % info.get("slug", "")
+    for h in info["hooks"]:
+        if not h["carried"]:
+            g.diag("warning", "WOO_HOOK_NOT_CARRIED", "%s (%s): %s" % (h["hook"], h["at"], h["note"]), file=where + h["at"].split(":")[0])
+    # in code the host may run: defined to end the hook with Zx\Wp\Unsupported when called (wordpress/runtime/missing.php)
+    for n, at in sorted(info["missingFunctions"].items()):
+        g.diag("warning", "WOO_RUNTIME_MISSING", "%s() is called (%s) and the WordPress runtime does not provide it: if it is reached, the hook ends as its failure mode says" % (n, at), file=where + at.split(":")[0])
+    for n, at in sorted(info["missingClasses"].items()):
+        g.diag("warning", "WOO_RUNTIME_MISSING", "class %s is used (%s) and the WordPress runtime does not provide it: if it is reached, the hook ends as its failure mode says" % (n, at), file=where + at.split(":")[0])
+
+
+def _magento_diagnostics(g, info):
+    where = "port/magento/%s/module/" % info.get("module", "")
+    g.meta["magentoPlaces"] = info.get("carried")
+    for n in info["notCarried"]:
+        g.diag("warning", "MAGENTO_NOT_CARRIED", "%s %s%s: %s" % (n["kind"], n["name"], " (%s)" % n["class"] if n.get("class") else "", n["why"]),
+               file=where + "etc/")
+    for n, at in sorted(info["missingClasses"].items()):
+        g.diag("warning", "MAGENTO_RUNTIME_MISSING", "class %s is used (%s) and the Magento runtime does not provide it: if it is called, the hook ends as its failure mode says" % (n, at),
+               file=where + at)
 
 
 def _open(path):
@@ -294,7 +306,7 @@ def cmd_woo(a):
     print("\n".join(woo.report(info)))
     base = os.path.join(a.out, name)
     write(base, out)
-    print("  written       %s/  (a Shopware plugin: the extension in wordpress/wp-content/plugins/%s/, unchanged)" % (base, info["slug"]))
+    print("  written       %s/  (a Shopware plugin: the extension in port/wordpress/wp-content/plugins/%s/, unchanged)" % (base, info["slug"]))
     print("  next          zx host %s --url <host address>  (or zx host %s directly)" % (base, a.source))
     return 0
 
@@ -314,9 +326,49 @@ def cmd_magento(a):
         return 0
     base = os.path.join(a.out, name)
     write(base, out)
-    print("  written       %s/  (a Shopware plugin: the module in magento/module/, unchanged)" % base)
+    print("  written       %s/  (a Shopware plugin: the module in port/magento/%s/module/, unchanged)" % (base, info["module"]))
     print("  next          zx host %s --url <host address>  (or zx host %s directly)" % (base, a.source))
     return 0
+
+
+def cmd_bundle(a):
+    """Several extensions of any carried platform -> one Shopware plugin (zx/port.py): one host for all of them."""
+    from . import platforms
+    packages = []
+    for src in a.sources:
+        name, files, _ = load(src)
+        packages.append((name, files))
+    try:
+        name, out = platforms.bundle(packages, a.name, a.title)
+    except (ValueError, NotImplementedError) as e:
+        print("error  %s" % e, file=sys.stderr)
+        return 2
+    from . import port
+    m = port.manifest(out)
+    for e in m["extensions"]:
+        print("  %-11s %-40s %s" % (e["platform"], e["id"][:40], ", ".join(e["places"]) or "settings only"))
+    base = os.path.join(a.out, name)
+    write(base, out)
+    print("  written       %s/  (one Shopware plugin, %d extensions, schema %s)" % (base, len(m["extensions"]), m["schema"]))
+    print("  next          zx host %s --url <host address>" % base)
+    return 0
+
+
+def cmd_describe(a):
+    """A package of any platform in the port schema (transcend.port/1)."""
+    from . import platforms, port
+    name, files, _ = load(a.source)
+    p = platforms.detect(files)
+    if p is None:
+        print("error  %s: no platform of TRANSCEND reads it" % a.source, file=sys.stderr)
+        return 2
+    with contextlib.redirect_stdout(io.StringIO()):
+        d = p.descriptor(files, name)
+    problems = port.validate(d)
+    print(json.dumps(d, indent=1, ensure_ascii=False))
+    for x in problems:
+        print("invalid  %s" % x, file=sys.stderr)
+    return 1 if problems else 0
 
 
 def audit_package(path, out=None, kernel=False):
@@ -672,6 +724,17 @@ def main(argv=None):
     s.add_argument("-o", "--out", default="zx-out")
     s.add_argument("--app", action="store_true", help="the app of its settings only (also when none of its code has a place in the shop)")
     s.set_defaults(fn=cmd_magento)
+
+    s = sub.add_parser("bundle", help="extensions of WooCommerce and Magento -> one Shopware plugin that carries all of them (one host)")
+    s.add_argument("sources", nargs="+")
+    s.add_argument("-o", "--out", default="zx-out")
+    s.add_argument("--name", default=None, help="the plugin's name (default: Port + a hash of the extensions)")
+    s.add_argument("--title", default=None)
+    s.set_defaults(fn=cmd_bundle)
+
+    s = sub.add_parser("describe", help="a package of any platform (Shopware, WooCommerce, Magento) in the port schema transcend.port/1")
+    s.add_argument("source")
+    s.set_defaults(fn=cmd_describe)
 
     s = sub.add_parser("audit", help="review packages for security and correctness: findings, Lean statements")
     s.add_argument("sources", nargs="+")

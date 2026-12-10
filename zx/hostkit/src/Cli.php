@@ -47,7 +47,7 @@ final class Cli
                 'run' => Tasks::command($argv[2] ?? '', \array_slice($argv, 3)),
                 'map' => self::map($argv[2] ?? '', $argv[3] ?? null),
                 'api' => self::api($argv[2] ?? '', $argv[3] ?? 'GET', $argv[4] ?? '/_info/version', $argv[5] ?? null),
-                'serve' => Http\Worker::serve(self::address($argv), self::workers($argv)),
+                'serve' => Http\Worker::serve(self::address($argv), self::workers($argv), self::idle($argv)),
                 'mails' => self::mails($argv[2] ?? ''),
                 'sql' => self::sql($argv[2] ?? '', \array_slice($argv, 3)),
                 'call' => self::call($argv[2] ?? '', $argv[3] ?? 'GET', $argv[4] ?? '/', $argv[5] ?? ''),
@@ -89,12 +89,24 @@ final class Cli
         return max(1, (int) (getenv('ZX_WORKERS') ?: 1));
     }
 
+    /** @param list<string> $argv seconds a worker serves without a request before it ends (0: it stays) */
+    private static function idle(array $argv): int
+    {
+        foreach ($argv as $arg) {
+            if (str_starts_with($arg, '--idle=')) {
+                return max(0, (int) substr($arg, 7));
+            }
+        }
+
+        return max(0, (int) (getenv('ZX_IDLE') ?: 0));
+    }
+
     private static function usage(): int
     {
         echo "usage: zx link [--json] | routes | shops | tasks [shop-id] | run <shop-id> <command> [arguments]\n"
             . "       zx map <shop-id> [entity] | api <shop-id> <METHOD> <path> [json] | call <shop-id> <METHOD> <path> [json]\n"
             . "       zx mails <shop-id> | sql <shop-id> <statement> [statement ...]\n"
-            . "       zx serve [address] [--workers=N]\n";
+            . "       zx serve [address] [--workers=N] [--idle=S]\n";
 
         return 2;
     }

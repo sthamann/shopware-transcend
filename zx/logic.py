@@ -342,6 +342,15 @@ class Reader(object):
         _numbers(args, out["numbers"])
         if on.get("kind") == "function":
             return
+        if on.get("kind") == "class" and on.get("type") in ("parent", "self", "static") and meth:
+            # parent::process(): what the parent's method does counts here (a port bridge's services hand on so)
+            own = self.classes.get(cls) or {}
+            target = own.get("extends") if on.get("type") == "parent" else cls
+            target = target[0] if isinstance(target, list) and target else target
+            if target and target in self.classes and "%s::%s" % (target, meth) not in seen:
+                out["reaches"].append(target + "::" + str(meth))
+                self._merge(out, self.facts(target, meth, seen))
+            return
         t = self.types.of(on)
         s = short(t)
         if on.get("kind") == "this":
@@ -659,8 +668,11 @@ def entry_points(graph, analysis, services):
         if not cls or cls not in classes:
             continue
         svc = services.get(cls) or {}
-        methods = classes[cls].get("methods") or {}
-        implements = [short(i) for i in classes[cls].get("implements") or []]
+        # what it inherits counts: a port bridge's services (zx/port.py) are empty subclasses of Zx\\Port\\Bridge\\*
+        methods = {}
+        for c in reversed([cls] + _parents(cls, analysis)):
+            methods.update((classes.get(c) or {}).get("methods") or {})
+        implements = [short(i) for i in _ancestors(cls, analysis)]
         if "cart-processor" in roles:
             tags = {t["name"]: t["priority"] for t in svc.get("tags") or []}
             if "process" in methods and ("CartProcessorInterface" in implements or "shopware.cart.processor" in tags):

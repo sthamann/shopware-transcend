@@ -78,10 +78,10 @@ class Ctx(object):
 def decompile(files, name="", archive_root=""):
     kind = detect(files)
     g = Graph(name, kind)
-    if "wordpress/zx-woo.json" in files:
-        g.meta["from"] = "woocommerce-plugin"
-    if "magento/zx-magento.json" in files:
-        g.meta["from"] = "magento2-module"
+    from . import port as _port
+    origin = _port.origin(files)
+    if origin:
+        g.meta["from"] = origin
     g.meta["sourceDigest"] = tree_digest(files)
     g.meta["archiveRoot"] = archive_root
     ctx = Ctx(g, files)
@@ -1366,12 +1366,15 @@ def _lift_rest(ctx):
     for path in sorted(ctx.left):
         if path.startswith("vendor/"):
             key = ("native.vendor", "native", "vendor")
-        elif path.startswith("wordpress/") and g.meta.get("from") == "woocommerce-plugin":
-            # a WooCommerce extension carried by the bridge (zx/woo.py): its PHP and the WordPress runtime
+        elif path.startswith(("port/wordpress/", "port/woo/")) and g.meta.get("from"):
+            # a WooCommerce extension carried by the port bridge (zx/woo.py, zx/port.py): its PHP and the WordPress runtime
             key = ("wordpress.extension", "native", "wordpress")
-        elif path.startswith("magento/") and g.meta.get("from") == "magento2-module":
-            # a Magento 2 module carried by the bridge (zx/magento.py): its PHP and the Magento runtime
+        elif path.startswith("port/magento/") and g.meta.get("from"):
+            # a Magento 2 module carried by the port bridge (zx/magento.py, zx/port.py): its PHP and the Magento runtime
             key = ("magento.module", "native", "magento")
+        elif path.startswith("port/") and g.meta.get("from"):
+            # the port contract (zx/portkit) and the manifest of the extensions (port/ports.json)
+            key = ("port.bridge", "native", "port")
         elif _inert_kind(path):
             key = (_inert_kind(path), "inert", _inert_kind(path).split(".")[1])
         elif path.lower().endswith(_STATIC):
@@ -1390,11 +1393,15 @@ def _lift_rest(ctx):
             node.notes.append("Not understood. Carried byte for byte; treated as native code when placing.")
         if kind == "wordpress.extension":
             node.notes.append("The WooCommerce extension, byte for byte, and the WordPress runtime it calls. The bridge's "
-                              "classes in src/Bridge fire its hooks; zx-woo.json says which hook is carried where.")
+                              "classes in src/Bridge fire its hooks; port/woo/<slug>/descriptor.json says which hook is carried where.")
             node.effect("code:wordpress-extension")
         if kind == "magento.module":
             node.notes.append("The Magento 2 module, byte for byte, and the Magento runtime it calls. The bridge's classes "
-                              "in src/Bridge run its totals collectors, observers and plugins; zx-magento.json says which is carried where.")
+                              "in src/Bridge run its totals collectors, observers and plugins; port/magento/<module>/descriptor.json says which is carried where.")
             node.effect("code:magento-module")
+        if kind == "port.bridge":
+            node.notes.append("The port contract (zx/portkit: request, result, the four bridge services) and port/ports.json, "
+                              "the extensions this plugin carries (schema transcend.port/1).")
+            node.effect("code:port-bridge")
         for path in paths:
             ctx.claim(path, node, "carried")

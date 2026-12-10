@@ -1,0 +1,8 @@
+{
+    "name": "acme/module-gift-rule",
+    "description": "A cart price rule action that adds a free product, and a delivery date at the checkout (written for the TRANSCEND tests).",
+    "type": "magento2-module",
+    "version": "1.0.0",
+    "license": "MIT",
+    "autoload": {"files": ["registration.php"], "psr-4": {"Acme\\GiftRule\\": ""}}
+}
