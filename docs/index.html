@@ -147,11 +147,12 @@ h3 { font-size: 21px; letter-spacing: -.015em; margin: 0 0 8px; }
 .flow-dash.rev { animation-direction: reverse; }
 @keyframes dash { to { stroke-dashoffset: -28; } }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 18px; }
+.steps.four { grid-template-columns: repeat(4, 1fr); }
 .step { padding: 24px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg2); }
 .step .num { font: 700 13px var(--mono); color: var(--teal); }
 .step p { color: var(--muted); margin: 6px 0 12px; font-size: 16px; }
 .step pre { margin: 0; background: #0006; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 13px; color: #cfe9ff; overflow-x: auto; }
-@media (max-width: 900px) { .steps { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .steps, .steps.four { grid-template-columns: 1fr; } }
 
 /* hooks */
 .hooks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
@@ -414,6 +415,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <li><a href="#proof">Proof</a></li>
       <li><a href="#woo">WooCommerce</a></li>
       <li><a href="#perf">Speed &amp; scale</a></li>
+      <li><a href="#review">Review</a></li>
       <li><a href="#lean">Lean &amp; Studio</a></li>
       <li><a href="#start">Get started</a></li>
     </ul>
@@ -1110,6 +1112,62 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <summary>Show the numbers as a table</summary>
       <div class="tablebox"><table class="t" id="latTable"></table></div>
     </details>
+  </div>
+</section>
+
+<section id="review">
+  <div class="wrap">
+    <div class="eyebrow reveal">Review</div>
+    <h2 class="reveal">Running a plugin outside the shop is not the same as trusting it.</h2>
+    <p class="sub reveal"><code>zx audit</code> reads each extension for the mistakes that become security holes, follows the request input to where it is used, and writes every finding with its line, the reason and the fix. Four statements in the Lean document hold only when nothing stands against them. <code>zx carts</code> checks the running shop with generated carts. <a href="studio.html">TRANSCEND Studio</a> shows both on one page.</p>
+
+    <div class="steps four">
+      <div class="step reveal">
+        <div class="num">SQL from input</div>
+        <p>Request data in a DBAL call, <code>$wpdb</code> or a query builder's <code>where</code> and <code>orderBy</code>, unless a parameter, a cast, <code>getInt()</code>, a <code>match</code> or an allow-list ends it.</p>
+      </div>
+      <div class="step reveal">
+        <div class="num">Code, commands, files</div>
+        <p>Input in <code>unserialize</code>, <code>eval</code>, a shell, a function name, a file path or a URL the server fetches.</p>
+      </div>
+      <div class="step reveal">
+        <div class="num">Output and redirects</div>
+        <p>Input in a response without escaping, a redirect to an address from the request, Twig <code>|raw</code> of customer data.</p>
+      </div>
+      <div class="step reveal">
+        <div class="num">Access control</div>
+        <p>Admin API routes without <code>_acl</code>, WordPress handlers that change data without nonce or capability, keys in the package.</p>
+      </div>
+    </div>
+
+    <h3 class="reveal" style="margin-top:46px">56 extensions, 3,478 PHP files, 14,950 functions.</h3>
+    <p class="sub reveal" style="margin-top:6px">Every finding at high and medium was read against the code; the routes without <code>_acl</code> by sample.</p>
+    <div class="tablebox reveal"><table class="t wrap">
+      <tr><th>Finding</th><th>Count</th><th>What it is</th></tr>
+      <tr><td>SQL from request input</td><td class="n">2</td><td>real: request fields in an <code>ORDER BY</code> and a <code>WHERE</code></td></tr>
+      <tr><td>URL from a request header fetched by the server</td><td class="n">1</td><td>real: any HTTPS address, internal ones too, when a setting is on</td></tr>
+      <tr><td>Redirect to an address from the request</td><td class="n">2</td><td>real: finish and error address taken from the request</td></tr>
+      <tr><td>Writing Admin API route without <code>_acl</code></td><td class="n">45</td><td>any administration user or integration may call it</td></tr>
+      <tr><td>All four review statements proved</td><td class="n">47 / 56</td><td>Lean 4.35 accepted all 56 documents</td></tr>
+    </table></div>
+    <p class="sub reveal" style="margin-top:10px">The vendors hear about these first: the plugins are not named here, and the published Studio leaves out the nine extensions with a finding at high or medium.</p>
+
+    <div class="split2">
+      <div class="card reveal">
+        <span class="tag t-teal">In the Lean document</span>
+        <h3>A finding is a statement that does not hold.</h3>
+<pre class="flow">def zxSqlFindings : List String := [ "src/…Controller.php:78", … ]
+theorem no_sql_from_input : zxSqlFindings = [] := by
+  sorry   -- open until the list is empty</pre>
+        <p style="margin-top:10px">Fix the code, run <code>zx audit</code> again, and the statement is proved by <code>rfl</code>.</p>
+      </div>
+      <div class="card reveal">
+        <span class="tag t-blue">In the running shop</span>
+        <h3>Generated carts, six rules, none broken.</h3>
+        <p>Sixteen extensions active as apps, four of them from WooCommerce. 26 filled carts, each read twice and switched through all payment methods and back: no 5xx, lines add up, total is goods plus shipping, nothing below zero, a second read changes nothing, the payment round trip leaves the first total. <code>carts_keep_invariants</code> is proved.</p>
+      </div>
+    </div>
+    <div class="cta reveal" style="margin-top:22px"><a class="btn primary" href="studio.html">Open TRANSCEND Studio →</a></div>
   </div>
 </section>
 

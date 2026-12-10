@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from . import __version__, backend, host, lean, logic, veyndo, woo
+from . import __version__, audit, backend, host, lean, logic, veyndo, woo
 from . import shopware as sw
 from .apply import apply
 from .cloud import project, summarise
@@ -286,6 +286,89 @@ def cmd_woo(a):
     return 0
 
 
+def audit_package(path, out=None, kernel=False):
+    """Review one package: findings, what it does, its settings, the Lean statements. -> report"""
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        name, files, root = load(path)
+    kind = "woocommerce" if woo.is_woocommerce(files) else "app" if "manifest.xml" in files else "plugin"
+    reach = woo.reach_of(files)[0] if kind == "woocommerce" else None
+    review = audit.review(files, kind, reach)
+    with contextlib.redirect_stdout(io.StringIO()):
+        g = _open(path)
+    doc, _ = lean.specgraph(g)
+    audit.lean_section(doc, review["findings"], lean._nid)
+    name = g.meta.get("name") or name
+    report = {"name": name, "kind": kind, "source": os.path.basename(os.path.normpath(path)),
+              "about": audit.describe(g, kind, files), "findings": review["findings"], "stats": review["stats"],
+              "counts": audit.counts(review["findings"]), "countsAll": audit.counts(review["findings"], False),
+              "statements": [{"name": n["name"], "statement": n["statement"], "proved": n["proved"], "text": n["text"]}
+                             for n in lean.obligations(doc)]}
+    if kernel:
+        checked = lean.kernel_check(lean.lean_source(doc))
+        report["kernel"] = None if checked is None else {k: checked[k] for k in ("ok", "version", "open", "errors")}
+    if out:
+        base = os.path.join(out, name)
+        _write_lean(base, doc)
+        _save(base + ".audit.json", json.dumps(report, indent=1, ensure_ascii=False).encode("utf-8"))
+    return report
+
+
+def cmd_audit(a):
+    worst = 0
+    for path in a.sources:
+        r = audit_package(path, a.out, a.kernel)
+        c = r["counts"]
+        print("%-40s %-11s high %d  medium %d  low %d   statements %d/%d proved%s" % (
+            r["name"][:40], r["kind"], c["high"], c["medium"], c["low"],
+            sum(s["proved"] for s in r["statements"]), len(r["statements"]),
+            "" if not r.get("kernel") else "  (Lean %s)" % ("accepted" if r["kernel"]["ok"] else "REJECTED")))
+        for f in r["findings"]:
+            if f["severity"] != "low" or a.verbose:
+                print("    %-6s %s:%d  %s%s" % (f["severity"], f["file"], f["line"], f["title"],
+                                             "" if f.get("reached", True) else "  (not reached in the shop)"))
+        worst = max(worst, 1 if c["high"] else 0)
+    if a.out:
+        print("  written       %s/<name>.{audit.json,leanui.json,lean}" % a.out)
+    return worst
+
+
+def cmd_carts(a):
+    from . import carts
+    shop = carts.Shop(a.shop, a.key, a.host_header)
+    print("carts against %s (seed %d, %d scenarios)" % (a.shop, a.seed, a.n))
+    report = carts.run(shop, a.n, a.seed, log=print)
+    text = carts.lean(report)
+    if a.kernel:
+        checked = lean.kernel_check(text)
+        report["kernel"] = None if checked is None else {k: checked[k] for k in ("ok", "version", "open", "errors")}
+    for r in report["rules"]:
+        print("  %-20s %s" % (r["name"], "kept" if not r["violations"] else "%d violation(s)" % r["violations"]))
+    print("  added by extensions  %s" % (", ".join("%s (%d)" % kv for kv in report["added"].items()) or "nothing"))
+    print("  cart errors          %s" % (", ".join("%s (%d)" % kv for kv in report["errors"].items()) or "none"))
+    print("  cart read            median %s ms, p95 %s ms" % (report["latency"]["median"], report["latency"]["p95"]))
+    if report.get("kernel"):
+        print("  lean          %s (%s)" % ("accepted" if report["kernel"]["ok"] else "REJECTED", report["kernel"]["version"]))
+    if a.out:
+        _save(os.path.join(a.out, "carts.json"), json.dumps(report, indent=1, ensure_ascii=False).encode("utf-8"))
+        _save(os.path.join(a.out, "ShopCarts.lean"), text.encode("utf-8"))
+        print("  written       %s/{carts.json,ShopCarts.lean}" % a.out)
+    return 1 if any(s["violations"] for s in report["scenarios"]) else 0
+
+
+def cmd_studio(a):
+    from . import studioapp
+    reports, carts = studioapp.collect(a.folder)
+    withheld = 0
+    if a.redact:
+        reports, withheld = studioapp.redact(reports)
+    _save(a.out, studioapp.page(reports, carts, withheld=withheld).encode("utf-8"))
+    print("  written       %s  (%d extensions%s%s)" % (a.out, len(reports), ", %d carts" % len(carts["scenarios"]) if carts else "",
+                                                     ", %d left out until their vendors are told" % withheld if withheld else ""))
+    return 0
+
+
 def cmd_lean(a):
     g = _open(a.source)
     doc, _ = lean.specgraph(g)
@@ -535,6 +618,29 @@ def main(argv=None):
     s.add_argument("source")
     s.add_argument("-o", "--out", default="zx-out")
     s.set_defaults(fn=cmd_woo)
+
+    s = sub.add_parser("audit", help="review packages for security and correctness: findings, Lean statements")
+    s.add_argument("sources", nargs="+")
+    s.add_argument("-o", "--out", default=None)
+    s.add_argument("--kernel", action="store_true", help="let a local Lean 4 check each document")
+    s.add_argument("-v", "--verbose", action="store_true", help="list low findings too")
+    s.set_defaults(fn=cmd_audit)
+
+    s = sub.add_parser("carts", help="generated carts against a running shop, checked against cart rules")
+    s.add_argument("--shop", required=True, help="the shop's address, e.g. http://localhost:8180")
+    s.add_argument("--key", required=True, help="a sales channel access key")
+    s.add_argument("--host-header", default=None, help="Host header to send (a shop behind a proxy)")
+    s.add_argument("-n", type=int, default=30, help="number of scenarios")
+    s.add_argument("--seed", type=int, default=1)
+    s.add_argument("--kernel", action="store_true", help="let a local Lean 4 check the result")
+    s.add_argument("-o", "--out", default=None)
+    s.set_defaults(fn=cmd_carts)
+
+    s = sub.add_parser("studio", help="folder of zx audit / zx carts results -> TRANSCEND Studio (one HTML page)")
+    s.add_argument("folder")
+    s.add_argument("-o", "--out", default="studio.html")
+    s.add_argument("--redact", action="store_true", help="leave out extensions with high or medium findings")
+    s.set_defaults(fn=cmd_studio)
 
     s = sub.add_parser("lean", help="package or bundle -> LeanUI SpecGraph and Lean 4 module")
     s.add_argument("--shopware", metavar="VERSION", default=argparse.SUPPRESS, help=target)

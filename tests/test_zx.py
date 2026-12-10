@@ -3517,3 +3517,193 @@ class WooCommerceExtensions(unittest.TestCase):
     def test_the_runtime_runs_the_extension(self):
         r = subprocess.run(["php", os.path.join(ROOT, "zx", "wpkit", "tests", "runtime.php")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class Review(unittest.TestCase):
+    """zx audit: findings over PHP and Twig, the Lean statements, the studio page; zx carts: the rules."""
+
+    CONTROLLER = r"""<?php
+namespace Acme\Controller;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\Routing\Attribute\Route;
+use Acme\Repo\Stats;
+
+#[Route(defaults: ['_routeScope' => ['api']])]
+class StatsController
+{
+    public function __construct(private readonly Connection $connection, private readonly Stats $stats) {}
+
+    #[Route(path: '/api/acme/raw', methods: ['POST'])]
+    public function raw(Request $request): JsonResponse
+    {
+        $sort = $request->get('sort');
+        $rows = $this->connection->fetchAllAssociative("SELECT * FROM acme ORDER BY $sort");
+        return new JsonResponse($rows);
+    }
+
+    #[Route(path: '/api/acme/safe/{id}', methods: ['GET'], defaults: ['_acl' => ['acme:read']])]
+    public function safe(Request $request, string $id): JsonResponse
+    {
+        $page = (int) $request->get('page');
+        $dir = $request->get('dir');
+        if (!in_array($dir, ['ASC', 'DESC'], true)) {
+            throw new \InvalidArgumentException('dir');
+        }
+        $rows = $this->connection->fetchAllAssociative('SELECT * FROM acme WHERE id = :id LIMIT ' . $page . ' ' . $dir, ['id' => $id]);
+        return new JsonResponse($rows);
+    }
+
+    #[Route(path: '/api/acme/deep', methods: ['GET'], defaults: ['_acl' => ['acme:read']])]
+    public function deep(Request $request): JsonResponse
+    {
+        return new JsonResponse($this->stats->byField($request->query->get('field')));
+    }
+}
+"""
+    REPO = r"""<?php
+namespace Acme\Repo;
+class Stats
+{
+    public function __construct(private readonly Connection $connection) {}
+
+    public function byField(string $field): array
+    {
+        $sql = sprintf('SELECT %s, COUNT(*) FROM acme GROUP BY %s', $field, $field);
+        return $this->connection->fetchAllAssociative($sql);
+    }
+}
+"""
+
+    def review(self, files, kind="plugin", reach=None):
+        from zx import audit
+        return audit.review({p: t.encode("utf-8") for p, t in files.items()}, kind, reach)
+
+    def test_sql_from_request_input(self):
+        r = self.review({"src/Controller/StatsController.php": self.CONTROLLER, "src/Repo/Stats.php": self.REPO})
+        sql = [f for f in r["findings"] if f["kind"] == "sql"]
+        self.assertEqual(sorted((f["file"], f["line"]) for f in sql),
+                         [("src/Controller/StatsController.php", 17), ("src/Repo/Stats.php", 10)])
+        deep = next(f for f in sql if f["file"] == "src/Repo/Stats.php")
+        self.assertIn("Stats::byField() receives it", deep["via"][0])          # followed into the repository
+        self.assertEqual(r["stats"]["sqlCalls"], 3)
+        acl = [f for f in r["findings"] if f["kind"] == "acl"]
+        self.assertEqual([f["detail"] for f in acl], ["StatsController::raw"])    # the others carry an _acl
+
+    def test_sanitizers_and_guards_end_the_input(self):
+        from zx import audit
+        php = r"""<?php
+class C {
+    public function a(Request $request) {
+        $id = $request->query->getInt('id');
+        $name = $request->get('name');
+        $col = match ($request->get('col')) { 'a' => 'col_a', 'b' => 'col_b', default => throw new \Exception() };
+        $this->connection->executeStatement('DELETE FROM t WHERE id = ' . $id . ' AND c = ' . $col);
+        $this->connection->executeStatement('UPDATE t SET n = ' . $this->connection->quote($name));
+        $this->connection->executeStatement(sprintf('UPDATE t SET n = %d', $name));
+        return new Response(htmlspecialchars($name));
+    }
+}
+"""
+        r = self.review({"C.php": php})
+        self.assertEqual([f for f in r["findings"] if f["severity"] != "low"], [])
+        self.assertEqual(audit.counts(r["findings"])["high"], 0)
+
+    def test_redirects_through_objects(self):
+        php = r"""<?php
+class Urls {
+    public function __construct(private string $finish) {}
+    public static function fromRequest(Request $request): self { return new self((string) $request->get('finishUrl')); }
+    public function finish(string $orderId): string { return str_replace('{id}', $orderId, $this->finish); }
+}
+class Gateway {
+    public function byId(string $id): Payment { $p = $this->client->get($id); return new Payment($id, $p); }
+}
+class Route {
+    public function __construct(private Gateway $gateway) {}
+    #[Route(path: '/pay/finish/{transactionId}')]
+    public function finish(string $transactionId, Request $request): RedirectResponse {
+        $urls = Urls::fromRequest($request);
+        if ($request->get('x')) {
+            return new RedirectResponse($this->gateway->byId($transactionId)->getCheckoutUrl());
+        }
+        return new RedirectResponse($urls->finish($transactionId));
+    }
+}
+"""
+        r = self.review({"Route.php": php})
+        self.assertEqual([(f["kind"], f["line"]) for f in r["findings"]], [("redirect", 18)])   # the template from the request, not the lookup by id
+
+    def test_twig_raw(self):
+        r = self.review({"src/Resources/views/storefront/page.html.twig":
+                         "{{ page.searchTerm|raw }}\n{{ product.translated.description|raw }}\n{{ 'x'|trans|raw }}\n"
+                         "{{ page.searchTerm|sw_sanitize|raw }}\n"})
+        self.assertEqual([(f["line"], f["severity"]) for f in r["findings"]], [(1, "high"), (2, "low")])
+        self.assertEqual(r["stats"]["rawOutputs"], 4)
+
+    def test_woocommerce_handlers_and_reach(self):
+        from zx import woo
+        main = r"""<?php
+/**
+ * Plugin Name: Acme Fees
+ * Requires Plugins: woocommerce
+ */
+add_action('woocommerce_cart_calculate_fees', 'acme_fees');
+add_action('wp_ajax_nopriv_acme_save', 'acme_save');
+function acme_fees($cart) {
+    global $wpdb;
+    $row = $wpdb->get_row("SELECT * FROM {$wpdb->prefix}acme WHERE code = '" . $_GET['code'] . "'");
+    $cart->add_fee('Acme', 1);
+}
+function acme_save() {
+    update_option('acme_rate', $_POST['rate']);
+}
+"""
+        files = {"acme-fees.php": main.encode("utf-8")}
+        reach = woo.reach_of(files)[0]
+        r = self.review({"acme-fees.php": main}, "woocommerce", reach)
+        by = {f["kind"]: f for f in r["findings"]}
+        self.assertEqual(by["sql"]["severity"], "high")
+        self.assertTrue(by["sql"]["reached"])                     # a cart hook TRANSCEND carries
+        self.assertEqual(by["wp-handler"]["detail"], "wp_ajax_nopriv_acme_save")
+        self.assertFalse(by["wp-handler"]["reached"])             # AJAX is not carried into the shop
+
+    def test_lean_statements(self):
+        from zx import audit
+        findings = [{"kind": "sql", "severity": "high", "file": "a.php", "line": 3},
+                    {"kind": "twig-raw", "severity": "low", "file": "b.twig", "line": 1},
+                    {"kind": "redirect", "severity": "medium", "file": "c.php", "line": 9, "reached": False}]
+        doc = {"title": "Acme", "nodes": [], "edges": []}
+        audit.lean_section(doc, findings, lean._nid)
+        theorems = {n["name"]: n for n in doc["nodes"] if n.get("kind") == "lean_theorem"}
+        self.assertEqual(theorems["no_sql_from_input"]["tactics"], "sorry")
+        self.assertEqual(theorems["no_unescaped_input_in_output"]["tactics"], "rfl")   # low and unreached do not count
+        text = lean.lean_source(doc)
+        self.assertIn('def zxSqlFindings : List String :=\n  [\n    "a.php:3"\n  ]', text)
+        self.assertIn("theorem no_code_or_paths_from_input :\n    zxCodeFindings = [] := by\n  rfl", text)
+        checked = lean.kernel_check(text)
+        if checked is not None:
+            self.assertTrue(checked["ok"], checked["errors"])
+            self.assertEqual(checked["open"], 1)
+
+    def test_cart_rules_and_studio(self):
+        from zx import carts, studioapp
+        cart = {"price": {"positionPrice": 30.0, "totalPrice": 34.9, "taxStatus": "gross"},
+                "lineItems": [{"price": {"totalPrice": 20.0}}, {"price": {"totalPrice": 10.0}}],
+                "deliveries": [{"shippingCosts": {"totalPrice": 4.9}}]}
+        self.assertEqual(carts._check_amounts(cart), [])
+        cart["lineItems"].append({"price": {"totalPrice": 2.5}})
+        self.assertEqual([r for r, _ in carts._check_amounts(cart)], ["sum-of-lines"])
+        report = {"shop": "http://shop", "seed": 1, "scenarios": [{"id": "c01", "violations": [{"rule": "stable"}]}]}
+        self.assertIn('"c01 stable"', carts.lean(report))
+        self.assertIn("sorry", carts.lean(report))
+        rep = {"name": "Acme", "kind": "plugin", "about": {"title": "Acme", "does": [], "settings": []},
+               "findings": [{"severity": "high", "file": "a.php", "line": 3, "code": "secret()", "via": ["x"], "detail": "d"}],
+               "stats": {}, "counts": {}, "countsAll": {}, "statements": []}
+        clean = dict(rep, name="Clean", findings=[], about={"title": "Clean", "does": [], "settings": []})
+        shown, withheld = studioapp.redact([rep, clean])
+        self.assertEqual(([r["name"] for r in shown], withheld), (["Clean"], 1))
+        html = studioapp.page(shown, None, withheld=withheld)
+        self.assertIn("TRANSCEND Studio", html)
+        self.assertNotIn("secret()", html)
+        self.assertNotIn('"Acme"', html)

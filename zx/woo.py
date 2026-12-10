@@ -304,12 +304,10 @@ def _form(text):
     return out
 
 
-def read(files):
-    """-> what the extension is and does: header, hooks it registers and fires, options, the API it calls,
-    and what of it a storefront request reaches (zx/wpreach.py)."""
+def reach_of(files):
+    """-> (wpreach.Reach, hooks the extension fires itself): the code a storefront request reaches."""
     from . import wpreach
     main = main_file(files)
-    head = header(files[main].decode("utf-8", "replace"))
     fired = set()
     for _ in range(4):
         carried = lambda h, f=frozenset(fired): _place(h, f) is not None and _place(h, f)[0] != "settings"
@@ -321,6 +319,16 @@ def read(files):
         if now <= fired:
             break
         fired |= now
+    return reach, fired
+
+
+def read(files):
+    """-> what the extension is and does: header, hooks it registers and fires, options, the API it calls,
+    and what of it a storefront request reaches (zx/wpreach.py)."""
+    from . import wpreach
+    main = main_file(files)
+    head = header(files[main].decode("utf-8", "replace"))
+    reach, fired = reach_of(files)
     sources = reach.sources
     hooks, reached_regs = [], set()
     for src, r in reach.roots:

@@ -47,6 +47,10 @@ Around that runtime sits a model of the extension itself:
   where it has to run (in the shop's request, in the host, as a webhook) and why.
 - **A Lean 4 document** with a visual Shopware view: the extension as typed data, the migration as
   theorems that close one by one, editable by a person, an editor or an agent.
+- **A review** (`zx audit`, `zx carts`, [TRANSCEND Studio](#reviewing-an-extension-findings-statements-carts)):
+  SQL, code, files, output and access control read along the way the input takes, each finding
+  with line, reason and fix, four more Lean statements that hold only without findings, and
+  generated carts against the running shop.
 - **Compilers from that document**: the Shopware package again (byte for byte when unmodified), a
   Shopware cloud app, an app backend, and a [Veyndo](https://github.com/veyndo/veyndo) app.
 
@@ -765,6 +769,86 @@ as long as a worker, not a request. A product's meta are the custom fields the s
   placeholders and filled when the plugin's code touches them; the places are learned per hook.
 - **Everything is measured.** Every bus call is logged with time, rounds, reads, bytes and the
   outcome (`bin/console zx:bus:stats`).
+
+### Reviewing an extension: findings, statements, carts
+
+Running an extension outside the shop says nothing about whether its code is safe. `zx audit` reads
+each package (without running it) for the mistakes that turn into security holes, writes each one
+down with its line, the reason and the fix, and adds four statements to the Lean document that hold
+only when there is nothing against them. `zx carts` fills generated carts in a running shop with all
+its extensions active and checks rules every cart has to keep. `zx studio` puts both on one page.
+
+```bash
+python3 -m zx audit path/to/Plugin path/to/woo-extension.zip -o review --kernel
+python3 -m zx carts --shop http://localhost:8000 --key <sales channel access key> -n 30 --kernel -o review
+python3 -m zx studio review -o review/studio.html          # --redact for a page to publish
+```
+
+| Rule | What counts | Severity |
+|---|---|---|
+| SQL from input | request input (`$_GET`, a `Request`, a `RequestDataBag`, a route placeholder, a WordPress REST request) that reaches a DBAL call, `$wpdb` or a query builder's `where`/`orderBy` without a parameter, a cast, a typed getter (`getInt`), a `match` with literal arms or an allow-list check that ends the request | high |
+| Code, commands, files | input that reaches `unserialize`, `eval`, a shell, `call_user_func`, a file function or `include`; `unserialize` without `allowed_classes` at all | high; low |
+| Output and redirects | input written into a `Response`, `echo`, `printf` without escaping; a redirect to an address from the request; Twig `{{ …\|raw }}` of request or customer data, of other data, `autoescape false` | high, medium; high, low |
+| Access control | an Admin API route without `_acl` (writing: medium, reading or only the caller's own data: low); a WordPress AJAX, `admin_post` or REST handler that changes data without a nonce or capability check; a key in the package | medium, low |
+
+The input is followed through assignments, `foreach`, `preg_match` and `parse_str` and into the
+extension's own functions and methods (call targets from `$this`, typed properties and parameters),
+until a sanitizer ends it. A function that hands its parameter back passes the input on; a lookup by
+id (`getPaymentByTransactionId($transactionId)`) does not, nor does a service or an API call. Code of
+other vendors in the package (`vendor/`, Freemius) and minified files are skipped. For a WooCommerce
+extension each finding says whether a storefront request reaches it in the shop: an admin page or
+an AJAX handler is a finding for the extension in WordPress, not for TRANSCEND.
+
+The statements in the Lean document, next to the ten of the migration:
+
+```lean
+def zxSqlFindings : List String := []          -- file:line of every high or medium finding of the rule
+theorem no_sql_from_input : zxSqlFindings = [] := by rfl
+theorem no_code_or_paths_from_input : zxCodeFindings = [] := by rfl
+theorem no_unescaped_input_in_output : zxOutputFindings = [] := by rfl
+theorem access_is_checked : zxAccessFindings = [] := by sorry    -- open: a list with entries is not []
+```
+
+**On the 56 extensions of this page** (50 Shopware plugins, three wordpress.org extensions, three
+fixtures): 3,478 PHP files, 14,950 functions, 787 SQL calls, 441 templates and 252 Admin API routes
+read in a few minutes. 47 of the 56 have all four statements proved; Lean 4.35 accepted all 56
+documents. The findings at high and medium, the first three rows read line by line against the code,
+the routes by sample:
+
+| Findings | Count | Checked |
+|---|---|---|
+| SQL from request input | 2 (one plugin) | real: request fields in an `ORDER BY` and a `WHERE` of an Admin API route |
+| URL from a request header fetched by the server | 1 | real: any HTTPS address, inside the network as well, when a configuration is set |
+| Redirect to an address from the request | 2 (one plugin) | real: a finish and an error address taken from the request |
+| Admin API route without `_acl` that writes | 45 (eight plugins) | checked by sample, no `_acl` and no privilege check in the method: any administration user or integration may call them; whether a role should be refused is the vendor's call |
+
+These go to their vendors first: which plugins they are in is not on this page, and the published
+Studio (`--redact`) leaves out the nine extensions with a finding at high or medium. At low: 72 Twig
+`|raw` of data that is not the customer's (CMS and configuration texts), 48 reading or per-user
+Admin API routes without `_acl`, 4 `unserialize` without `allowed_classes`. On the way there the
+review was made to stop at what turned out to be wrong on these plugins: an ACL given as a constant,
+the result of a service read as input, a header that only names the referer, the whole request
+passed to a function that only takes an id from it, a webhook route that authenticates itself.
+
+The generated carts in the test shop with sixteen extensions active as apps (four WooCommerce
+extensions among them, three from wordpress.org, and the closed-source plugin): of 30 carts, 26
+were filled (four drew a product with variants, which no cart takes; the generator skips those
+now), each read twice and switched through the three payment methods and back. All kept the six
+rules: every call answered and none with 5xx, position price the sum of the lines, total the
+position price plus shipping, nothing below zero, a second read changes nothing, the payment round
+trip leaves the first total. The extensions added a fee per payment method, a logistic surcharge, a
+cash-on-delivery fee, a discount from 100 and a small-order fee as their own line items;
+`carts_keep_invariants` is proved by `rfl`. A cart read took 3.4 s at the median on this laptop
+with sixteen apps on one host. A second run stopped at cart 30 when the shop's Docker stopped
+answering (also the storefront); a call without an answer now counts against the first rule
+instead of ending the run.
+
+[TRANSCEND Studio](https://sthamann.github.io/shopware-transcend/studio.html) is the page for
+people: a list of the extensions with their status, and for each what it does (in the words of its
+capabilities: checkout, storefront, routes, events, data), its findings with filter, code, reason,
+fix and the way the input took, its statements as proved or open, and its settings as the
+administration shows them. The page is one HTML file with its data inside; LeanUI Studio stays the
+expert view of the same document.
 
 ### Proving a migration
 
@@ -1646,6 +1730,9 @@ Docker network, each plugin compared with itself installed in the shop:
 |---|---|
 | `zx recompile <package> [-o dir] [--backend url]` | Decompile, prove the round trip, project, check against Shopware, write bundle, Lean document, packages, backend, contract and report. |
 | `zx lean <package\|file.zx> [-o dir]` | Write `<name>.leanui.json` and `<name>.lean`. |
+| `zx audit <package...> [-o dir] [--kernel] [-v]` | Review packages: findings at high, medium and low, what each extension does, its settings, the review statements. Writes `<name>.audit.json`, `<name>.leanui.json` and `<name>.lean`. `--kernel` lets a local Lean 4 check each document. Exit code 1 on a high finding. |
+| `zx carts --shop url --key key [-n 30] [--seed 1] [--host-header h] [--kernel] [-o dir]` | Generated carts against a running shop, checked against six cart rules. Writes `carts.json` and `ShopCarts.lean`. Exit code 1 on a violation. |
+| `zx studio <dir> [-o studio.html] [--redact]` | The results of `zx audit` and `zx carts` as one page. `--redact` leaves out extensions with findings at high or medium. |
 | `zx apply <file.zx> <document> [-o dir]` | Apply an edited document; write bundle, packages and the re-exported document. |
 | `zx decompile <package> [-o file.zx]` | Package to bundle. |
 | `zx compile <file.zx> -o out.zip [--target origin\|cloud\|veyndo]` | Bundle to package. |
@@ -1697,6 +1784,7 @@ three fixtures:
 | `tools/bus_latency.py` | Times a shop's pages, Store API reads and carts, and counts the bus calls each makes |
 | `zx/shopware/` | Shopware's XML schemas and symbol table, one folder per Shopware version; schema check |
 | `tools/shopware_symbols.py` | Rebuilds `zx/shopware/` from a Shopware checkout |
+| `zx/audit.py`, `zx/carts.py`, `zx/studioapp.py` | Review: rules, input tracking, Lean statements; generated carts; TRANSCEND Studio |
 | `zx/validate.py`, `zx/report.py`, `zx/cli.py` | Findings, reports, command line |
 
 A new declarative capability is one schema entry in `zx/schemas.py`:
@@ -2054,6 +2142,12 @@ the view as in the screenshot above.
   event object (the order read again through the Admin API). A subscriber of another business event
   (`state_enter.*`, `customer.register`, ...) is placed as reached by its webhook, but the host only
   logs that it arrived; entity events (`*.written`, `*.deleted`) and mails are rebuilt.
+- **The review is a reading, not a proof of safety.** It follows input through assignments and
+  calls, not through values kept in properties and read elsewhere, nor through objects built at a
+  call and read field by field; a statement that holds says the rules found nothing, not that there
+  is nothing. Rules for CSRF in storefront forms, mass assignment and SSRF through HTTP clients other
+  than PHP's file functions are not there yet. The carts check sums and stability, not that a fee is
+  the one the extension's settings ask for.
 - **WooCommerce: three extensions from wordpress.org and one written for the test.** What the
   runtime does not carry is listed in [WooCommerce extensions](#woocommerce-extensions-in-the-same-format).
 - **Lean documents of published plugins were checked with a local Lean 4.35.** The host documents
