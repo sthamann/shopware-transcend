@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Backend:etc/menu.xsd">
+    <menu>
+        <add id="Acme_MinimumOrder::report" title="Minimum order report" module="Acme_MinimumOrder" parent="Magento_Sales::sales" action="minimumorder/report/index" resource="Acme_MinimumOrder::report"/>
+    </menu>
+</config>

@@ -47,7 +47,12 @@ Around that runtime sits a model of the extension itself:
   where it has to run (in the shop's request, in the host, as a webhook) and why.
 - **A Lean 4 document** with a visual Shopware view: the extension as typed data, the migration as
   theorems that close one by one, editable by a person, an editor or an agent.
-- **A review** (`zx audit`, `zx carts`, [TRANSCEND Studio](#reviewing-an-extension-findings-statements-carts)):
+- **A workbench** (`zx studio`, [TRANSCEND Studio](#transcend-studio-the-workbench)): load an
+  extension or pick one, and follow it from its files to the capability graph, the map of who talks
+  to whom, the sandbox core, the Lean proofs, a simulated bus call with measured times, a one-click
+  install into Shopware and live load profiles; its settings ported from another shop system to
+  Shopware and Veyndo; agents that check findings on request.
+- **A review** (`zx audit`, `zx carts`, [the review page](#reviewing-an-extension-findings-statements-carts)):
   SQL, code, files, output and access control read along the way the input takes, each finding
   with line, reason and fix, four more Lean statements that hold only without findings, and
   generated carts against the running shop.
@@ -849,6 +854,60 @@ capabilities: checkout, storefront, routes, events, data), its findings with fil
 fix and the way the input took, its statements as proved or open, and its settings as the
 administration shows them. The page is one HTML file with its data inside; LeanUI Studio stays the
 expert view of the same document.
+
+### TRANSCEND Studio: the workbench
+
+`zx studio` with no folder starts the workbench on this machine (Python's standard library, no
+build step, it answers only `127.0.0.1` and pages of its own origin):
+
+```bash
+ZX_LIBRARY=~/plugins:~/woo-extensions python3 -m zx studio --open      # http://127.0.0.1:8740/
+```
+
+The library on the left lists the repository's fixtures, the folders in `ZX_LIBRARY` and what was
+uploaded. A ZIP dropped on it is unpacked into `zx-out/studio/uploads`; its paths are checked and
+nothing in it runs until it is installed. Each extension then goes through nine stages, each a tab:
+
+| Stage | What it shows |
+|---|---|
+| Source | the platform adapter that read it, files by language, every file readable, and the files the adapter added (for WooCommerce: the bridge with the WordPress runtime) |
+| Graph | the capability graph: every node by where it runs (declarative, sandbox, host, native, carried), the plan's verdict as its colour, edges to what it uses inside the package and in Shopware; a click shows configuration, effects, dependencies and files |
+| Communication | who talks to whom, in six lanes: what fires in the shop, the way it takes (a ZxBus hook with priority, failure mode and budget, or a webhook, a message, a route through the context gateway), the plugin's handler in the host, what it reads, what it returns (a price it sets in red) and what it sends elsewhere (events, HTTP); a click follows a box upstream and downstream |
+| Sandbox core | the shop side (ZxBus, the app with its manifest, privileges, ticket entity) and the host side (the plugin's PHP unchanged, the runtime, built assets, its own database), the bus hooks, the storefront routes, the plan per capability, diagnostics, the schema check and the manifest |
+| Lean | every theorem, proved or open, the Lean module, and a button that has the Lean kernel check it |
+| Review | what the extension does, every finding with code, reason and fix |
+| Simulation | one bus call of a hook as a sequence diagram, played step by step: the tree the bus builds, the calls answered from memory, the request with what it carries (a part the host has seen is sent as its hash), the runtime, the plugin's method, the diff, the answer, the check, the changes the shop applies. Where the lab shop logged calls of the app, every step carries the median of those calls; "Run a cart through the shop" makes one and shows every bus call it caused |
+| Shop | one-click install into the lab shop, apps switched on and off, and load profiles (storefront, Store API cart, storefront checkout, Store API reads, mixed) with visitors and rounds: every request and every bus call appears as it happens, then medians and p95 per request, per app and hook calls, time and bytes; with a baseline, the same run again with the app switched off |
+| Port | the extension's settings, admin pages, storefront places and line item types in the neutral model, side by side as the source platform declares them, as the Shopware administration shows them, and as Veyndo settings; the `config.xml` and the Veyndo package |
+
+The pipeline runs in a second or two for most packages (SwagPayPal, 1,087 host files: six seconds)
+and is cached per package digest. Install, profiles and the cart button need the lab of this
+repository: Docker with a shop container and a host container (`ZX_SHOP_CONTAINER`,
+`ZX_HOST_CONTAINER`, `ZX_SHOP_URL`, `ZX_SHOP_HOST`; defaults `zx-shop`, `zx-capsule`,
+`http://localhost:8180`, `localhost`). `zx/deploy.py` does what "From a plugin to a running app"
+does by hand: `zx host`, the host copied into the host container with its own database and port (a
+host that runs already keeps its port and its `var/`), the plugin's own Composer packages, `zx link`,
+`zx serve`, the app into `custom/apps`, `app:install --activate`.
+
+**Other shop systems.** `zx/platforms.py` is the one place a shop system plugs in. An adapter
+recognises a package, reads its surfaces into the neutral model of `zx/surfaces.py`, and turns it
+into what Shopware reads: the plugin itself, a bridge plugin with a runtime of the platform's API
+(WooCommerce), or an app made from its surfaces when the code is not carried. The Magento 2 adapter
+is that third kind. It reads `etc/adminhtml/system.xml` with the defaults of `etc/config.xml` and
+`etc/adminhtml/menu.xml`: a yes/no select becomes a switch, a `validate-number` field a number, an
+`obscure` field a password, a select its options. The app it writes passes Shopware's schemas, and
+installed from the studio into the lab shop it gives `AcmeMinimumOrder.config` with the module's
+defaults (`amount => 50`, `enabled => true`, `mode => surcharge`). The module's PHP is listed in
+`Resources/zx-port.json`, not run: there is no Magento runtime in the host yet.
+
+**Agents.** On a finding or an open obligation, "Verify with an agent" has Claude check it against the
+code (`zx/agents.py`): with the Anthropic SDK installed and signed in (`ant auth login` or
+`ANTHROPIC_API_KEY`), one request with the code around the place and a JSON verdict
+(`claude-opus-5-5`, structured output); otherwise with Claude Code (`claude -p`) started in the
+extension's folder with read-only tools, so it reads the code itself. The verdict (confirmed,
+refuted, uncertain), its evidence and a suggested fix are shown as the agent's opinion next to the
+item; nothing is changed by it. `ZX_AGENT=off` switches it off. Every run costs tokens and starts
+only on a click.
 
 ### Proving a migration
 
@@ -1732,6 +1791,7 @@ Docker network, each plugin compared with itself installed in the shop:
 | `zx lean <package\|file.zx> [-o dir]` | Write `<name>.leanui.json` and `<name>.lean`. |
 | `zx audit <package...> [-o dir] [--kernel] [-v]` | Review packages: findings at high, medium and low, what each extension does, its settings, the review statements. Writes `<name>.audit.json`, `<name>.leanui.json` and `<name>.lean`. `--kernel` lets a local Lean 4 check each document. Exit code 1 on a high finding. |
 | `zx carts --shop url --key key [-n 30] [--seed 1] [--host-header h] [--kernel] [-o dir]` | Generated carts against a running shop, checked against six cart rules. Writes `carts.json` and `ShopCarts.lean`. Exit code 1 on a violation. |
+| `zx studio [--port 8740] [--work dir] [--open]` | The workbench on this machine: library and upload, every stage of the pipeline, Lean kernel check, simulation, install into the lab shop, load profiles, ports, agents. |
 | `zx studio <dir> [-o studio.html] [--redact]` | The results of `zx audit` and `zx carts` as one page. `--redact` leaves out extensions with findings at high or medium. |
 | `zx apply <file.zx> <document> [-o dir]` | Apply an edited document; write bundle, packages and the re-exported document. |
 | `zx decompile <package> [-o file.zx]` | Package to bundle. |
@@ -1784,7 +1844,10 @@ three fixtures:
 | `tools/bus_latency.py` | Times a shop's pages, Store API reads and carts, and counts the bus calls each makes |
 | `zx/shopware/` | Shopware's XML schemas and symbol table, one folder per Shopware version; schema check |
 | `tools/shopware_symbols.py` | Rebuilds `zx/shopware/` from a Shopware checkout |
-| `zx/audit.py`, `zx/carts.py`, `zx/studioapp.py` | Review: rules, input tracking, Lean statements; generated carts; TRANSCEND Studio |
+| `zx/audit.py`, `zx/carts.py`, `zx/studioapp.py` | Review: rules, input tracking, Lean statements; generated carts; the static review page |
+| `zx/workbench.py`, `zx/studio_ui/` | TRANSCEND Studio, the workbench: server, pipeline stages, communication map, simulation, profiles |
+| `zx/platforms.py`, `zx/surfaces.py` | Source platforms (Shopware plugin and app, WooCommerce, Magento 2) and the neutral model of their surfaces, rendered for Shopware and Veyndo |
+| `zx/deploy.py`, `zx/agents.py` | The lab: install into the shop, apps on and off, the bus log; optional agents that check findings and obligations |
 | `zx/validate.py`, `zx/report.py`, `zx/cli.py` | Findings, reports, command line |
 
 A new declarative capability is one schema entry in `zx/schemas.py`:
@@ -2115,6 +2178,14 @@ the view as in the screenshot above.
 (`extensions/apps/*/manifest.json`), and rejects the 18 broken variants in the tests.
 
 ## Not done
+
+- **Magento is read for its surfaces only.** The settings and the admin menu are ported; observers,
+  plugins (interceptors) and the module's PHP are listed, not run. A Magento runtime in the host, as
+  `zx/wpkit` is for WordPress, is the next step for that platform.
+- **The studio's agent button was built against the documented interfaces, not run here**: every
+  run costs tokens, so it runs only when someone clicks it. Its JSON contract and its prompt are tested.
+- **Load profiles measure the lab** on a laptop that runs other work too: they compare runs on the
+  same machine (with and without an app), they are no capacity figures.
 
 - **Lean is looked up** in `$ZX_LEAN`, `PATH`, `~/.elan/bin`, `./.lean/*/bin` and
   `~/.elan/toolchains/*/bin`; a binary that does not answer `--version` (elan's shim without a

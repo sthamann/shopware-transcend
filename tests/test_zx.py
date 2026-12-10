@@ -3707,3 +3707,135 @@ function acme_save() {
         self.assertIn("TRANSCEND Studio", html)
         self.assertNotIn("secret()", html)
         self.assertNotIn('"Acme"', html)
+
+
+MAGENTO = os.path.join(FIX, "magento", "Acme_MinimumOrder")
+
+
+class Workbench(unittest.TestCase):
+    """The studio's pipeline, the platform adapters and the neutral surface model."""
+
+    def test_magento_settings_port_to_shopware_and_veyndo(self):
+        from zx import platforms, surfaces
+        name, files, _ = load(MAGENTO)
+        p = platforms.detect(files)
+        self.assertEqual(p.key, "magento2")
+        model = p.surfaces(files)
+        fields = {f["key"]: f for s in model if s["kind"] == "settings" for f in s["fields"]}
+        self.assertEqual((fields["enabled"]["type"], fields["enabled"]["default"]), ("bool", "1"))
+        self.assertEqual((fields["amount"]["type"], fields["amount"]["default"]), ("float", "50"))
+        self.assertEqual([o["id"] for o in fields["mode"]["options"]], ["block", "surcharge"])
+        self.assertEqual(fields["api_key"]["type"], "password")
+        self.assertEqual(fields["amount"]["source"]["path"], "acme_minimum_order/general/amount")
+        app_name, app = p.to_shopware(files, name)
+        self.assertEqual(app_name, "AcmeMinimumOrder")
+        xsd = sw.check_xsd(app)
+        if xsd is not None:
+            self.assertEqual([e for r in xsd for e in r["errors"]], [])
+        # the port read back by the decompiler keeps every field, its type and its default
+        g = decompile(app, app_name, "")
+        back = {f["key"]: f for s in surfaces.from_graph(g) if s["kind"] == "settings" for f in s["fields"]}
+        self.assertEqual(sorted(back), sorted(surfaces.camel(k) for k in fields))
+        self.assertEqual((back["enabled"]["type"], back["enabled"]["default"]), ("bool", "true"))
+        self.assertEqual(back["mode"]["type"], "select")
+        settings, notes = surfaces.veyndo_settings(model)
+        self.assertEqual({s["key"]: s["kind"] for s in settings}["apiKey"], "secret")
+        self.assertTrue(any("'mode' is a selection" in n for n in notes))
+
+    def test_every_fixture_has_an_adapter(self):
+        from zx import platforms
+        for path, key in ((APP, "shopware-app"), (PLUGIN, "shopware-plugin"), (CARTRULE, "shopware-plugin"),
+                          (os.path.join(FIX, "woocommerce", "wc-smart-fees"), "woocommerce")):
+            with contextlib.redirect_stdout(io.StringIO()):
+                _, files, _ = load(path)
+            self.assertEqual(platforms.detect(files).key, key, path)
+
+    def test_pipeline_communication_and_simulation(self):
+        from zx import workbench
+        if not logic.analyzer_ready():
+            self.skipTest("the PHP analyzer is not installed")
+        work = tempfile.mkdtemp()
+        try:
+            res = workbench.analyze(CARTRULE, work)
+            self.assertEqual(res["platform"]["key"], "shopware-plugin")
+            self.assertTrue(res["host"]["files"] and res["lean"]["obligations"])
+            lanes = {n["id"]: n["lane"] for n in res["comm"]["nodes"]}
+            hk = res["logic"]["hooks"][0]
+            self.assertEqual(lanes["b:" + hk["handler"]], "bus")
+            self.assertIn({"from": "b:" + hk["handler"], "to": "h:" + hk["handler"], "label": "signed HTTP", "kind": "sync"}, res["comm"]["edges"])
+            # cached by digest: the second run reads the file
+            self.assertEqual(workbench.analyze(CARTRULE, work)["digest"], res["digest"])
+            sim = workbench.simulate(res, 0)
+            self.assertEqual({s["src"] for s in sim["steps"]} - {"-"}, {"estimate"})
+            app = res["host"]["app"]
+            logged = [{"app": app, "hook": hk["hook"], "service": hk["service"], "memo": True, "ms": 2.0},
+                      {"app": app, "hook": hk["hook"], "service": hk["service"], "memo": False, "ms": 40.0, "httpMs": 12.0,
+                       "hostMs": 8.0, "pluginMs": 0.5, "treeMs": 6.0, "checkMs": 3.0, "bytesOut": 9000, "bytesIn": 900,
+                       "hostSteps": {"take": 4.0, "build": 2.0, "diff": 1.0}, "parts": {"context": [8000, False, "a"], "cart": [1000, True, "b"]}}]
+            sim = workbench.simulate(res, 0, logged)
+            self.assertEqual((sim["measured"]["real"], sim["measured"]["memo"], sim["measuredTotal"]), (1, 1, 40.0))
+            post = next(s for s in sim["steps"] if s["label"].startswith("POST"))
+            self.assertIn("unchanged: not sent again", post["detail"])
+        finally:
+            shutil.rmtree(work)
+
+    def test_upload_stays_in_its_folder(self):
+        from zx import workbench
+        work = tempfile.mkdtemp()
+        try:
+            buf = io.BytesIO()
+            with __import__("zipfile").ZipFile(buf, "w") as z:
+                z.writestr("Acme/registration.php", "<?php // Magento")
+                z.writestr("Acme/etc/module.xml", "<config/>")
+            dest = workbench.unpack_upload(buf.getvalue(), "acme.zip", work)
+            self.assertEqual(sorted(os.listdir(dest)), ["etc", "registration.php"])
+            self.assertIn("acme", [i["name"] for i in workbench.library(work)])
+            bad = io.BytesIO()
+            with __import__("zipfile").ZipFile(bad, "w") as z:
+                z.writestr("../evil.php", "<?php")
+            with self.assertRaises(ValueError):
+                workbench.unpack_upload(bad.getvalue(), "evil.zip", work)
+            self.assertFalse(os.path.exists(os.path.join(work, "uploads", "evil.php")))
+        finally:
+            shutil.rmtree(work)
+
+    def test_server_answers_this_machine_only(self):
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from zx import workbench
+        work = tempfile.mkdtemp()
+        workbench.Handler.state = workbench.State(work)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), workbench.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            base = "http://127.0.0.1:%d" % srv.server_address[1]
+            lib = json.loads(urllib.request.urlopen(base + "/api/library").read())
+            self.assertIn("magento2", [p["key"] for p in lib["platforms"]])
+            self.assertIn("ZxCartRule", [i["name"] for i in lib["items"]])
+            req = urllib.request.Request(base + "/api/library", headers={"Origin": "http://evil.example"})
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(req)
+            self.assertEqual(e.exception.code, 403)
+            self.assertIn(b"TRANSCEND Studio", urllib.request.urlopen(base + "/").read())
+        finally:
+            srv.shutdown()
+            shutil.rmtree(work)
+
+    def test_agent_prompt_and_switch(self):
+        from zx import agents
+        old = os.environ.get("ZX_AGENT")
+        os.environ["ZX_AGENT"] = "off"
+        try:
+            self.assertIsNone(agents.mode())
+            self.assertIn("error", agents.verify("finding", {}, CARTRULE, {"name": "ZxCartRule"}))
+        finally:
+            if old is None:
+                del os.environ["ZX_AGENT"]
+            else:
+                os.environ["ZX_AGENT"] = old
+        text, f, line = agents.prompt("finding", {"rule": "sql", "severity": "high", "title": "SQL from the request",
+                                                  "file": "src/A.php", "line": 12, "why": "x"}, CARTRULE, {"name": "ZxCartRule"})
+        self.assertEqual((f, line), ("src/A.php", 12))
+        self.assertIn("is this finding real", text)
+        self.assertEqual(agents.VERDICT["properties"]["verdict"]["enum"], ["confirmed", "refuted", "uncertain"])

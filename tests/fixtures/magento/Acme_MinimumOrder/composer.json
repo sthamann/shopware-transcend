@@ -1,0 +1,8 @@
+{
+    "name": "acme/module-minimum-order",
+    "description": "Minimum order amount with a surcharge below it (written for the TRANSCEND tests).",
+    "type": "magento2-module",
+    "version": "1.2.0",
+    "license": "MIT",
+    "autoload": {"files": ["registration.php"], "psr-4": {"Acme\\MinimumOrder\\": ""}}
+}

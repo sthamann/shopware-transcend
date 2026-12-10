@@ -416,6 +416,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <li><a href="#woo">WooCommerce</a></li>
       <li><a href="#perf">Speed &amp; scale</a></li>
       <li><a href="#review">Review</a></li>
+      <li><a href="#studio">Studio</a></li>
       <li><a href="#lean">Lean &amp; Studio</a></li>
       <li><a href="#start">Get started</a></li>
     </ul>
@@ -1168,6 +1169,39 @@ theorem no_sql_from_input : zxSqlFindings = [] := by
       </div>
     </div>
     <div class="cta reveal" style="margin-top:22px"><a class="btn primary" href="studio.html">Open TRANSCEND Studio →</a></div>
+  </div>
+</section>
+
+<section id="studio">
+  <div class="wrap">
+    <div class="eyebrow reveal">TRANSCEND Studio</div>
+    <h2 class="reveal">Drop in an extension. Watch it become a Shopware app.</h2>
+    <p class="sub reveal"><code>zx studio</code> starts a workbench on your machine. Pick an extension from the library or drop a ZIP: a Shopware plugin or app, a WooCommerce extension, a Magento 2 module. Every stage of the way is a tab you can open, and the lab shop is one click away.</p>
+
+    <div class="steps four">
+      <div class="step reveal"><div class="num">Graph</div><p>Every capability, placed by where it runs, coloured by the plan's verdict, linked to what it uses in the package and in Shopware.</p></div>
+      <div class="step reveal"><div class="num">Who talks to whom</div><p>Shop trigger, ZxBus hook with priority, failure mode and budget, the plugin's handler in the host, what it reads, what it returns, what it sends out.</p></div>
+      <div class="step reveal"><div class="num">Sandbox core</div><p>The plugin's PHP unchanged in its host, the runtime that links it, the app the shop installs, and the plan for every capability.</p></div>
+      <div class="step reveal"><div class="num">Lean</div><p>Every theorem, proved or open, and a button that has the Lean kernel check the document.</p></div>
+      <div class="step reveal"><div class="num">Simulation</div><p>One bus call as a sequence, step by step: the tree, the memory, the request, the plugin, the diff, the check. With the medians the shop logged.</p></div>
+      <div class="step reveal"><div class="num">Install</div><p>One click: the host built, started in its container with its own database, the app installed and activated in the shop.</p></div>
+      <div class="step reveal"><div class="num">Profiles</div><p>Storefront, Store API cart, checkout, mixed: every request and every bus call live, then medians, p95 and a baseline without the app.</p></div>
+      <div class="step reveal"><div class="num">Port</div><p>The settings as the source platform declares them, as the Shopware administration shows them, and as Veyndo settings.</p></div>
+    </div>
+
+    <div class="split2">
+      <div class="card reveal">
+        <span class="tag t-blue">One adapter per shop system</span>
+        <h3>Magento 2: its settings in Shopware, one click.</h3>
+        <p>A shop system plugs in at one place: an adapter recognises the package, reads its surfaces into a neutral model, and turns it into what Shopware reads. The Magento adapter reads <code>system.xml</code> with the defaults of <code>config.xml</code>: switches, numbers, selects, secrets. Installed from the studio, the lab shop has the module's settings with their defaults. Its PHP is listed, not run yet.</p>
+      </div>
+      <div class="card reveal">
+        <span class="tag t-teal">Optional</span>
+        <h3>An agent checks a finding against the code.</h3>
+        <p>With the Anthropic SDK or Claude Code on the machine, a click sends one finding or one open obligation to Claude. It reads the code and answers confirmed, refuted or uncertain, with the lines it relies on and a fix. The answer is shown as its opinion; nothing is changed by it.</p>
+      </div>
+    </div>
+<pre class="flow reveal" style="margin-top:22px">ZX_LIBRARY=~/plugins python3 -m zx studio --open        # http://127.0.0.1:8740/</pre>
   </div>
 </section>
 

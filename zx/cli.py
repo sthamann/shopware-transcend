@@ -358,6 +358,9 @@ def cmd_carts(a):
 
 
 def cmd_studio(a):
+    if not a.folder:
+        from . import workbench
+        return workbench.serve(a.port, a.work, a.open)
     from . import studioapp
     reports, carts = studioapp.collect(a.folder)
     withheld = 0
@@ -636,9 +639,13 @@ def main(argv=None):
     s.add_argument("-o", "--out", default=None)
     s.set_defaults(fn=cmd_carts)
 
-    s = sub.add_parser("studio", help="folder of zx audit / zx carts results -> TRANSCEND Studio (one HTML page)")
-    s.add_argument("folder")
+    s = sub.add_parser("studio", help="TRANSCEND Studio: the workbench on this machine; with a folder of zx audit / "
+                                      "zx carts results, the static review page instead")
+    s.add_argument("folder", nargs="?", help="results of zx audit / zx carts: write the static page")
     s.add_argument("-o", "--out", default="studio.html")
+    s.add_argument("--port", type=int, default=8740)
+    s.add_argument("--work", default=None, help="the workbench's folder (default zx-out/studio)")
+    s.add_argument("--open", action="store_true", help="open the workbench in the browser")
     s.add_argument("--redact", action="store_true", help="leave out extensions with high or medium findings")
     s.set_defaults(fn=cmd_studio)
 

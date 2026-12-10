@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TRANSCEND Studio</title>
+<style>
+:root{
+  --blue:#189eff; --blue-ink:#0870c8; --blue-soft:#e8f4ff; --navy:#0f2033;
+  --ink:#1c2733; --ink-2:#52667a; --ink-3:#7f8fa4; --line:#d9e1e8; --line-2:#eef1f4;
+  --bg:#f3f5f7; --card:#fff;
+  --crit:#de294c; --crit-soft:#fdecef; --crit-ink:#b01a38;
+  --warn:#f0a52b; --warn-soft:#fff5e5; --warn-ink:#8a5300;
+  --ok:#37b24d; --ok-soft:#eaf7ed; --ok-ink:#1e7a30;
+  --violet:#6a4ce2; --violet-soft:#efebfd;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s8:#ec4647;
+  --radius:8px; --shadow:0 1px 2px rgba(16,32,48,.06),0 2px 8px rgba(16,32,48,.05);
+  --font:Inter,"Source Sans Pro",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:14px/1.5 var(--font);color:var(--ink);background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
+a{color:var(--blue-ink)}
+button{font:inherit}
+header.top{height:54px;flex:none;display:flex;align-items:center;gap:14px;padding:0 18px;background:var(--navy);color:#fff}
+.logo{width:28px;height:28px;border-radius:7px;background:var(--blue);display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px}
+.brand{font-weight:600;font-size:15px}.brand small{color:#9fb3c8;font-weight:400;margin-left:6px}
+.grow{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 10px;border-radius:99px;background:rgba(255,255,255,.08);color:#d6e2ee;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ink-3);display:inline-block}
+.dot.on{background:#4ad36a}.dot.off{background:#f25c5c}.dot.mid{background:var(--warn)}
+.app{flex:1;display:flex;min-height:0}
+nav.side{width:300px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.side .tools{padding:12px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid var(--line-2)}
+input[type=search],input[type=number],select{height:34px;border:1px solid var(--line);border-radius:6px;padding:0 10px;font:inherit;color:var(--ink);background:#fff}
+input[type=search]{width:100%}
+.drop{border:1.5px dashed #b9c7d4;border-radius:8px;padding:10px;text-align:center;color:var(--ink-2);font-size:12.5px;cursor:pointer;background:#fafcfd}
+.drop.hover{border-color:var(--blue);background:var(--blue-soft)}
+.side .list{overflow:auto;padding:0 8px 16px;flex:1}
+.side h3{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);margin:14px 10px 4px;font-weight:600}
+.item{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:6px;cursor:pointer;color:var(--ink);font-size:13.5px}
+.item:hover{background:var(--line-2)}.item.sel{background:var(--blue-soft);color:var(--blue-ink);font-weight:600}
+.item .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side .foot{border-top:1px solid var(--line-2);padding:10px 12px;display:flex;gap:8px}
+.linkbtn{background:none;border:0;color:var(--blue-ink);cursor:pointer;padding:4px 6px;border-radius:5px;font-size:13px}
+.linkbtn:hover{background:var(--blue-soft)}
+main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.head{background:#fff;border-bottom:1px solid var(--line);padding:14px 22px 0}
+.head h1{margin:0;font-size:20px;font-weight:650;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.head .sub{color:var(--ink-2);font-size:13px;margin:2px 0 10px}
+.badge{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--line-2);color:var(--ink-2)}
+.badge.blue{background:var(--blue-soft);color:var(--blue-ink)}.badge.ok{background:var(--ok-soft);color:var(--ok-ink)}
+.badge.warn{background:var(--warn-soft);color:var(--warn-ink)}.badge.crit{background:var(--crit-soft);color:var(--crit-ink)}
+.badge.violet{background:var(--violet-soft);color:var(--violet)}
+.tabs{display:flex;gap:0;overflow-x:auto;scrollbar-width:none}
+.tab{border:0;background:none;padding:9px 10px;cursor:pointer;color:var(--ink-2);border-bottom:2.5px solid transparent;white-space:nowrap;font-size:13.5px;display:flex;align-items:center;gap:6px}
+.tab .n{font-size:11px;background:var(--line-2);border-radius:99px;padding:0 6px;color:var(--ink-2)}
+.tab:hover{color:var(--ink)}.tab.on{color:var(--blue-ink);border-bottom-color:var(--blue);font-weight:600}
+.tab .step{font-size:10.5px;color:var(--ink-3);font-weight:600}
+.body{flex:1;overflow:auto;padding:18px 22px 40px;min-height:0}
+.body.full{padding:0;overflow:hidden;display:flex}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 18px;margin-bottom:16px}
+.card h2{font-size:15px;margin:0 0 10px;font-weight:650}
+.card h2 small{font-weight:400;color:var(--ink-3);margin-left:6px;font-size:12.5px}
+.muted{color:var(--ink-3)}.small{font-size:12.5px}
+.grid{display:grid;gap:16px}.grid>*{min-width:0}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+@media(max-width:1200px){.g3,.g4{grid-template-columns:1fr 1fr}}
+.stat{background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.stat b{display:block;font-size:22px;font-weight:650}.stat span{color:var(--ink-2);font-size:12.5px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line-2);vertical-align:top;font-size:13px}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-3);font-weight:600}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+code,.mono{font-family:var(--mono);font-size:12px}
+pre{font-family:var(--mono);font-size:12px;background:#0f1c2b;color:#d8e3ee;border-radius:8px;padding:12px 14px;overflow:auto;margin:0;line-height:1.5}
+.btn{border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 12px;cursor:pointer;color:var(--ink);font-size:13px;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{border-color:#b9c7d4}.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}.btn.primary:hover{background:var(--blue-ink)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.violet{border-color:#c9bdf6;color:var(--violet)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.console{background:#0f1c2b;color:#cfe0f0;font-family:var(--mono);font-size:12px;border-radius:8px;padding:10px 12px;height:220px;overflow:auto;white-space:pre-wrap}
+.console .err{color:#ff8a8a}.console .ok{color:#7ee29a}
+.empty{padding:60px 20px;text-align:center;color:var(--ink-2)}
+.hero{max-width:980px;margin:10px auto}
+.hero h1{font-size:26px;margin:6px 0 6px}
+.flow{display:flex;gap:0;align-items:stretch;flex-wrap:wrap;margin:16px 0}
+.flow .st{flex:1;min-width:120px;background:#fff;border:1px solid var(--line);padding:10px 12px;position:relative;font-size:12.5px}
+.flow .st:first-child{border-radius:8px 0 0 8px}.flow .st:last-child{border-radius:0 8px 8px 0}
+.flow .st b{display:block;font-size:13px;color:var(--blue-ink)}
+/* graph canvas */
+.canvas{flex:1;position:relative;overflow:hidden;background:#fbfcfd;background-image:radial-gradient(#dde5ec 1px,transparent 1px);background-size:18px 18px;cursor:grab}
+.canvas svg{width:100%;height:100%;display:block}
+.canvas .tb{position:absolute;left:12px;top:12px;display:flex;gap:8px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 8px;box-shadow:var(--shadow);z-index:2;flex-wrap:wrap;max-width:calc(100% - 24px)}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);align-items:center}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-2px}
+.drawer{width:360px;flex:none;border-left:1px solid var(--line);background:#fff;overflow:auto;padding:16px 18px}
+.drawer h3{margin:0 0 4px;font-size:15px;word-break:break-word}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:4px 10px;font-size:12.5px;margin:10px 0}
+.kv div:nth-child(odd){color:var(--ink-3)}.kv div{min-width:0;overflow-wrap:anywhere}
+.chips{display:flex;flex-wrap:wrap;gap:4px}.chip{font-family:var(--mono);font-size:11px;background:var(--line-2);border-radius:4px;padding:1px 6px;word-break:break-all}
+svg text{font-family:var(--font)}
+.node rect{transition:opacity .15s}
+.dim{opacity:.18}
+/* lean */
+.lean-wrap{display:grid;grid-template-columns:380px 1fr;gap:16px;align-items:start}
+.obl{border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin-bottom:8px;background:#fff}
+.obl .t{font-weight:600;font-size:13px;display:flex;gap:8px;align-items:center}
+.obl p{margin:4px 0 0;font-size:12.5px;color:var(--ink-2)}
+.leansrc{max-height:72vh}
+.kw{color:#7fb8ff}.cm{color:#7f8fa4}.so{color:#ffb86b;font-weight:600}.str{color:#9fe0a8}
+/* review */
+.finding{border:1px solid var(--line);border-left:4px solid var(--ink-3);border-radius:8px;padding:10px 12px;margin-bottom:10px;background:#fff}
+.finding.high{border-left-color:var(--crit)}.finding.medium{border-left-color:var(--warn)}.finding.low{border-left-color:var(--ink-3)}
+.finding .t{font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.finding .where{font-family:var(--mono);font-size:12px;color:var(--ink-2);word-break:break-all}
+.verdict{margin-top:8px;border:1px dashed #c9bdf6;background:#faf8ff;border-radius:8px;padding:8px 10px;font-size:12.5px}
+.verdict b{color:var(--violet)}
+/* sandbox */
+.arch{display:grid;grid-template-columns:1fr 170px 1fr;gap:0;align-items:stretch}
+.box{border:1.5px solid var(--line);border-radius:10px;padding:12px;background:#fff}
+.box h4{margin:0 0 8px;font-size:13px}
+.box .part{border:1px solid var(--line-2);border-radius:6px;padding:6px 9px;margin-bottom:6px;font-size:12.5px;background:#fbfcfd}
+.box.shop{border-color:#9fd2ff}.box.host{border-color:#c9bdf6}
+.wires{display:flex;flex-direction:column;justify-content:center;gap:10px;padding:0 8px}
+.wire{font-size:11.5px;text-align:center;color:var(--ink-2);border-bottom:2px solid var(--blue);padding-bottom:2px;position:relative}
+.wire.async{border-bottom-style:dashed;border-bottom-color:var(--ink-3)}
+.wire.gw{border-bottom-color:var(--violet)}
+.verdict-auto{color:var(--ok-ink)}.verdict-remote{color:var(--blue-ink)}.verdict-partial{color:var(--warn-ink)}.verdict-manual,.verdict-blocked{color:var(--crit-ink)}
+/* simulation */
+.sim{display:grid;grid-template-columns:280px 1fr;gap:16px;align-items:start}.sim>*,.lean-wrap>*{min-width:0}
+.hk{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;cursor:pointer;background:#fff;font-size:12.5px}
+.hk.sel{border-color:var(--blue);background:var(--blue-soft)}
+.hk b{display:block;font-size:13px}
+/* port */
+.sw-form{border:1px solid var(--line);border-radius:8px;background:#fff}
+.sw-form .cardhead{padding:10px 14px;border-bottom:1px solid var(--line-2);font-weight:600;font-size:13.5px}
+.sw-field{padding:8px 14px}
+.sw-field label{display:block;font-size:12px;font-weight:600;color:var(--ink);margin-bottom:3px}
+.sw-field .ctl{height:32px;border:1px solid var(--line);border-radius:4px;padding:0 9px;display:flex;align-items:center;color:var(--ink-2);font-size:12.5px;background:#fff}
+.sw-field .help{font-size:11.5px;color:var(--ink-3);margin-top:2px}
+.switch{width:34px;height:18px;border-radius:99px;background:var(--blue);position:relative;display:inline-block}
+.switch:after{content:"";position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+.switch.off{background:#c3ced9}.switch.off:after{left:2px;right:auto}
+.vy{border:1px solid var(--line);border-radius:8px;background:#fff;padding:10px 14px}
+.vy .r{display:flex;justify-content:space-between;border-bottom:1px solid var(--line-2);padding:6px 0;font-size:12.5px}
+/* profile chart */
+.chart{position:relative;height:260px;border:1px solid var(--line-2);border-radius:8px;background:#fff}
+.chart svg{width:100%;height:100%}
+.tip{position:fixed;pointer-events:none;background:#0f1c2b;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;z-index:50;display:none;max-width:320px}
+.tree{font-family:var(--mono);font-size:12px;max-height:60vh;overflow:auto}
+.tree div{padding:1px 0;cursor:pointer;white-space:nowrap}.tree div:hover{color:var(--blue-ink)}
+.bar{height:8px;border-radius:4px;background:var(--line-2);overflow:hidden;display:flex}
+.bar span{display:block;height:100%}
+.note{background:var(--blue-soft);border:1px solid #b9dcfb;border-radius:8px;padding:9px 12px;font-size:12.5px;color:var(--ink)}
+.note.warn{background:var(--warn-soft);border-color:#f6d59b}
+.spinner{width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:spin .8s linear infinite;display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">T</div>
+  <div class="brand">TRANSCEND Studio<small>the AI app virtualizer</small></div>
+  <div class="grow"></div>
+  <span class="pill" id="labpill"><span class="dot"></span>lab: checking</span>
+  <span class="pill" id="agentpill"><span class="dot"></span>agents</span>
+  <span class="pill" id="ver"></span>
+</header>
+<div class="app">
+  <nav class="side">
+    <div class="tools">
+      <input type="search" id="q" placeholder="Filter extensions">
+      <label class="drop" id="drop">Drop a ZIP here or click: a Shopware plugin or app, a WooCommerce extension, a Magento 2 module<input type="file" id="file" accept=".zip" hidden></label>
+    </div>
+    <div class="list" id="list"></div>
+    <div class="foot"><button class="linkbtn" onclick="home()">Overview</button><button class="linkbtn" onclick="showPlatforms()">Platforms</button><button class="linkbtn" onclick="showLab()">Lab shop</button></div>
+  </nav>
+  <main id="main"></main>
+</div>
+<div class="tip" id="tip"></div>
+<script>
+"use strict";
+const $ = (s, e) => (e || document).querySelector(s);
+const h = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const SERIES = ["--s1","--s2","--s3","--s4","--s5","--s6","--s7","--s8"].map(v => getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+const S = {lib: null, sel: null, res: {}, tab: "source", lab: null, agents: null, sim: {hook: 0}, profile: null};
+const TABS = [["source","Source"],["graph","Graph"],["comm","Communication"],["host","Sandbox core"],["lean","Lean"],["review","Review"],["sim","Simulation"],["shop","Shop"],["port","Port"]];
+
+async function api(path, opts) { const r = await fetch(path, opts); return r.json(); }
+function stream(path, onEvent) {
+  const es = new EventSource(path);
+  es.onmessage = ev => { const d = JSON.parse(ev.data); onEvent(d); if (["result","done","error"].includes(d.type)) es.close(); };
+  es.onerror = () => { es.close(); onEvent({type: "closed"}); };
+  return es;
+}
+function tip(e, html) { const t = $("#tip"); if (!html) { t.style.display = "none"; return; } t.innerHTML = html; t.style.display = "block"; t.style.left = (e.clientX + 14) + "px"; t.style.top = (e.clientY + 12) + "px"; }
+function kb(b) { return b == null ? "" : b >= 1048576 ? (b/1048576).toFixed(1) + " MB" : b >= 1024 ? (b/1024).toFixed(1) + " KB" : b + " B"; }
+
+// ---------------------------------------------------------------- library
+async function loadLibrary() {
+  S.lib = await api("/api/library");
+  S.agents = S.lib.agents;
+  $("#ver").textContent = "zx " + S.lib.version;
+  $("#agentpill").innerHTML = '<span class="dot ' + (S.agents ? "on" : "") + '"></span>agents: ' + (S.agents ? (S.agents === "api" ? "Anthropic API" : "Claude Code") : "off");
+  renderList();
+}
+function renderList() {
+  const q = $("#q").value.toLowerCase();
+  let html = "", group = null;
+  for (const it of S.lib.items) {
+    if (q && !it.name.toLowerCase().includes(q)) continue;
+    if (it.group !== group) { group = it.group; html += "<h3>" + h(group) + "</h3>"; }
+    const r = S.res[it.id];
+    const plat = r && r.platform ? '<span class="badge">' + h(r.platform.key.replace("shopware-","sw-")) + "</span>" : "";
+    html += '<div class="item' + (S.sel === it.id ? " sel" : "") + '" onclick="select(\'' + it.id + '\')"><span class="nm">' + h(it.name) + "</span>" + plat + "</div>";
+  }
+  $("#list").innerHTML = html || '<div class="muted small" style="padding:12px">Nothing found.</div>';
+}
+$("#q").addEventListener("input", renderList);
+const drop = $("#drop");
+drop.addEventListener("click", e => { if (e.target === drop) $("#file").click(); });
+["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("hover"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("hover"); }));
+drop.addEventListener("drop", e => upload(e.dataTransfer.files[0]));
+$("#file").addEventListener("change", e => upload(e.target.files[0]));
+async function upload(f) {
+  if (!f) return;
+  drop.textContent = "Unpacking " + f.name + " ...";
+  const r = await api("/api/upload", {method: "POST", headers: {"X-Filename": encodeURIComponent(f.name)}, body: f});
+  drop.innerHTML = 'Drop a ZIP here or click: a Shopware plugin or app, a WooCommerce extension, a Magento 2 module<input type="file" id="file" accept=".zip" hidden>';
+  $("#file").addEventListener("change", e => upload(e.target.files[0]));
+  if (r.error) { alert(r.error); return; }
+  await loadLibrary();
+  select(r.id);
+}
+
+// ---------------------------------------------------------------- selection and pipeline
+function select(id, force) {
+  S.sel = id; renderList();
+  const it = S.lib.items.find(i => i.id === id);
+  if (S.res[id] && !force) { renderExt(); return; }
+  $("#main").innerHTML = '<div class="head"><h1>' + h(it ? it.name : id) + ' <span class="spinner"></span></h1><div class="sub">Running the pipeline</div></div><div class="body"><div class="console" id="plog"></div></div>';
+  const log = $("#plog");
+  stream("/api/analyze?id=" + id + (force ? "&force=1" : ""), d => {
+    if (d.type === "log") log.textContent += d.text + "\n";
+    if (d.type === "error") log.innerHTML += '<span class="err">' + h(d.text) + "</span>\n";
+    if (d.type === "result") { S.res[id] = d.result; renderList(); if (S.sel === id) renderExt(); }
+  });
+}
+function R() { return S.res[S.sel]; }
+function counts(r) {
+  return {source: r.source.count, graph: r.graph ? r.graph.nodes.length : 0, comm: r.comm ? r.comm.edges.length : 0,
+    host: r.host ? r.host.files.length : 0, lean: r.lean ? r.lean.obligations.length : 0,
+    review: r.review ? r.review.findings.length : 0, sim: r.logic ? r.logic.hooks.length : 0, shop: "", port: r.surfaces ? r.surfaces.model.reduce((a, s) => a + (s.fields ? s.fields.length : (s.items || []).length), 0) : 0};
+}
+function renderExt() {
+  const r = R();
+  const p = r.platform || {};
+  const c = counts(r);
+  const origin = r.origin === "shopware-plugin" ? "plugin: PHP runs in a host" : r.origin === "shopware-app" ? "app: runs in the shop" : (r.origin || "");
+  $("#main").innerHTML =
+    '<div class="head"><h1>' + h(r.name) + ' <span class="badge blue">' + h(p.label || "unknown") + '</span> <span class="badge">' + h(origin) + '</span>' +
+    (r.review && r.review.counts ? sevBadges(r.review.counts) : "") +
+    '<span class="grow"></span><button class="btn" onclick="select(S.sel,true)" title="Run every stage again">Run again</button></h1>' +
+    '<div class="sub">' + h(r.source.count) + " files, " + kb(r.source.bytes) + " &middot; digest <code>" + h(r.digest.slice(0,16)) + "</code> &middot; pipeline " + h(r.ms) + " ms" +
+    (r.bridge && r.bridge.name !== r.name ? " &middot; read as Shopware plugin <b>" + h(r.bridge.name) + "</b>" : "") + "</div>" +
+    '<div class="tabs">' + TABS.map(([k, l], i) => '<button class="tab' + (S.tab === k ? " on" : "") + '" onclick="tab(\'' + k + '\')"><span class="step">' + (i + 1) + "</span>" + l + (c[k] !== "" && c[k] != null ? ' <span class="n">' + c[k] + "</span>" : "") + "</button>").join("") + "</div></div>" +
+    '<div class="body" id="body"></div>';
+  tab(S.tab);
+}
+function sevBadges(c) {
+  let s = "";
+  if (c.high) s += ' <span class="badge crit">' + c.high + " high</span>";
+  if (c.medium) s += ' <span class="badge warn">' + c.medium + " medium</span>";
+  if (c.low) s += ' <span class="badge">' + c.low + " low</span>";
+  return s;
+}
+function tab(k) {
+  S.tab = k;
+  document.querySelectorAll(".tab").forEach((b, i) => b.classList.toggle("on", TABS[i][0] === k));
+  const body = $("#body");
+  body.className = "body" + (["graph","comm"].includes(k) ? " full" : "");
+  ({source: vSource, graph: vGraph, comm: vComm, host: vHost, lean: vLean, review: vReview, sim: vSim, shop: vShop, port: vPort})[k](body, R());
+}
+
+// ---------------------------------------------------------------- 1 source
+function vSource(body, r) {
+  const p = r.platform || {};
+  const langs = Object.entries(r.source.langs).sort((a, b) => b[1] - a[1]);
+  const total = langs.reduce((a, x) => a + x[1], 0);
+  let tree = "";
+  for (const f of r.source.files) tree += '<div onclick="openFile(\'' + h(f.path).replace(/'/g, "\\'") + '\')">' + h(f.path) + ' <span class="muted">' + kb(f.size) + "</span></div>";
+  body.innerHTML =
+    '<div class="grid g4">' +
+    stat(r.source.count, "files in the package") + stat(kb(r.source.bytes), "of code and assets") +
+    stat(p.carriesCode ? "carried" : "listed", "its code: " + (p.runtime || "")) + stat(r.graph ? r.graph.nodes.length : 0, "capabilities in the graph") + "</div>" +
+    '<div class="grid g2" style="margin-top:16px"><div class="card"><h2>Platform adapter <small>zx/platforms.py</small></h2>' +
+    '<div class="kv"><div>Platform</div><div><b>' + h(p.label) + "</b> (<code>" + h(p.key) + "</code>)</div><div>Language</div><div>" + h(p.language) +
+    "</div><div>Code</div><div>" + (p.carriesCode ? "carried: " : "not carried: ") + h(p.runtime) + "</div><div>As Shopware</div><div>" +
+    h(r.bridge ? r.bridge.name + " (" + r.bridge.count + " files" + (r.bridge.files.length ? ", " + r.bridge.files.length + " added by the adapter" : "") + ")" : "") + "</div></div>" +
+    '<div class="bar" style="margin:12px 0 6px">' + langs.map(([l, n], i) => '<span title="' + h(l) + ": " + n + '" style="width:' + (100 * n / total) + "%;background:" + SERIES[i % 8] + '"></span>').join("") + "</div>" +
+    '<div class="legend">' + langs.map(([l, n], i) => "<span><i style=\"background:" + SERIES[i % 8] + "\"></i>" + h(l) + " " + n + "</span>").join("") + "</div>" +
+    (r.bridge && r.bridge.files.length ? '<h2 style="margin-top:14px">Files the adapter added <small>the bridge: what the platform\'s code runs on</small></h2><div class="tree" style="max-height:180px">' + r.bridge.files.slice(0, 200).map(f => "<div>" + h(f) + "</div>").join("") + "</div>" : "") +
+    '</div><div class="card"><h2>Files <small>click to read</small></h2><div class="tree">' + tree + "</div></div></div>" +
+    '<div class="card" id="fileview" style="display:none"></div>';
+}
+function stat(v, l) { return '<div class="stat"><b>' + h(v) + "</b><span>" + h(l) + "</span></div>"; }
+async function openFile(path) {
+  const d = await api("/api/file?id=" + S.sel + "&path=" + encodeURIComponent(path));
+  const v = $("#fileview"); v.style.display = "block";
+  v.innerHTML = "<h2>" + h(path) + "</h2><pre style=\"max-height:60vh\">" + numbered(d.text || d.error) + "</pre>";
+  v.scrollIntoView({behavior: "smooth"});
+}
+function numbered(t) { return h(t).split("\n").map((l, i) => '<span class="cm">' + String(i + 1).padStart(4) + "</span>  " + l).join("\n"); }
+
+// ---------------------------------------------------------------- pan & zoom canvas
+function canvas(body, toolbar, drawer) {
+  body.innerHTML = '<div class="canvas" id="cv"><div class="tb">' + toolbar + '</div><svg id="svg"><g id="vp"></g></svg></div><div class="drawer" id="drawer">' + (drawer || "") + "</div>";
+  const svg = $("#svg"), vp = $("#vp"), cv = $("#cv");
+  const st = {x: 24, y: 96, k: 0.8};
+  const apply = () => vp.setAttribute("transform", "translate(" + st.x + "," + st.y + ") scale(" + st.k + ")");
+  apply();
+  let drag = null;
+  cv.addEventListener("mousedown", e => { if (e.target.closest(".tb") || e.target.closest(".node")) return; drag = {x: e.clientX - st.x, y: e.clientY - st.y}; cv.style.cursor = "grabbing"; });
+  window.onmousemove = e => { if (drag) { st.x = e.clientX - drag.x; st.y = e.clientY - drag.y; apply(); } };
+  window.onmouseup = () => { drag = null; cv.style.cursor = "grab"; };
+  cv.addEventListener("wheel", e => { e.preventDefault(); const r = svg.getBoundingClientRect(); const mx = e.clientX - r.left, my = e.clientY - r.top; const f = Math.exp(-e.deltaY * 0.0015); const k = Math.min(3, Math.max(0.12, st.k * f)); st.x = mx - (mx - st.x) * k / st.k; st.y = my - (my - st.y) * k / st.k; st.k = k; apply(); }, {passive: false});
+  return {vp, fit: (w, hgt) => { const r = svg.getBoundingClientRect(); const top = $(".tb", cv).offsetHeight + 46; st.k = Math.min(1, Math.max(0.5, Math.min((r.width - 48) / w, (r.height - top - 20) / hgt))); st.x = 24; st.y = top; apply(); }};
+}
+function curve(x1, y1, x2, y2) { const dx = Math.max(40, Math.abs(x2 - x1) / 2); return "M" + x1 + "," + y1 + " C" + (x1 + dx) + "," + y1 + " " + (x2 - dx) + "," + y2 + " " + x2 + "," + y2; }
+const NS = "http://www.w3.org/2000/svg";
+
+// ---------------------------------------------------------------- 2 capability graph
+const TIERS = [["declarative","Declarative: lifted into the app"],["sandbox","Sandbox: app scripts"],["remote","Remote: the host"],["native","Native PHP: runs in the host"],["inert","Inert: carried"],["opaque","Opaque"],["shopware","Shopware: what it leans on"]];
+const VCOL = {auto: "#37b24d", remote: "#189eff", partial: "#f0a52b", manual: "#de294c", blocked: "#de294c", dropped: "#7f8fa4"};
+function vGraph(body, r) {
+  const g = r.graph;
+  const tb = '<input type="search" id="gq" placeholder="Find a node" style="width:180px;height:30px"><span class="legend"><span><i style="background:#37b24d"></i>auto</span><span><i style="background:#189eff"></i>remote / host</span><span><i style="background:#f0a52b"></i>partial</span><span><i style="background:#de294c"></i>manual</span><span><i style="background:#c3ced9"></i>no plan</span></span><span class="muted small">' + g.nodes.length + " nodes, " + g.edges.length + " edges &middot; drag, scroll to zoom</span>";
+  const {vp, fit} = canvas(body, tb, '<div class="muted">Every capability of the extension, placed by where it runs. Click a node for its configuration, effects, dependencies and the plan\'s verdict.</div>' + diagList(g.diagnostics));
+  const cols = {};
+  for (const n of g.nodes) (cols[n.tier] = cols[n.tier] || []).push(n);
+  const pos = {}; let x = 0; const W = 230, HN = 40, MAXR = 22;
+  let maxY = 0;
+  for (const [tier, label] of TIERS) {
+    const ns = (cols[tier] || []).sort((a, b) => a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label));
+    if (!ns.length) continue;
+    const ncol = Math.ceil(ns.length / MAXR);
+    const t = document.createElementNS(NS, "text"); t.setAttribute("x", x); t.setAttribute("y", -14); t.setAttribute("font-size", "13"); t.setAttribute("font-weight", "600"); t.setAttribute("fill", "#52667a"); t.textContent = label + " (" + ns.length + ")"; vp.appendChild(t);
+    ns.forEach((n, i) => { pos[n.id] = {x: x + Math.floor(i / MAXR) * (W + 20), y: (i % MAXR) * HN}; maxY = Math.max(maxY, pos[n.id].y); });
+    x += ncol * (W + 20) + 120;
+  }
+  const eg = document.createElementNS(NS, "g"); vp.appendChild(eg);
+  const paths = [];
+  for (const e of g.edges) {
+    const a = pos[e.from], b = pos[e.to]; if (!a || !b) continue;
+    const p = document.createElementNS(NS, "path");
+    const fwd = b.x >= a.x;
+    p.setAttribute("d", curve(a.x + (fwd ? W : 0), a.y + 15, b.x + (fwd ? 0 : W), b.y + 15));
+    p.setAttribute("fill", "none"); p.setAttribute("stroke", e.to.startsWith("shop:") ? "#b9c7d4" : "#189eff"); p.setAttribute("stroke-width", "1.2"); p.setAttribute("opacity", ".55");
+    p.dataset.a = e.from; p.dataset.b = e.to; eg.appendChild(p); paths.push(p);
+  }
+  const byId = {};
+  for (const n of g.nodes) {
+    const p = pos[n.id]; if (!p) continue;
+    const gr = document.createElementNS(NS, "g"); gr.setAttribute("class", "node"); gr.setAttribute("transform", "translate(" + p.x + "," + p.y + ")"); gr.style.cursor = "pointer";
+    const col = n.tier === "shopware" ? "#9fb3c8" : (VCOL[n.verdict] || "#c3ced9");
+    gr.innerHTML = '<rect width="' + W + '" height="30" rx="6" fill="#fff" stroke="' + col + '" stroke-width="1.5"></rect><rect width="5" height="30" rx="2" fill="' + col + '"></rect>' +
+      '<text x="12" y="13" font-size="11.5" font-weight="600" fill="#1c2733">' + h(n.label.slice(0, 32)) + '</text><text x="12" y="25" font-size="9.5" fill="#7f8fa4">' + h(n.kind) + "</text>";
+    gr.addEventListener("click", () => nodeDetail(n, g, paths, byId));
+    gr.addEventListener("mouseenter", () => focusPaths(paths, n.id, byId));
+    gr.addEventListener("mouseleave", () => focusPaths(paths, null, byId));
+    vp.appendChild(gr); byId[n.id] = gr;
+  }
+  fit(x, maxY + 60);
+  $("#gq").addEventListener("input", e => { const q = e.target.value.toLowerCase(); for (const n of g.nodes) if (byId[n.id]) byId[n.id].classList.toggle("dim", !!q && !(n.label + " " + n.id + " " + n.kind).toLowerCase().includes(q)); });
+}
+function focusPaths(paths, id, byId) {
+  const near = new Set([id]);
+  for (const p of paths) { const on = !id || p.dataset.a === id || p.dataset.b === id; p.setAttribute("opacity", on ? (id ? ".95" : ".55") : ".06"); p.setAttribute("stroke-width", on && id ? "2" : "1.2"); if (id && on) { near.add(p.dataset.a); near.add(p.dataset.b); } }
+  for (const k in byId) byId[k].classList.toggle("dim", !!id && !near.has(k));
+}
+function diagList(ds) {
+  if (!ds || !ds.length) return "";
+  return '<h3 style="margin-top:14px">Diagnostics (' + ds.length + ")</h3>" + ds.slice(0, 60).map(d => '<div class="small" style="margin:4px 0"><span class="badge ' + (d.level === "error" ? "crit" : "warn") + '">' + h(d.code) + "</span> " + h(d.message) + "</div>").join("");
+}
+function nodeDetail(n, g, paths, byId) {
+  focusPaths(paths, n.id, byId);
+  const uses = g.edges.filter(e => e.from === n.id).map(e => e.to), usedBy = g.edges.filter(e => e.to === n.id).map(e => e.from);
+  $("#drawer").innerHTML = "<h3>" + h(n.label) + '</h3><div class="mono muted" style="word-break:break-all">' + h(n.full || n.id) + "</div>" +
+    '<div class="kv"><div>Kind</div><div>' + h(n.kind) + "</div><div>Runs</div><div>" + h(n.tier) + "</div>" +
+    (n.verdict ? '<div>Plan</div><div><b class="verdict-' + h(n.verdict) + '">' + h(n.verdict) + "</b> " + h(n.target || "") + "</div>" : "") + "</div>" +
+    (n.why ? '<p class="small">' + h(n.why) + "</p>" : "") +
+    chipBlock("Effects", n.effects) + chipBlock("Leans on", n.deps) + chipBlock("Files", n.files) + chipBlock("Uses (in this graph)", uses) + chipBlock("Used by", usedBy) +
+    (n.notes && n.notes.length ? chipBlock("Notes", n.notes) : "") +
+    (n.config && Object.keys(n.config).length ? '<h3 style="margin-top:12px;font-size:13px">Configuration</h3><pre style="max-height:300px">' + h(JSON.stringify(n.config, null, 1)) + "</pre>" : "");
+}
+function chipBlock(t, xs) { if (!xs || !xs.length) return ""; return '<div style="margin-top:10px"><div class="muted small" style="margin-bottom:3px">' + h(t) + '</div><div class="chips">' + xs.map(x => '<span class="chip">' + h(x) + "</span>").join("") + "</div></div>"; }
+
+// ---------------------------------------------------------------- 3 communication
+const ECOL = {sync: "#189eff", data: "#9fb3c8", money: "#de294c", async: "#7f8fa4", net: "#6a4ce2", service: "#b9c7d4", "": "#9fb3c8"};
+function vComm(body, r) {
+  if (!r.comm) { body.className = "body"; body.innerHTML = '<div class="empty">' + (r.origin === "shopware-app" ? "An app runs no PHP: the shop talks to it only through its manifest (webhooks, scripts, admin modules). The Sandbox core and Graph tabs show them." : h(r.logicError || "No logic graph.")) + "</div>"; return; }
+  const c = r.comm;
+  const tb = '<span class="legend"><span><i style="background:#189eff"></i>synchronous (bus)</span><span><i style="background:#7f8fa4"></i>asynchronous</span><span><i style="background:#de294c"></i>sets a price</span><span><i style="background:#6a4ce2"></i>HTTP out</span><span><i style="background:#9fb3c8"></i>reads / writes</span></span><span class="muted small">' + c.nodes.length + " nodes, " + c.edges.length + " connections</span>";
+  const {vp, fit} = canvas(body, tb, '<div class="muted">Who talks to whom. Left: what fires in the shop. Then the way it takes: a ZxBus hook (synchronous, signed, with a time budget) or asynchronous. Then the plugin\'s own code, running unchanged in the host, and what it reads, what it returns, and what it sends elsewhere.<br><br>Click any box to follow its connections.</div>' + busSummary(r));
+  const lanes = c.lanes.map(l => l.key);
+  const byLane = {}; for (const n of c.nodes) (byLane[n.lane] = byLane[n.lane] || []).push(n);
+  // order: triggers as found, then each lane by the mean position of what feeds it
+  const idx = {};
+  const W = 240, GAP = 120, HN = 40;
+  lanes.forEach((lane, li) => {
+    const ns = byLane[lane] || [];
+    if (li > 0) ns.forEach(n => { const ins = c.edges.filter(e => e.to === n.id && idx[e.from] != null).map(e => idx[e.from]); n._o = ins.length ? ins.reduce((a, b) => a + b, 0) / ins.length : 9999; });
+    if (li > 0) ns.sort((a, b) => a._o - b._o);
+    ns.forEach((n, i) => idx[n.id] = i);
+  });
+  const pos = {}; let maxY = 0;
+  lanes.forEach((lane, li) => {
+    const t = document.createElementNS(NS, "text"); t.setAttribute("x", li * (W + GAP)); t.setAttribute("y", -14); t.setAttribute("font-size", "13"); t.setAttribute("font-weight", "600"); t.setAttribute("fill", "#52667a");
+    t.textContent = c.lanes[li].label; vp.appendChild(t);
+    (byLane[lane] || []).forEach((n, i) => { pos[n.id] = {x: li * (W + GAP), y: i * HN}; maxY = Math.max(maxY, i * HN); });
+  });
+  const paths = [];
+  for (const e of c.edges) {
+    const a = pos[e.from], b = pos[e.to]; if (!a || !b) continue;
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", curve(a.x + W, a.y + 15, b.x, b.y + 15)); p.setAttribute("fill", "none");
+    p.setAttribute("stroke", ECOL[e.kind] || "#9fb3c8"); p.setAttribute("stroke-width", e.kind === "sync" || e.kind === "money" ? "1.8" : "1.1");
+    if (e.kind === "async") p.setAttribute("stroke-dasharray", "5 4");
+    p.setAttribute("opacity", ".7"); p.dataset.a = e.from; p.dataset.b = e.to;
+    p.addEventListener("mousemove", ev => tip(ev, h(e.label || e.kind)));
+    p.addEventListener("mouseleave", ev => tip(ev, null));
+    vp.appendChild(p); paths.push(p);
+  }
+  const byId = {};
+  for (const n of c.nodes) {
+    const p = pos[n.id]; if (!p) continue;
+    const gr = document.createElementNS(NS, "g"); gr.setAttribute("class", "node"); gr.setAttribute("transform", "translate(" + p.x + "," + p.y + ")"); gr.style.cursor = "pointer";
+    const col = n.lane === "bus" ? (n.kind === "async" ? "#7f8fa4" : n.money ? "#de294c" : "#189eff") : n.lane === "handler" ? "#6a4ce2" : n.lane === "trigger" ? "#0f2033" : n.money ? "#de294c" : "#9fb3c8";
+    const sub = n.lane === "bus" && n.failure ? "fail-" + n.failure + (n.budgetMs ? " · " + n.budgetMs + " ms" : "") + (n.priority != null ? " · prio " + n.priority : "") : (n.kind || "");
+    gr.innerHTML = '<rect width="' + W + '" height="30" rx="6" fill="#fff" stroke="' + col + '" stroke-width="1.5"></rect><rect width="5" height="30" rx="2" fill="' + col + '"></rect>' +
+      '<text x="12" y="13" font-size="11.5" font-weight="600" fill="#1c2733">' + h(String(n.label).slice(0, 34)) + '</text><text x="12" y="25" font-size="9.5" fill="#7f8fa4">' + h(String(sub).slice(0, 40)) + "</text>";
+    gr.addEventListener("click", () => commDetail(n, c, paths, byId, r));
+    vp.appendChild(gr); byId[n.id] = gr;
+  }
+  fit(lanes.length * (W + GAP), maxY + 60);
+}
+function busSummary(r) {
+  const s = r.logic.summary || {};
+  return '<div class="grid g2" style="margin-top:14px">' + stat(s.handlers || 0, "entry points") + stat(s.hooks || 0, "bus hooks") + stat(s.sync || 0, "synchronous") + stat(s.async || 0, "asynchronous") + "</div>" +
+    ((r.logic.unserved || []).filter(u => !u.servedBy).length ? '<div class="note warn" style="margin-top:12px">' + r.logic.unserved.filter(u => !u.servedBy).length + " synchronous place(s) without a bus hook: " + r.logic.unserved.filter(u => !u.servedBy).slice(0, 6).map(u => h(u.hook)).join(", ") + "</div>" : "");
+}
+function commDetail(n, c, paths, byId, r) {
+  // everything upstream and downstream of n
+  const up = new Set([n.id]), down = new Set([n.id]);
+  let grew = true; while (grew) { grew = false; for (const e of c.edges) { if (down.has(e.from) && !down.has(e.to)) { down.add(e.to); grew = true; } if (up.has(e.to) && !up.has(e.from)) { up.add(e.from); grew = true; } } }
+  const near = new Set([...up, ...down]);
+  for (const p of paths) { const on = near.has(p.dataset.a) && near.has(p.dataset.b); p.setAttribute("opacity", on ? ".95" : ".05"); }
+  for (const k in byId) byId[k].classList.toggle("dim", !near.has(k));
+  const ins = c.edges.filter(e => e.to === n.id).map(e => (c.nodes.find(x => x.id === e.from) || {}).label + (e.label ? " (" + e.label + ")" : ""));
+  const outs = c.edges.filter(e => e.from === n.id).map(e => (e.label ? e.label + ": " : "") + (c.nodes.find(x => x.id === e.to) || {}).label);
+  let extra = "";
+  if (n.lane === "handler") {
+    const hd = (r.logic.handlers || []).find(x => "h:" + x.id === n.id);
+    if (hd) extra = '<div class="kv"><div>Kind</div><div>' + h(hd.kind) + "</div><div>Timing</div><div>" + h(hd.timing) + "</div><div>Service</div><div class=\"mono\">" + h(hd.service) + "</div>" + (hd.event ? "<div>Event</div><div class=\"mono\">" + h(hd.event) + "</div>" : "") + (hd.path ? "<div>Path</div><div class=\"mono\">" + h(hd.path) + "</div>" : "") + "</div>" +
+      chipBlock("Reaches (call graph)", (hd.reaches || []).slice(0, 60).map(x => x.replace(/^.*\\/, "")));
+  }
+  if (n.lane === "bus" && n.kind !== "async") {
+    const i = (r.logic.hooks || []).findIndex(x => "b:" + x.handler === n.id);
+    if (i >= 0) extra = '<p><button class="btn primary" onclick="S.sim.hook=' + i + ';tab(\'sim\')">Simulate this call</button></p>';
+  }
+  $("#drawer").innerHTML = "<h3>" + h(n.label) + '</h3><div class="mono muted" style="word-break:break-all">' + h(n.full || n.id) + "</div>" + extra + chipBlock("From", ins) + chipBlock("To", outs) +
+    (n.at ? '<div class="small muted" style="margin-top:8px">at ' + h(n.at) + "</div>" : "");
+}
+
+// ---------------------------------------------------------------- 4 sandbox core
+function vHost(body, r) {
+  if (!r.host) {
+    body.innerHTML = '<div class="card"><h2>No host</h2><p>' + (r.origin === "shopware-app" ? "This is an app: it runs in the shop as it is (manifest, scripts, templates). Nothing needs a sandbox core." + (r.platform && !r.platform.carriesCode ? " Its platform's code is not carried yet: " + h(r.platform.runtime) + "." : "") : h(r.hostError || "")) + "</p></div>" + planTable(r);
+    return;
+  }
+  const H = r.host, parts = {};
+  for (const f of H.files) { parts[f.part] = parts[f.part] || {n: 0, b: 0}; parts[f.part].n++; parts[f.part].b += f.size; }
+  const hooks = H.bus ? H.bus.hooks || [] : [];
+  const webhooks = (H.manifest.match(/<webhook /g) || []).length;
+  const modules = (H.manifest.match(/<module /g) || []).length;
+  body.innerHTML =
+    '<div class="card"><h2>The sandbox core <small>the plugin\'s PHP unchanged, in a host of its own; the shop reaches it only through the app</small></h2>' +
+    '<div class="arch"><div class="box shop"><h4>Shopware shop</h4>' +
+    '<div class="part"><b>ZxBus</b> (plugin in the shop): calls the host at ' + hooks.length + " hook(s), with a budget and a failure mode each, and checks every answer</div>" +
+    '<div class="part"><b>App ' + h(H.app) + "</b>: " + H.app_files.length + " files, manifest with " + webhooks + " webhook(s), " + modules + " admin module(s), " + H.routes.length + " storefront route(s)</div>" +
+    '<div class="part"><b>Privileges</b>: ' + H.reads.length + " (read from the plugin's code)</div>" +
+    (H.ticket ? '<div class="part"><b>Ticket entity</b> <code>' + h(H.ticket) + "</code>: one storefront request to the host</div>" : "") +
+    '</div><div class="wires"><div class="wire">bus hooks: sync, signed</div><div class="wire async">webhooks: async</div><div class="wire gw">routes: context gateway</div><div class="wire async">admin: iframe</div></div>' +
+    '<div class="box host"><h4>Host <span class="muted small">' + h(H.files.length) + " files</span></h4>" +
+    Object.entries(parts).map(([p, v]) => '<div class="part"><b>' + h(p) + "</b>: " + v.n + " files, " + kb(v.b) + "</div>").join("") +
+    '<div class="part"><b>Own database</b>: the plugin\'s tables and migrations, apart from the shop\'s</div></div></div></div>' +
+    '<div class="grid g2"><div class="card"><h2>Bus hooks <small>' + hooks.length + "</small></h2>" + (hooks.length ? "<table><tr><th>Hook</th><th>Service</th><th class=num>Prio</th><th>Fails</th><th class=num>Budget</th></tr>" + hooks.map((k, i) => "<tr><td><a href=\"#\" onclick=\"S.sim.hook=" + i + ";tab('sim');return false\">" + h(k.hook) + "</a>" + (k.money ? ' <span class="badge crit">money</span>' : "") + "</td><td class=mono>" + h(k.service.replace(/^.*\\/, "")) + "</td><td class=num>" + h(k.priority) + "</td><td>" + h(k.failure) + "</td><td class=num>" + h(k.budgetMs) + " ms</td></tr>").join("") + "</table>" : '<div class="muted">No synchronous hook: the plugin is reached through webhooks and routes only.</div>') +
+    '</div><div class="card"><h2>Storefront routes <small>through the context gateway</small></h2>' + (H.routes.length ? "<table><tr><th>Route</th><th>Path</th></tr>" + H.routes.map(x => "<tr><td class=mono>" + h(x.name) + "</td><td class=mono>" + h(x.path) + "</td></tr>").join("") + "</table>" : '<div class="muted">None.</div>') +
+    "</div></div>" + planTable(r) +
+    '<div class="grid g2"><div class="card"><h2>Diagnostics</h2>' + (H.diagnostics.length ? H.diagnostics.map(d => '<div class="small" style="margin:4px 0"><span class="badge ' + (d.level === "error" ? "crit" : "warn") + '">' + h(d.code) + "</span> " + h(d.message) + "</div>").join("") : '<div class="muted">None.</div>') +
+    (H.xsd ? '<div class="small" style="margin-top:8px">' + H.xsd.map(x => (x.errors.length ? "✗ " : "✓ ") + h(x.file) + " against Shopware's " + h(x.schema) + " schema").join("<br>") + "</div>" : "") +
+    '</div><div class="card"><h2>manifest.xml <small>of the app the shop installs</small></h2><pre style="max-height:340px">' + h(H.manifest) + "</pre></div></div>" +
+    '<div class="card"><h2>Host files</h2><div class="tree" style="max-height:300px">' + H.files.map(f => "<div>" + h(f.path) + ' <span class="muted">' + kb(f.size) + "</span></div>").join("") + "</div></div>";
+}
+function planTable(r) {
+  const nodes = (r.graph.nodes || []).filter(n => n.verdict);
+  if (!nodes.length) return "";
+  const cnt = {}; nodes.forEach(n => cnt[n.verdict] = (cnt[n.verdict] || 0) + 1);
+  return '<div class="card"><h2>The plan per capability <small>' + Object.entries(cnt).map(([k, v]) => '<span class="verdict-' + k + '">' + v + " " + k + "</span>").join(" · ") + "</small></h2><div style=\"max-height:420px;overflow:auto\"><table><tr><th>Capability</th><th>Kind</th><th>Verdict</th><th>Target</th><th>Why</th></tr>" +
+    nodes.map(n => "<tr><td>" + h(n.label) + "</td><td class=mono>" + h(n.kind) + '</td><td><b class="verdict-' + h(n.verdict) + '">' + h(n.verdict) + "</b></td><td>" + h(n.target || "") + '</td><td class="small">' + h(n.why || "") + "</td></tr>").join("") + "</table></div></div>";
+}
+
+// ---------------------------------------------------------------- 5 Lean
+function leanHi(src) {
+  return h(src).split("\n").map((l, i) => {
+    let s = l.replace(/(--.*)$/, '<span class="cm">$1</span>');
+    s = s.replace(/\b(theorem|def|structure|inductive|namespace|end|open|by|decide|rfl|where|deriving|abbrev|instance|example)\b/g, '<span class="kw">$1</span>');
+    s = s.replace(/\bsorry\b/g, '<span class="so">sorry</span>');
+    return '<span class="cm">' + String(i + 1).padStart(4) + "</span>  " + s;
+  }).join("\n");
+}
+function vLean(body, r) {
+  if (!r.lean) { body.innerHTML = '<div class="empty">' + h(r.leanError || "No Lean document.") + "</div>"; return; }
+  const L = r.lean, open = L.obligations.filter(o => !o.proved);
+  body.innerHTML =
+    '<div class="grid g4">' + stat(L.obligations.length, "theorems") + stat(L.obligations.length - open.length, "proved (no sorry)") + stat(open.length, "open obligations") + stat(L.nodes, "nodes in the SpecGraph") + "</div>" +
+    '<div class="row" style="margin:14px 0"><button class="btn primary" id="kbtn" onclick="kernel()">Check with the Lean kernel</button><span id="kres" class="small muted">The document is checked by Lean 4 on this machine: every proof, and every open obligation is counted.</span></div>' +
+    '<div class="lean-wrap"><div>' + L.obligations.map((o, i) => '<div class="obl"><div class="t">' + (o.proved ? '<span class="badge ok">proved</span>' : '<span class="badge warn">open</span>') + "<span>" + h(o.name) + "</span></div><p>" + h(o.text) + '</p><div class="mono small" style="margin-top:4px;color:#52667a">' + h(o.statement) + "</div>" +
+      (!o.proved ? '<div class="row" style="margin-top:6px"><button class="btn violet" onclick="agent(\'obligation\',' + i + ',this)" ' + (S.agents ? "" : "disabled title=\"No agent on this machine\"") + ">Ask an agent</button></div>" : "") + '<div id="ov' + i + '"></div></div>').join("") +
+    '</div><div><pre class="leansrc">' + leanHi(L.source) + "</pre></div></div>";
+}
+async function kernel() {
+  $("#kbtn").disabled = true; $("#kres").innerHTML = '<span class="spinner"></span> Lean is checking ...';
+  const d = await api("/api/lean", {method: "POST", body: JSON.stringify({id: S.sel})});
+  $("#kbtn").disabled = false;
+  if (d.error) { $("#kres").innerHTML = '<span class="badge crit">' + h(d.error) + "</span>"; return; }
+  $("#kres").innerHTML = (d.ok ? '<span class="badge ok">accepted by the kernel</span>' : '<span class="badge crit">rejected</span>') + " " + h(d.version || "") + " &middot; " + h(Array.isArray(d.open) ? d.open.length : d.open) + " open (sorry)" + (d.errors && d.errors.length ? "<pre style=\"margin-top:8px\">" + h(d.errors.join("\n")) + "</pre>" : "");
+}
+
+// ---------------------------------------------------------------- 6 review
+function vReview(body, r) {
+  if (!r.review) { body.innerHTML = '<div class="empty">' + h(r.reviewError || "The review reads Shopware and WooCommerce code; this platform has no review rules yet.") + "</div>"; return; }
+  const R0 = r.review, a = R0.about || {};
+  body.innerHTML =
+    '<div class="grid g2"><div class="card"><h2>What it does</h2><p class="small">' + h(a.description || "") + "</p>" + (a.does || []).map(d => '<div class="small" style="margin:3px 0"><span class="badge blue">' + h(d.area) + "</span> " + h(d.text) + "</div>").join("") +
+    '</div><div class="card"><h2>The review <small>' + h(R0.stats ? JSON.stringify(R0.stats).replace(/[{}"]/g, "").replace(/,/g, ", ") : "") + "</small></h2>" +
+    '<p class="small">Static rules over the code: data from a request that reaches SQL, a redirect, a file path, an outbound request, raw output; routes without the access check they need; money written without a check. Every finding names the file and line, and why it was flagged.</p>' +
+    (S.agents ? '<div class="note">An agent can check a finding against the code. Its answer is shown as an opinion next to the finding; the finding stays.</div>' : '<div class="note warn">No agent on this machine. Install the Anthropic SDK and sign in (<code>ant auth login</code>) or install Claude Code to let an agent check findings.</div>') + "</div></div>" +
+    (R0.findings.length ? R0.findings.map((f, i) => '<div class="finding ' + h(f.severity) + '"><div class="t"><span class="badge ' + (f.severity === "high" ? "crit" : f.severity === "medium" ? "warn" : "") + '">' + h(f.severity) + "</span>" + h(f.title) + ' <span class="badge">' + h(f.rule + "/" + f.kind) + '</span></div><div class="where">' + h(f.file) + ":" + h(f.line) + "</div>" +
+      (f.code ? '<pre style="margin:6px 0">' + h(f.code) + "</pre>" : "") + '<div class="small">' + h(f.why) + "</div>" + (f.fix ? '<div class="small"><b>Fix:</b> ' + h(f.fix) + "</div>" : "") +
+      '<div class="row" style="margin-top:6px"><button class="btn violet" onclick="agent(\'finding\',' + i + ',this)" ' + (S.agents ? "" : "disabled") + '>Verify with an agent</button><button class="btn" onclick="tab(\'source\');setTimeout(()=>openFile(\'' + h(f.file).replace(/'/g, "\\'") + '\'),50)">Open the file</button></div><div id="fv' + i + '"></div></div>').join("")
+      : '<div class="card"><b>No findings.</b> <span class="muted">The rules found nothing to report in this package.</span></div>');
+}
+async function agent(kind, i, btn) {
+  const r = R();
+  const item = kind === "finding" ? r.review.findings[i] : r.lean.obligations[i];
+  const box = $((kind === "finding" ? "#fv" : "#ov") + i);
+  btn.disabled = true; box.innerHTML = '<div class="verdict"><span class="spinner"></span> The agent reads the code (this takes a minute and costs tokens) ...</div>';
+  const d = await api("/api/agent", {method: "POST", body: JSON.stringify({id: S.sel, kind, item})});
+  btn.disabled = false;
+  if (d.error) { box.innerHTML = '<div class="verdict"><b>Agent</b>: ' + h(d.error) + (d.raw ? "<pre>" + h(d.raw) + "</pre>" : "") + "</div>"; return; }
+  box.innerHTML = '<div class="verdict"><b>Agent opinion</b> (' + h(d.by) + ", " + h(d.model) + '): <span class="badge ' + (d.verdict === "confirmed" ? "crit" : d.verdict === "refuted" ? "ok" : "warn") + '">' + h(d.verdict) + "</span> confidence " + h(d.confidence) +
+    "<p>" + h(d.summary) + '</p><details><summary>Reasoning and evidence</summary><p class="small">' + h(d.reasoning) + "</p>" + (d.evidence || []).map(e => '<div class="mono small">' + h(e.file) + ":" + h(e.line) + " " + h(e.quote) + "</div>").join("") + "</details>" + (d.fix ? '<p class="small"><b>Suggested fix:</b> ' + h(d.fix) + "</p>" : "") + "</div>";
+}
+
+// ---------------------------------------------------------------- 7 simulation
+function vSim(body, r) {
+  const hooks = r.logic ? r.logic.hooks : [];
+  if (!hooks.length) { body.innerHTML = '<div class="empty">No synchronous bus hook to simulate. ' + (r.origin === "shopware-app" ? "An app is called by webhooks and app scripts in the shop." : "The plugin is reached through webhooks and routes only (see Communication).") + "</div>"; return; }
+  if (S.sim.hook >= hooks.length) S.sim.hook = 0;
+  body.innerHTML = '<div class="sim"><div>' + hooks.map((k, i) => '<div class="hk' + (i === S.sim.hook ? " sel" : "") + '" onclick="S.sim.hook=' + i + ';tab(\'sim\')"><b>' + h(k.hook) + "</b>" + h(k.service.replace(/^.*\\/, "")) + (k.event ? '<div class="muted">' + h(k.event) + "</div>" : "") + "</div>").join("") +
+    '</div><div><div class="card" id="simcard"><span class="spinner"></span></div><div class="card" id="firecard"><h2>Fire it for real <small>a cart in the lab shop: new cart, add a product, read the cart</small></h2><div class="row"><button class="btn primary" onclick="fire()">Run a cart through the shop</button><span class="small muted">Shows every bus call the shop logged for this request, with its times and bytes.</span></div><div id="fireout"></div></div></div></div>';
+  const want = S.sim.hook;
+  api("/api/simulate?id=" + S.sel + "&hook=" + want).then(d => { drawSim(d); if (!d.measured) setTimeout(() => { if (S.tab === "sim" && S.sim.hook === want) api("/api/simulate?id=" + S.sel + "&hook=" + want).then(e => { if (e.measured) drawSim(e); }); }, 4000); });
+}
+function drawSim(d) {
+  if (d.error) { $("#simcard").innerHTML = h(d.error); return; }
+  const A = d.actors, X = {}; A.forEach((a, i) => X[a.key] = 90 + i * 210);
+  const rowH = 44, top = 50, H = top + d.steps.length * rowH + 20;
+  let svg = '<svg viewBox="0 0 ' + (90 + A.length * 210) + " " + H + '" style="width:100%;max-height:640px">';
+  A.forEach(a => { svg += '<rect x="' + (X[a.key] - 80) + '" y="4" width="160" height="30" rx="6" fill="' + (a.key === "plugin" ? "#efebfd" : a.key === "host" ? "#f5f2ff" : "#e8f4ff") + '" stroke="' + (a.key === "plugin" || a.key === "host" ? "#c9bdf6" : "#9fd2ff") + '"></rect><text x="' + X[a.key] + '" y="23" text-anchor="middle" font-size="12" font-weight="600">' + h(a.label) + '</text><line x1="' + X[a.key] + '" y1="34" x2="' + X[a.key] + '" y2="' + H + '" stroke="#d9e1e8" stroke-dasharray="4 4"></line>'; });
+  d.steps.forEach((s, i) => {
+    const y = top + i * rowH + 18, x1 = X[s.from], x2 = X[s.to];
+    const col = s.src === "measured" ? "#189eff" : "#9fb3c8";
+    svg += '<g class="simstep" data-i="' + i + '" style="opacity:.15;transition:opacity .25s">';
+    if (x1 === x2) svg += '<path d="M' + x1 + "," + (y - 8) + " h40 v16 h-40" + '" fill="none" stroke="' + col + '" stroke-width="1.8" marker-end="url(#ar)"></path><text x="' + (x1 + 48) + '" y="' + (y + 4) + '" font-size="13">' + h(s.label) + "</text>";
+    else svg += '<line x1="' + x1 + '" y1="' + y + '" x2="' + x2 + '" y2="' + y + '" stroke="' + col + '" stroke-width="1.8" marker-end="url(#ar)"></line><text x="' + ((x1 + x2) / 2) + '" y="' + (y - 6) + '" text-anchor="middle" font-size="13">' + h(s.label) + "</text>";
+    svg += '<text x="8" y="' + (y + 4) + '" font-size="10.5" fill="#7f8fa4">' + (typeof s.ms === "number" ? s.at.toFixed(1) + " ms" : "") + "</text></g>";
+  });
+  svg += '<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#52667a"></path></marker></defs></svg>';
+  const m = d.measured;
+  const wf = d.steps.filter(s => typeof s.ms === "number" && s.ms > 0);
+  const tot = Math.max(d.total, 0.1);
+  $("#simcard").innerHTML = "<h2>" + h(d.hook.hook) + " <small>" + h(d.hook.service) + "</small></h2>" +
+    '<div class="row" style="margin-bottom:8px"><button class="btn primary" onclick="playSim()">Play</button><button class="btn" onclick="stepSim()">Step</button>' +
+    '<span class="small">' + (m ? '<span class="badge blue">measured</span> medians of ' + m.real + " call(s) with HTTP" + (m.memo ? ", " + m.memo + " more answered from memory" : "") + "; logged total per call " + m.ms + " ms" : '<span class="badge">estimate</span> no bus calls of this app in the lab log yet: install it (Shop) or fire a cart') + "</span></div>" +
+    svg + '<div id="simdetail" class="note" style="margin-top:8px">Press Play: each message lights up in order, with what it carries.</div>' +
+    '<h2 style="margin-top:14px;font-size:13px">Where the time goes <small>' + d.total + " ms in the steps" + (d.measuredTotal ? ", " + d.measuredTotal + " ms logged per call (the rest: the shop serialising and applying)" : "") + "</small></h2>" +
+    wf.map((s, i) => '<div class="row small" style="gap:8px;margin:2px 0"><span style="width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + h(s.label) + '</span><span style="flex:1;position:relative;height:12px;background:#f3f5f7;border-radius:3px"><span style="position:absolute;left:' + (100 * s.at / tot) + "%;width:" + Math.max(0.5, 100 * s.ms / tot) + "%;top:0;bottom:0;border-radius:3px;background:" + (s.src === "measured" ? "#189eff" : "#c3ced9") + '"></span></span><span style="width:70px;text-align:right" class="mono">' + s.ms + " ms</span></div>").join("");
+  S.sim.data = d; S.sim.i = -1;
+}
+function showStep(i) {
+  const d = S.sim.data; if (!d) return;
+  document.querySelectorAll(".simstep").forEach(g => g.style.opacity = +g.dataset.i <= i ? "1" : ".15");
+  const s = d.steps[i];
+  if (s) $("#simdetail").innerHTML = "<b>" + h(s.label) + "</b> " + (typeof s.ms === "number" ? '<span class="badge ' + (s.src === "measured" ? "blue" : "") + '">' + s.ms + " ms " + h(s.src) + "</span>" : "") + "<br>" + h(s.detail);
+}
+function stepSim() { S.sim.i = (S.sim.i + 1) % (S.sim.data.steps.length); showStep(S.sim.i); }
+function playSim() { S.sim.i = -1; const n = S.sim.data.steps.length; const t = setInterval(() => { S.sim.i++; showStep(S.sim.i); if (S.sim.i >= n - 1) clearInterval(t); }, 700); }
+async function fire() {
+  $("#fireout").innerHTML = '<span class="spinner"></span>';
+  const d = await api("/api/fire?id=" + S.sel);
+  if (d.error) { $("#fireout").textContent = d.error; return; }
+  const app = d.app;
+  $("#fireout").innerHTML = '<table style="margin-top:10px"><tr><th>Request</th><th class=num>Status</th><th class=num>ms</th></tr>' + d.requests.map(q => "<tr><td>" + h(q.case) + "</td><td class=num>" + q.status + "</td><td class=num>" + q.ms + "</td></tr>").join("") + "</table>" +
+    '<h2 style="margin-top:12px;font-size:13px">Bus calls logged <small>' + d.bus.length + " in all, " + d.mine.length + " of " + h(app || "this app") + (d.mine.length ? "" : " (is it installed and active? see Shop)") + "</small></h2>" + busTable(d.bus, app);
+  api("/api/simulate?id=" + S.sel + "&hook=" + S.sim.hook).then(drawSim);
+}
+function busTable(rows, app) {
+  if (!rows.length) return '<div class="muted small">No bus call.</div>';
+  return '<div style="max-height:320px;overflow:auto"><table><tr><th>App</th><th>Hook</th><th class=num>ms</th><th class=num>HTTP</th><th class=num>host</th><th class=num>plugin</th><th class=num>out</th><th class=num>in</th><th>memory</th><th>ok</th></tr>' +
+    rows.map(b => "<tr" + (b.app === app ? ' style="background:#f5fbff"' : "") + "><td>" + h(b.app) + "</td><td>" + h(b.hook) + "</td><td class=num>" + h(b.ms) + "</td><td class=num>" + h(b.httpMs ?? "") + "</td><td class=num>" + h(b.hostMs ?? "") + "</td><td class=num>" + h(b.pluginMs ?? "") + "</td><td class=num>" + kb(b.bytesOut) + "</td><td class=num>" + kb(b.bytesIn) + "</td><td>" + (b.memo ? "yes" : "") + "</td><td>" + (b.ok === false ? '<span class="badge crit">' + h(b.problem || "no") + "</span>" : "✓") + "</td></tr>").join("") + "</table></div>";
+}
+
+// ---------------------------------------------------------------- 8 shop: install, apps, profiles
+async function labState() {
+  const d = await api("/api/lab"); S.lab = d;
+  const ok = d.status.docker && d.status.shop;
+  $("#labpill").innerHTML = '<span class="dot ' + (ok ? (d.status.host ? "on" : "mid") : "off") + '"></span>lab: ' + (ok ? d.apps.filter(a => a.active).length + " apps active" : d.status.docker ? "shop not running" : "Docker not answering");
+  return d;
+}
+function vShop(body, r) {
+  const app = (r.host || {}).app || (r.bridge || {}).name;
+  body.innerHTML = '<div class="grid g2"><div class="card"><h2>Install into Shopware <small>the lab shop, one click</small></h2><div id="labst" class="small muted"><span class="spinner"></span></div>' +
+    '<p class="small">' + (r.origin === "shopware-plugin" ? "Builds the host (<code>zx host</code>), copies it into the host container with its own database and port, links and starts it, and installs the app in the shop." : r.platform && r.platform.key === "magento2" ? "Installs the port: an app with the module's settings. The module's PHP is not run." : "Installs the app in the shop as it is.") + "</p>" +
+    '<div class="row"><button class="btn primary" id="ibtn" onclick="install()">Install into Shopware</button><span class="small muted" id="istate"></span></div><div class="console" id="ilog" style="margin-top:10px;height:160px"></div></div>' +
+    '<div class="card"><h2>Apps in the shop <small>switch one off to measure the shop without it</small></h2><div id="apps"><span class="spinner"></span></div></div></div>' +
+    '<div class="card"><h2>Performance profile <small>live: every request, every bus call</small></h2><div class="row"><select id="pf"></select><label class="small">rounds <input type="number" id="pr" value="5" min="1" max="200" style="width:70px"></label><label class="small">visitors <input type="number" id="pu" value="1" min="1" max="16" style="width:60px"></label>' +
+    '<label class="small"><input type="checkbox" id="pb"> then without <b>' + h(app || "") + '</b> (baseline)</label><button class="btn primary" id="pgo" onclick="runProfile()">Start</button><button class="btn" id="pstop" onclick="stopProfile()" disabled>Stop</button></div>' +
+    '<div class="grid g2" style="margin-top:12px"><div><div class="chart" id="pchart"></div><div class="legend" id="plegend" style="margin-top:6px"></div></div><div><div class="grid g3" id="pstats"></div><div id="pbus" style="margin-top:10px"></div></div></div><div id="psum"></div></div>';
+  labState().then(d => {
+    $("#labst").innerHTML = d.status.docker ? "Shop container <b>" + h(d.status.shop || "not running") + "</b> &middot; host container <b>" + h(d.status.host || "not running") + "</b> &middot; " + h(d.status.url) : "Docker is not running.";
+    renderApps(d.apps, app);
+    $("#pf").innerHTML = Object.entries(d.profiles).map(([k, v]) => '<option value="' + k + '">' + h(v.label) + " (" + v.cases.length + " requests)</option>").join("");
+    const mine = d.apps.find(a => a.name === app);
+    $("#istate").innerHTML = mine ? (mine.active ? '<span class="badge ok">installed, active</span>' : '<span class="badge warn">installed, inactive</span>') : '<span class="badge">not installed</span>';
+  });
+}
+function renderApps(apps, mine) {
+  $("#apps").innerHTML = '<div style="max-height:260px;overflow:auto"><table><tr><th>App</th><th>Version</th><th>Active</th></tr>' + apps.map(a => "<tr" + (a.name === mine ? ' style="background:#f5fbff"' : "") + "><td><b>" + h(a.name) + '</b><div class="muted small">' + h(a.label) + "</div></td><td class=mono>" + h(a.version) + '</td><td><button class="btn" onclick="toggleApp(\'' + h(a.name) + "'," + !a.active + ',this)">' + (a.active ? '<span class="dot on"></span> on' : '<span class="dot"></span> off') + "</button></td></tr>").join("") + "</table></div>";
+}
+async function toggleApp(name, on, btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>'; const d = await api("/api/app", {method: "POST", body: JSON.stringify({name, active: on})}); renderApps(d.apps, ((R() || {}).host || {}).app); labState(); }
+function install() {
+  const log = $("#ilog"); log.textContent = ""; $("#ibtn").disabled = true;
+  stream("/api/install?id=" + S.sel, d => {
+    if (d.type === "log") { log.textContent += d.text + "\n"; log.scrollTop = 1e9; }
+    if (d.type === "error") { log.innerHTML += '<span class="err">' + h(d.text) + "</span>\n"; $("#ibtn").disabled = false; }
+    if (d.type === "done") { log.innerHTML += '<span class="ok">done: ' + h(JSON.stringify(d.result)) + "</span>\n"; $("#ibtn").disabled = false; vShop($("#body"), R()); }
+    if (d.type === "closed") $("#ibtn").disabled = false;
+  });
+}
+function runProfile() {
+  const app = (R().host || {}).app || (R().bridge || {}).name;
+  const run = Math.random().toString(36).slice(2);
+  const P = S.profile = {run, req: [], base: [], bus: [], cases: [], t0: 0};
+  $("#pgo").disabled = true; $("#pstop").disabled = false; $("#psum").innerHTML = "";
+  const q = "/api/profile?profile=" + $("#pf").value + "&rounds=" + $("#pr").value + "&users=" + $("#pu").value + "&run=" + run + ($("#pb").checked && app ? "&baseline=" + encodeURIComponent(app) : "");
+  let pending = false;
+  const redraw = () => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; drawProfile(); }); } };
+  stream(q, d => {
+    if (d.type === "start") { P.cases = d.cases; }
+    if (d.type === "request") { (d.baseline ? P.base : P.req).push(d); redraw(); }
+    if (d.type === "bus") { if (!d.baseline) P.bus.push(d); redraw(); }
+    if (d.type === "phase" || d.type === "log") $("#psum").innerHTML += '<div class="small muted">' + h(d.text) + "</div>";
+    if (d.type === "summary") { (d.baseline ? P.sBase = d.summary : P.sMain = d.summary); summaryTable(); }
+    if (["done","error","closed"].includes(d.type)) { $("#pgo").disabled = false; $("#pstop").disabled = true; if (d.type === "error") $("#psum").innerHTML += '<div class="badge crit">' + h(d.text) + "</div>"; }
+  });
+}
+function stopProfile() { if (S.profile) api("/api/stop?run=" + S.profile.run); }
+function drawProfile() {
+  const P = S.profile, el = $("#pchart"); if (!el) return;
+  const all = P.req.concat(P.base);
+  const W = el.clientWidth || 600, H = el.clientHeight || 260, L = 44, B = 22, T = 22;
+  const tmax = Math.max(1000, ...all.map(r => r.at + r.ms));
+  const ymax = Math.max(50, ...all.map(r => r.ms)) * 1.1;
+  const xs = t => L + (W - L - 10) * t / tmax, ys = v => T + (H - T - B) * (1 - v / ymax);
+  let s = '<svg viewBox="0 0 ' + W + " " + H + '">';
+  for (let k = 0; k <= 4; k++) { const v = ymax * k / 4; s += '<line x1="' + L + '" x2="' + (W - 10) + '" y1="' + ys(v) + '" y2="' + ys(v) + '" stroke="#eef1f4"></line><text x="' + (L - 6) + '" y="' + (ys(v) + 4) + '" text-anchor="end" font-size="10" fill="#7f8fa4">' + Math.round(v) + "</text>"; }
+  s += '<text x="' + L + '" y="' + (H - 6) + '" font-size="10" fill="#7f8fa4">0 s</text><text x="' + (W - 10) + '" y="' + (H - 6) + '" text-anchor="end" font-size="10" fill="#7f8fa4">' + (tmax / 1000).toFixed(1) + " s</text><text x='4' y='12' font-size='10' fill='#7f8fa4'>ms</text>";
+  for (const b of P.bus) s += '<rect x="' + xs(b.at) + '" y="' + (H - B - 4) + '" width="2" height="4" fill="#6a4ce2" opacity=".5"></rect>';
+  all.forEach((r, i) => { const ci = P.cases.indexOf(r.case); s += '<circle data-i="' + i + '" cx="' + xs(r.at + r.ms) + '" cy="' + ys(r.ms) + '" r="4" fill="' + (r.baseline ? "#fff" : SERIES[ci % 8]) + '" stroke="' + (r.baseline ? SERIES[ci % 8] : "#fff") + '" stroke-width="' + (r.baseline ? 2 : 1.5) + '"></circle>'; });
+  s += "</svg>";
+  el.innerHTML = s;
+  el.querySelectorAll("circle").forEach(c => { const r = all[+c.dataset.i]; c.addEventListener("mousemove", e => tip(e, "<b>" + h(r.case) + "</b>" + (r.baseline ? " (baseline)" : "") + "<br>" + r.ms + " ms · status " + r.status + " · " + kb(r.bytes))); c.addEventListener("mouseleave", e => tip(e, null)); });
+  $("#plegend").innerHTML = P.cases.map((c, i) => '<span><i style="background:' + SERIES[i % 8] + ';border-radius:50%"></i>' + h(c) + "</span>").join("") + '<span><i style="background:#fff;border:2px solid #7f8fa4;border-radius:50%"></i>baseline</span><span><i style="background:#6a4ce2;width:3px"></i>bus call</span>';
+  const med = xs0 => { const a = xs0.slice().sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : 0; };
+  const app = (R().host || {}).app;
+  const mineBus = P.bus.filter(b => b.app === app);
+  $("#pstats").innerHTML = stat(P.req.length, "requests") + stat(med(P.req.map(r => r.ms)).toFixed(0) + " ms", "median request") + stat(P.bus.length, "bus calls (" + mineBus.length + " of this app)");
+  const agg = {};
+  for (const b of P.bus) { const k = b.app + " · " + b.hook; agg[k] = agg[k] || {n: 0, ms: [], out: 0, inb: 0, memo: 0}; agg[k].n++; if (typeof b.ms === "number") agg[k].ms.push(b.ms); agg[k].out += b.bytesOut || 0; agg[k].inb += b.bytesIn || 0; }
+  $("#pbus").innerHTML = '<div style="max-height:200px;overflow:auto"><table><tr><th>App · hook</th><th class=num>calls</th><th class=num>median</th><th class=num>sum</th><th class=num>sent</th><th class=num>back</th></tr>' + Object.entries(agg).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => "<tr" + (k.startsWith(app + " ") ? ' style="background:#f5fbff"' : "") + "><td>" + h(k) + "</td><td class=num>" + v.n + "</td><td class=num>" + med(v.ms).toFixed(1) + "</td><td class=num>" + v.ms.reduce((a, b) => a + b, 0).toFixed(0) + "</td><td class=num>" + kb(v.out) + "</td><td class=num>" + kb(v.inb) + "</td></tr>").join("") + "</table></div>";
+}
+function summaryTable() {
+  const P = S.profile, a = P.sMain, b = P.sBase;
+  if (!a) return;
+  let html = '<h2 style="margin-top:14px;font-size:14px">Result <small>' + a.requests + " requests in " + a.seconds + " s" + (a.errors ? ", " + a.errors + " failed" : "") + "</small></h2><table><tr><th>Request</th><th class=num>n</th><th class=num>median</th><th class=num>p95</th>" + (b ? "<th class=num>median without</th><th class=num>difference</th>" : "") + "<th>status</th></tr>";
+  for (const [k, v] of Object.entries(a.cases)) {
+    const w = b && b.cases[k];
+    html += "<tr><td>" + h(k) + "</td><td class=num>" + v.n + "</td><td class=num>" + v.median + " ms</td><td class=num>" + v.p95 + " ms</td>" + (b ? "<td class=num>" + (w ? w.median + " ms" : "") + "</td><td class=num>" + (w ? ((v.median - w.median) >= 0 ? "+" : "") + (v.median - w.median).toFixed(1) + " ms" : "") + "</td>" : "") + "<td>" + h(v.statuses.join(", ")) + "</td></tr>";
+  }
+  $("#psum").innerHTML = html + "</table>";
+}
+
+// ---------------------------------------------------------------- 9 port
+function fieldCtl(f) {
+  if (f.type === "bool") return '<span class="switch' + (String(f.default).match(/^(1|true|yes|on)$/i) ? "" : " off") + '"></span>';
+  if (f.type === "select" || f.type === "multiselect") return '<div class="ctl">' + h((f.options.find(o => o.id == f.default) || f.options[0] || {}).label || "Select") + " ▾</div>";
+  if (f.type === "textarea") return '<div class="ctl" style="height:52px;align-items:flex-start;padding-top:6px">' + h(f.default || "") + "</div>";
+  if (f.type === "password") return '<div class="ctl">••••••••</div>';
+  return '<div class="ctl">' + h(f.default == null ? "" : f.default) + "</div>";
+}
+function vPort(body, r) {
+  const Sf = r.surfaces, plat = r.platform || {};
+  const set = Sf.model.filter(s => s.kind === "settings"), other = Sf.model.filter(s => s.kind !== "settings");
+  const src = set.map(s => '<div class="sw-form" style="margin-bottom:10px"><div class="cardhead">' + h(s.title) + "</div><table>" + s.fields.map(f => "<tr><td><b>" + h(f.label) + '</b><div class="mono muted">' + h(f.source.path || f.source.option || f.source.name || f.key) + "</div></td><td class=mono>" + h(f.source.type || f.type) + (f.source.sourceModel ? '<div class="muted">' + h(f.source.sourceModel.replace(/^.*\\/, "")) + "</div>" : "") + "</td><td class=mono>" + h(f.default == null ? "" : f.default) + "</td></tr>").join("") + "</table></div>").join("");
+  const swp = set.map(s => '<div class="sw-form" style="margin-bottom:10px"><div class="cardhead">' + h(s.title) + "</div>" + s.fields.map(f => '<div class="sw-field"><label>' + h(f.label) + "</label>" + fieldCtl(f) + (f.help ? '<div class="help">' + h(f.help) + "</div>" : "") + "</div>").join("") + "</div>").join("");
+  const vy = '<div class="vy">' + Sf.veyndo.settings.map(s => '<div class="r"><span><b>' + h(s.label) + '</b> <span class="mono muted">' + h(s.key) + "</span></span><span class=\"badge\">" + h(s.kind) + "</span></div>").join("") + (Sf.veyndo.notes.length ? '<div class="note warn" style="margin-top:8px">' + Sf.veyndo.notes.map(h).join("<br>") + "</div>" : "") + "</div>";
+  const v = r.veyndo;
+  body.innerHTML = '<div class="note" style="margin-bottom:14px">The surfaces of the extension in a neutral model (<code>zx/surfaces.py</code>): settings forms, admin pages, storefront places, line item types. Each source platform reads its own declarations into it; Shopware and Veyndo are rendered from it. A new shop system needs only its reader in <code>zx/platforms.py</code>.</div>' +
+    (set.length ? '<div class="grid g3"><div><h2 style="font-size:14px">From ' + h(plat.label) + "</h2>" + src + '</div><div><h2 style="font-size:14px">In the Shopware administration</h2>' + swp + '</div><div><h2 style="font-size:14px">As Veyndo settings</h2>' + vy + "</div></div>" : '<div class="card muted">No settings form in this extension.</div>') +
+    (other.length ? '<div class="card" style="margin-top:16px"><h2>Other surfaces</h2>' + other.map(s => "<h3 style=\"font-size:13px;margin:10px 0 4px\">" + h(s.title) + ' <span class="badge">' + h(s.kind) + "</span></h3>" + '<div class="chips">' + (s.items || []).slice(0, 80).map(i => '<span class="chip">' + h(i.label) + "</span>").join("") + "</div>").join("") + "</div>" : "") +
+    '<div class="grid g2" style="margin-top:16px"><div class="card"><h2>config.xml <small>Shopware, checked against its schema when installed</small></h2><pre style="max-height:340px">' + h(Sf.shopwareXml || "(no settings)") + "</pre>" +
+    (plat.key === "magento2" ? '<div class="row" style="margin-top:10px"><button class="btn primary" onclick="tab(\'shop\')">Install the port into Shopware</button></div>' : "") + "</div>" +
+    '<div class="card"><h2>Veyndo package <small>' + (v ? Object.entries(v.summary).map(([k, n]) => n + " " + k).join(", ") : h(r.veyndoError || "")) + "</small></h2>" +
+    (v ? (v.errors.length ? '<div class="note warn">' + v.errors.map(h).join("<br>") + "</div>" : '<div class="badge ok">passes the manifest rules</div>') + '<div style="max-height:300px;overflow:auto;margin-top:8px"><table><tr><th>Capability</th><th>Verdict</th><th>Into</th></tr>' + v.steps.map(s => "<tr><td class=mono>" + h(s.node) + '</td><td><b class="verdict-' + h(s.verdict) + '">' + h(s.verdict) + "</b></td><td class=mono>" + h(s.into) + "</td></tr>").join("") + "</table></div>" : "") + "</div></div>";
+}
+
+// ---------------------------------------------------------------- overview pages
+function home() {
+  S.sel = null; renderList();
+  $("#main").innerHTML = '<div class="body"><div class="hero"><span class="badge blue">TRANSCEND Studio</span><h1>From any extension to a running Shopware app, step by step</h1>' +
+    '<p class="muted">Choose an extension on the left or drop a ZIP. The studio reads it with the adapter of its platform and shows every stage:</p>' +
+    '<div class="flow">' + [["Source","platform adapter"],["Graph","capabilities, tiers"],["Communication","who talks to whom"],["Sandbox core","the host, the plan"],["Lean","proofs, kernel check"],["Review","findings, agents"],["Simulation","one bus call"],["Shop","install, profile"],["Port","UI to Shopware, Veyndo"]].map(([a, b]) => '<div class="st"><b>' + a + "</b>" + b + "</div>").join("") + "</div>" +
+    '<div class="grid g3"><div class="card"><h2>Extensions</h2><p class="small">' + S.lib.items.length + " in the library. Add folders with <code>ZX_LIBRARY</code>, or drop a ZIP.</p></div>" +
+    '<div class="card"><h2>Platforms</h2><p class="small">' + S.lib.platforms.map(p => h(p.label) + (p.carriesCode ? "" : " (surfaces)")).join(", ") + '. <a href="#" onclick="showPlatforms();return false">How to add one</a></p></div>' +
+    '<div class="card"><h2>Agents</h2><p class="small">' + (S.agents ? "On (" + (S.agents === "api" ? "Anthropic API" : "Claude Code") + "): an agent checks a finding or an open obligation when you ask, and its answer is shown as an opinion." : "Off. Install the Anthropic SDK and sign in, or install Claude Code.") + "</p></div></div></div></div>";
+}
+function showPlatforms() {
+  S.sel = null; renderList();
+  $("#main").innerHTML = '<div class="body"><div class="hero"><h1>Platforms</h1><p class="muted">One adapter per shop system, in <code>zx/platforms.py</code>. From its output on, every package takes the same way: capability graph, logic graph, host, bus, Lean, targets.</p>' +
+    '<div class="card"><table><tr><th>Adapter</th><th>Language</th><th>Code</th><th>Runs on</th></tr>' + S.lib.platforms.map(p => "<tr><td><b>" + h(p.label) + '</b><div class="mono muted">' + h(p.key) + "</div></td><td>" + h(p.language) + "</td><td>" + (p.carriesCode ? '<span class="badge ok">carried</span>' : '<span class="badge warn">surfaces only</span>') + "</td><td class=small>" + h(p.runtime) + "</td></tr>").join("") + "</table></div>" +
+    '<div class="card"><h2>Adding a shop system</h2><ol class="small"><li><b>detect(files)</b>: recognise a package (Magento: <code>registration.php</code> and <code>etc/module.xml</code>).</li><li><b>surfaces(files)</b>: read its settings, admin pages and storefront places into the neutral model. From here the UI ports to Shopware and Veyndo with no more work.</li><li><b>to_shopware(files, name)</b>: the package as Shopware reads it. Surfaces only: an app with its config.xml. With code: a bridge plugin that carries the code and a runtime of the platform\'s API (WooCommerce: <code>zx/wpkit</code>, a headless WordPress).</li><li>A fixture in <code>tests/fixtures</code> and a test.</li></ol></div></div></div>';
+}
+function showLab() {
+  S.sel = null; renderList();
+  $("#main").innerHTML = '<div class="body"><div class="hero"><h1>Lab shop</h1><div class="card" id="labcard"><span class="spinner"></span></div></div></div>';
+  labState().then(d => {
+    $("#labcard").innerHTML = "<p class=small>" + (d.status.docker ? "Shop container <b>" + h(d.status.shop || "not running") + "</b>, host container <b>" + h(d.status.host || "not running") + "</b>, " + h(d.status.url) : "Docker is not running.") + "</p><div id=\"apps\"></div>";
+    renderApps(d.apps, null);
+  });
+}
+
+loadLibrary().then(home);
+labState();
+</script>
+</body>
+</html>
