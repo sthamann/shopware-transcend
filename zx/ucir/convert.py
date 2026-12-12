@@ -21,7 +21,9 @@ from .package import encode, safe, sha
 
 
 def register(sub):
-    from . import replay
+    from . import replay, specialize
+
+    specialize.register(sub)
 
     runtime = sub.add_parser("dispatch", help="run a tenant scoped extension transaction")
     runtime.add_argument("release", type=Path)

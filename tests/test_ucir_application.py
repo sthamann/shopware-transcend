@@ -235,3 +235,61 @@ class Application(unittest.TestCase):
                 out / "application.json", {"tenant": "demo", "steps": [step("Payment::is", x={})]}
             )
             self.assertEqual(pending["call"]["symbol"], "instanceof:Payment")
+
+    def test_synthesized_provider_replays_without_host_and_fails_closed(self):
+        from zx.ucir import specialize
+
+        class Agent:
+            model = "mock"
+            calls = 0
+            limit = 3
+
+            def ask(self, prompt, **kwargs):
+                self.calls += 1
+                self.training = json.dumps(prompt)
+                return {
+                    "action": "propose",
+                    "nodes": [
+                        {"op": "arg", "value": "A0", "inputs": []},
+                        {"op": "int", "value": "2", "inputs": []},
+                        {"op": "*", "value": "", "inputs": [0, 1]},
+                    ],
+                }
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            ui = root / "Customer"
+            ui.mkdir()
+            (ui / "api.php").write_text("<?php function quote($v){return external_quote($v)+1;}")
+            out = root / "out"
+            pin = convert.convert([ui], out)["application"]["pin"]
+            frames = []
+            path = out / "application.json"
+            for value in (5, 8, 913, 1729):
+                tx = {"tenant": "demo", "steps": [{"entry": "P0", "owner": "Customer", "args": {"v": value}}]}
+                call = application.dispatch(path, tx)["call"]
+                tx["answers"] = [{"call": call, "result": value * 2}]
+                frames.append({"transaction": tx, "holdout": value > 100})
+            recordings = {
+                "pin": pin,
+                "owner": "Customer",
+                "symbol": call["symbol"],
+                "pure": True,
+                "samples": frames,
+            }
+            agent = Agent()
+            evidence, bundle = specialize.specialize(out, pin, recordings, agent)
+            self.assertNotIn("1729", agent.training)
+            self.assertEqual(evidence["replayed"], 4)
+            self.assertIn("ZxApplication.zip", bundle)
+            image = root / "application.json"
+            image.write_bytes(bundle["application.json"])
+            new = {"tenant": "demo", "steps": [{"owner": "Customer", "entry": "P0", "args": {"v": 64}}]}
+            self.assertEqual(application.dispatch(image, new)["values"], [129])
+            self.assertEqual(application.dispatch(path, new)["status"], "import")
+            frames[-1]["transaction"]["answers"][0]["result"] += 1
+            evidence, bundle = specialize.specialize(out, pin, recordings, Agent())
+            self.assertEqual((evidence["status"], bundle), ("holdout_mismatch", {}))
+            recordings["pure"] = False
+            with self.assertRaises(ValueError):
+                specialize.specialize(out, pin, recordings, Agent())
