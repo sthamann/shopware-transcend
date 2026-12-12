@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 from .. import logic
-from . import link, linkage, package
+from . import interface, link, linkage, package
 from .package import safe, sha
 
 
@@ -76,6 +76,13 @@ def verify(directory, pin=None, key=None):
         ) != r:
             raise ValueError("stale manifest or report")
         subprocess.run([link.binary(), "invoke", base / "module.json"], input=b"", check=True, timeout=30)
+        if "interface" in r:
+            ui = interface.build(module, extra, files, doc)
+            if r["interface"] != interface.counts(ui) or any((base / k).read_bytes() != v for k, v in ui.items()):
+                raise ValueError("interface projection changed")
+            subprocess.run(
+                [link.binary(), "invoke", base / "interface.module.json"], input=b"", check=True, timeout=30
+            )
         if "linkage" in r:
             module, contract = linkage.project(module, extra, files)
             linked = base / "linked.module.json"

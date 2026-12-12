@@ -87,6 +87,11 @@ Select an extension to inspect its surfaces, available targets and unresolved be
             + " · ".join(f"{escape(k)} ({v})" for k, v in row.get("languages", {}).items())
             + "</p>"
         )
+        if row.get("interface"):
+            ui = row["interface"]
+            parts.append(
+                f"<p>Interface · {ui['screens']} registrations · {ui['fields']} settings · {ui['templates']} templates · {ui['events']} executable events · {ui['resources']} resources</p>"
+            )
         notes = []
         for g in row["gaps"]:
             notes.append(

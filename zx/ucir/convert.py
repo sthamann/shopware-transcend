@@ -14,7 +14,7 @@ from xml.etree import ElementTree as ET
 
 from .. import host, logic, platforms, shopware, source, woo
 from ..decompile import decompile
-from . import discovery, link, linkage, overview, package
+from . import discovery, interface, link, linkage, overview, package
 from .assistant import DEFAULT_MODEL
 from .openai_api import ApiFailure, Responses
 from .package import encode, safe, sha
@@ -287,6 +287,9 @@ def compile_one(path, dest, key, base, client, preview, translate, observations=
     products["linked.module.json"] = encode(linked)
     products["contract.json"] = encode(contract)
     report["linkage"] = contract["summary"]
+    elements = interface.build(module, artifacts, files, doc)
+    products.update(elements)
+    report["interface"] = interface.counts(elements)
     if observations and (observations / (owner + ".json")).is_file():
         from .infer import learn
 
