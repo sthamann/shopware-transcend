@@ -65,8 +65,24 @@ fn main() -> Result<()> {
     let argv: Vec<_> = env::args().skip(1).collect();
     ensure!(
         argv.len() >= 2,
-        "transcend check|run|bench|serve|invoke PLAN_OR_MODULE [SOCKET]"
+        "transcend check|run|bench|serve|invoke|dispatch PROGRAM [SOCKET]"
     );
+    if argv[0] == "dispatch" {
+        let app = transcend::module::application::Application::load(&fs::read(&argv[1])?)?;
+        let mut input = io::stdin().lock();
+        let mut output = io::stdout().lock();
+        loop {
+            let frame = read(&mut input)?;
+            if frame.is_empty() {
+                return Ok(());
+            }
+            let result = app.dispatch(&frame).unwrap_or_else(
+                |e| serde_json::json!({"status":"rejected","reason":e.to_string()}),
+            );
+            writeln!(output, "{}", result)?;
+            output.flush()?;
+        }
+    }
     if argv[0] == "invoke" {
         let module = transcend::module::Module::load(&fs::read(&argv[1])?)?;
         let mut input = io::stdin().lock();

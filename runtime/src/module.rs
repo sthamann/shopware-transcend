@@ -1,5 +1,6 @@
 //! Small, deterministic procedure interpreter. Imports suspend execution.
 //! A host may replay a call with exact, ordered answers. No ambient I/O or reflection.
+pub mod application;
 mod effects;
 mod sequence;
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -46,7 +47,11 @@ enum Language {
     Php,
     Javascript,
 }
+trait Host {
+    fn resolve(&mut self, symbol: &str, args: &[V]) -> Result<V>;
+}
 struct Frame<'m> {
+    host: Option<&'m mut dyn Host>,
     module: &'m Module,
     depth: usize,
     nesting: usize,
@@ -326,6 +331,9 @@ impl Frame<'_> {
                     ("function:trim", [V::String(s)]) => {
                         json!(s.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0b']))
                     }
+                    _ if self.host.is_some() => {
+                        self.host.as_mut().unwrap().resolve(symbol, &args)?
+                    }
                     _ => {
                         ensure!(self.calls < 256, "import limit");
                         let call = json!({"seq":self.calls,"symbol":symbol,"args":args});
@@ -435,6 +443,9 @@ impl Module {
     pub fn invoke(&self, data: &[u8]) -> Result<V> {
         ensure!(data.len() <= 512 << 10, "frame size");
         let input: Invocation = serde_json::from_slice(data)?;
+        self.execute(input, None)
+    }
+    fn execute<'a>(&'a self, input: Invocation, host: Option<&'a mut dyn Host>) -> Result<V> {
         let p = self
             .procedures
             .get(&input.entry)
@@ -452,6 +463,7 @@ impl Module {
             "argument mismatch"
         );
         let mut f = Frame {
+            host,
             module: self,
             depth: 0,
             nesting: 0,

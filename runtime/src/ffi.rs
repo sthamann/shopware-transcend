@@ -155,3 +155,52 @@ mod tests {
         }
     }
 }
+
+thread_local! {
+    static APPLICATION:RefCell<Option<(String,crate::module::application::Application)>>=const{RefCell::new(None)};
+}
+
+/// Dispatch an event or a group of procedure calls against a pinned application.
+/// Only the decoded program is cached. State is supplied anew with every call.
+/// # Safety
+/// Caller provides immutable NUL-terminated strings until this call returns.
+/// Use transcend_free exactly once for each non-null response.
+#[no_mangle]
+pub unsafe extern "C" fn transcend_dispatch_pinned(
+    digest: *const c_char,
+    program: *const c_char,
+    request: *const c_char,
+) -> *mut c_char {
+    if digest.is_null() || program.is_null() || request.is_null() {
+        return ptr::null_mut();
+    }
+    catch_unwind(|| {
+        let id = unsafe { CStr::from_ptr(digest) }.to_str().ok()?;
+        let data = unsafe { CStr::from_ptr(request) }.to_bytes();
+        if id.len() != 64 || data.len() > 512 << 10 {
+            return None;
+        }
+        APPLICATION.with(|cache| {
+            let mut slot = cache.borrow_mut();
+            if slot.as_ref().is_none_or(|(key, _)| key != id) {
+                let bytes = unsafe { CStr::from_ptr(program) }.to_bytes();
+                if bytes.len() > 64 << 20 || format!("{:x}", Sha256::digest(bytes)) != id {
+                    return None;
+                }
+                *slot = Some((
+                    id.into(),
+                    crate::module::application::Application::load(bytes).ok()?,
+                ));
+            }
+            let answer = slot.as_ref()?.1.dispatch(data).ok()?;
+            let result = serde_json::to_vec(&answer).ok()?;
+            if result.len() > 512 << 10 {
+                return None;
+            }
+            Some(CString::new(result).ok()?.into_raw())
+        })
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(ptr::null_mut())
+}
