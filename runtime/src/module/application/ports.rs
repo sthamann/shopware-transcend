@@ -146,6 +146,11 @@ impl Transaction<'_> {
                 let name = symbol
                     .strip_prefix("method:")
                     .or_else(|| symbol.strip_prefix("js:method:"));
+                if let Some(predicate) =
+                    name.filter(|n| n.starts_with("is") || n.starts_with("has"))
+                {
+                    return Ok(object.get(predicate).filter(|v| v.is_boolean()).cloned());
+                }
                 return Ok(name.and_then(property).and_then(|k| object.get(k).cloned()));
             }
             _ => return Ok(None),
