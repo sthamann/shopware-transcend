@@ -22,7 +22,7 @@ def cents(value):
     return int(n)
 
 
-def syntax(files):
+def syntax(files, *, inspect=False):
     inputs = {
         k: base64.b64encode(v).decode()
         for k, v in files.items()
@@ -34,7 +34,8 @@ def syntax(files):
         raise ValueError("run composer install --working-dir=zx/analyzer first")
     return json.loads(
         subprocess.check_output(
-            [logic.php_binary(), "-d", "memory_limit=512M", str(Path(logic.ANALYZER) / "portable.php")],
+            [logic.php_binary(), "-d", "memory_limit=512M", str(Path(logic.ANALYZER) / "portable.php")]
+            + (["--inspect"] if inspect else []),
             input=json.dumps(inputs).encode(),
             timeout=120,
         )

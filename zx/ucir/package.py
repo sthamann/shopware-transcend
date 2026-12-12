@@ -96,13 +96,16 @@ def role(path):
     return "code" if p.endswith(".php") else "resource"
 
 
-def capsule(path, overrides=None, key=None):
+def capsule(path, overrides=None, key=None, *, assistant=None):
     name, files = inputs(path)
     if not files:
         raise ValueError("empty extension")
     platform = platforms.detect(files)
     extra = {}
+    review = None
     if "ucir.json" in files and platform is None:
+        if assistant:
+            raise ValueError("the OpenAI pass expects a platform extension")
         spec = json.loads(files["ucir.json"])
         if spec["schema"] != "transcend.source/1":
             raise ValueError("unknown source schema")
@@ -139,6 +142,18 @@ def capsule(path, overrides=None, key=None):
             if set(overrides) - set(options):
                 raise ValueError("unknown settings")
             rows, notes, options = extract(files, descriptor, cards, overrides)
+        if assistant:
+            from .assistant import assist
+
+            outcome = assist(files, descriptor, options, rows, **assistant)
+            if assistant.get("preview"):
+                return encode(outcome)
+            rows, review = outcome
+            for event in review["entries"]:
+                if event["status"] not in ("agreement", "verified_cases"):
+                    notes.append(f"OpenAI {event['entry']}: {event['status']}. No proposed change applied.")
+            if review["unvisited"]:
+                notes.append(f"OpenAI budget left {review['unvisited']} entries unexamined.")
         sw_name, bridge = platform.to_shopware(files, name)
         graph = decompile(bridge, sw_name, "")
         doc, _ = lean.specgraph(graph)
@@ -176,6 +191,8 @@ def capsule(path, overrides=None, key=None):
         "coverage": "authored" if platform is None else "partial",
         "compatibility": None if platform is None else ("app" if platform.key == "shopware-app" else "php-host"),
     }
+    if review is not None:
+        info["assistant"] = review
     body = encode(info)
     members = {**blobs, **extra, "manifest.json": body}
     if key is not None:

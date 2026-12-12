@@ -6,6 +6,9 @@ chosen package root, including admin code, templates, translations, assets and m
 **File retention and runtime coverage are independent.** Every imported platform package
 is marked partial. No PHP source runs during analysis. No command here installs anything by default.
 
+**[Optional OpenAI compiler](OPENAI.md)** · Inspect masked methods, test proposals in Rust,
+and compare static and assisted conversion on WooCommerce, Magento 2 and Shopware fixtures.
+
 ## Try it
 
 Run from the repository root on macOS or Linux with Python 3.9+, PHP 8.2+, Composer and a recent

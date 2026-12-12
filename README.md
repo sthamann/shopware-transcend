@@ -7,6 +7,9 @@ code are called `zx`.
 pricing and checkout decisions from different platforms, review collisions in Studio, and run
 the plan from Shopware through one local adapter. Experimental, with explicit partial coverage.
 
+**[Optional OpenAI compiler](OPENAI.md)** · Inspect masked methods, test proposals in Rust,
+and compare static and assisted conversion on WooCommerce, Magento 2 and Shopware fixtures.
+
 TRANSCEND virtualizes an extension: it reads the code (never runs it while reading), turns it into
 one format, a capability graph with a Lean document, and runs the code itself, unchanged, in a host
 next to the shop. The shop sees an app. The extension sees the platform it was written for.

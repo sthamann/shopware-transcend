@@ -136,6 +136,7 @@ def build(packages, tenant, policy, key=None, edits=None):
                 "gaps": doc["source"]["notCarried"],
                 "files": len(doc["files"]),
                 "compatibility": doc["compatibility"],
+                **({"assistant": doc["assistant"]} if "assistant" in doc else {}),
             }
         )
         for row in doc["behavior"]:
@@ -151,6 +152,8 @@ def build(packages, tenant, policy, key=None, edits=None):
                     raise ValueError("unsupported edit")
                 r["emit"].update(edit)
                 by_id[r["id"]]["edited"] = True
+                if by_id[r["id"]].get("provider"):
+                    by_id[r["id"]]["status"] = "edited, retest required"
             rules.append(r)
     if set(edits or {}) - known_edits:
         raise ValueError("unknown rule in edits")

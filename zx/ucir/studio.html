@@ -50,6 +50,16 @@ for(const r of plan.rules){
 for(const p of report.packages){
  const box=add(el('coverage'),'article',''),d=add(box,'details','');
  add(d,'summary',p.id+' · '+p.coverage);add(d,'pre',JSON.stringify(p,null,2));
+ if(p.assistant){
+  const ai=p.assistant;
+  add(box,'small',ai.model+' · '+ai.calls+' requests · '+ai.usage.input_tokens+' input and '+ai.usage.output_tokens+' output tokens');
+  for(const entry of ai.entries){
+   const item=add(box,'details','');
+   add(item,'summary',entry.entry+' · '+entry.location.method+' · '+entry.status+' · '+(entry.cases||0)+' cases');
+   add(item,'p',entry.explanation||'No explanation returned');
+   add(item,'pre',JSON.stringify(entry.attempts,null,2));
+  }
+ }
  for(const note of p.diagnostics)add(el('alerts'),'p',p.id+' · '+note,'warn');
  if(p.gaps.length)add(el('alerts'),'p',p.id+' · '+p.gaps.length+' source gaps');
 }
