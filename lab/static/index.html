@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transcend · Extension Compiler</title>
+<link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/lab.css"><script defer src="/lab.js"></script>
+</head>
+<body>
+<header><nav><a href="/" class="brand"><img src="/mark.svg" alt="" width="32" height="28">Transcend <span>LAB</span></a>
+<div class="systems"><span id="engine">Compiler wird geprüft</span><span id="model">OpenAI</span></div></nav></header>
+<main>
+<section class="hero">
+<div><small>01 &nbsp; / &nbsp; COMMERCE ENGINEERING</small>
+<h1>Extension Compiler<span>.</span></h1>
+<p>Shopware, Magento 2 und WooCommerce in ein gemeinsames Format übersetzen und direkt in Rust testen.</p></div>
+<svg viewBox="0 0 360 152" class="weave" aria-hidden="true">
+<defs><linearGradient id="t"><stop stop-color="#7895ff"/><stop offset=".52" stop-color="#76d1fc"/><stop offset="1" stop-color="#c1fc6d"/></linearGradient></defs>
+<g id="lines" stroke="url(#t)" stroke-width="1" fill="none"></g></svg>
+</section>
+<section class="panel" id="source">
+<div class="panelTop"><h2>Quellen</h2><span class="dim">ZIP · UCIR · PHP</span></div>
+<input type="file" id="picker" multiple accept=".zip,.ucir,.php" hidden>
+<button id="drop" type="button"><svg viewBox="0 0 32 32" width="30" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 19v7h22v-7M16 21V4m-7 7 7-7 7 7"/></svg>
+<strong>Pakete ablegen oder <u>Dateien wählen</u></strong>
+<span>Bis zu 6 Pakete · insgesamt 2,9 MB</span></button>
+<div id="selected"></div>
+<div class="examples"><span>Mit einem Beispiel starten</span>
+<button data-demo="shopware"><b>SW</b> Shopware Plugin</button>
+<button data-demo="app"><b>SW</b> Shopware App</button>
+<button data-demo="woo"><b>WC</b> WooCommerce</button>
+</div>
+<hr>
+<fieldset><legend>Übersetzung</legend>
+<div class="choices">
+<label><input name="mode" value="static" type="radio" checked><span><strong>Standard</strong><small>Ohne externe KI</small></span></label>
+<label><input name="mode" type="radio" value="discover" disabled><span><strong>OpenAI Analyse</strong><small>Funktionen erkennen</small></span></label>
+<label><input name="mode" type="radio" value="translate" disabled><span><strong>Agentischer Compiler</strong><small>Regeln ableiten und prüfen</small></span></label>
+</div></fieldset>
+<div class="actions"><p id="privacy"></p><button class="primary" id="compile" disabled>Übersetzen <span>↗</span></button></div>
+</section>
+<div id="progress" hidden role="status"><i></i><span id="message"></span></div>
+<section id="results" hidden aria-live="polite">
+<div class="heading"><div><small>02 &nbsp; / &nbsp; AUSGABE</small><h2>Ergebnis</h2></div><a class="primary" id="download" download="transcend-release.zip">Paket laden ↓</a></div>
+<div id="summary"></div><p id="meta"></p>
+<div id="reports"></div>
+</section>
+<footer><span>Transcend · UCIR / 1</span><a href="https://github.com/sthamann/shopware-transcend/blob/feature/transcend-ucir/CONVERT.md" target="_blank" rel="noreferrer">Dokumentation ↗</a></footer>
+</main></body></html>

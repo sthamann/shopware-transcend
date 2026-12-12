@@ -1,0 +1,43 @@
+FROM alpine/git AS source
+WORKDIR /repo
+RUN git init -q && git remote add origin https://github.com/sthamann/shopware-transcend.git && \
+    git fetch --depth=1 --filter=blob:none origin 9f5288b860afbc7421d0a4b2233b62606a763d89 && \
+    test "$(git rev-parse FETCH_HEAD^{tree})" = 4a5df8c112733802df5877ae61cf6a5c2071a0c9 && \
+    git checkout FETCH_HEAD -- zx runtime examples/SwagCompleteApp.roundtrip.zip examples/SwagExamplePlugin.roundtrip.zip
+
+FROM rust:1.99-slim-bookworm AS engine
+WORKDIR /src
+COPY --from=source /repo/runtime/ ./runtime/
+RUN cd runtime && CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --locked --release --jobs 3 --bin transcend && strip target/release/transcend
+
+FROM node:22-bookworm-slim AS ui
+WORKDIR /deps
+COPY --from=source /repo/zx/analyzer/package*.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+
+FROM composer:2 AS parser
+WORKDIR /deps
+COPY --from=source /repo/zx/analyzer/composer.* ./
+RUN composer install --no-scripts --no-plugins --no-dev --no-interaction --prefer-dist
+
+FROM source AS demo
+RUN git fetch --depth=1 --filter=blob:none origin c58391f944d9e096a23f7bcac0137af40b1a8119 && \
+    test "$(git rev-parse FETCH_HEAD^{tree})" = 83a750abb521e7ed961e4dc4aa778c30883a1679 && \
+    git checkout FETCH_HEAD -- zx examples/ucir/guarded-fee
+
+FROM python:3.12-slim-bookworm
+ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN apt-get update -qq && apt-get install -y --no-install-recommends -qq php-cli php-xml libxml2-utils ca-certificates >/dev/null && rm -rf /var/lib/apt/lists/* && pip install --no-cache-dir gunicorn==23.0.0
+COPY --from=ui /usr/local/bin/node /usr/local/bin/node
+WORKDIR /app
+COPY --from=demo /repo/zx/ ./zx/
+COPY --from=demo /repo/examples/ ./examples/
+COPY --from=ui /deps/node_modules ./zx/analyzer/node_modules
+COPY --from=parser /deps/vendor ./zx/analyzer/vendor
+COPY --from=engine /src/runtime/target/release/transcend ./runtime/target/release/transcend
+COPY server.py ./lab/server.py
+COPY static/ ./lab/static/
+RUN python -m lab.server --check
+ENV PORT=8080
+USER 10001:10001
+CMD ["sh","-c","exec gunicorn --bind 0.0.0.0:${PORT:-80} --workers 2 --threads 1 --timeout 200 --worker-tmp-dir /tmp lab.server:app"]

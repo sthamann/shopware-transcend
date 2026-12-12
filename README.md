@@ -3,6 +3,9 @@
 Compile Shopware, WooCommerce and Magento 2 extensions into a common package with `zx`.
 Review portable procedures, hybrid Rust execution and dependencies that still need their host.
 
+**[Transcend Lab](lab/README.md)** · Deploy a private browser workspace to compile packages,
+inspect code paths, run selected methods and simulate carts on the Rust engine.
+
 **[Convert complete extensions](CONVERT.md)** · Run `python3 -m zx convert PATH -o zx-out/release`
 to compile a plugin, an app, a ZIP or an extension collection. Open the generated `index.html`
 to review capabilities, generated bindings, native dependencies and Shopware builds. The compiler

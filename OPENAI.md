@@ -32,7 +32,10 @@ Without `--openai`, compilation and preview stay local. With it, the compiler se
 catalogue of identifiers, the selected method and requested helper bodies as normalized PHP,
 platform, hook, profile, declared date keys, selected configuration values, public constants and
 feedback. Comments are removed. Most strings become per-method aliases such as `S0`.
-Some unsupported or sensitive methods are excluded. Identifiers, numbers and program structure
+For eligible WooCommerce callbacks the compiler also supplies a structured control
+flow with monetary amounts normalized to integer cents. Variables are anonymous
+and display strings are represented by handles. This information is included in
+the offline preview. Some unsupported or sensitive methods are excluded. Identifiers, numbers and program structure
 can still be confidential. Inspect the preview of **all** available helpers. Target selection limits
 entry points, and the model may still request helpers from the catalogue. External reference carts
 and expected values stay local. A model can receive a mismatch signal or a synthetic counterexample.
