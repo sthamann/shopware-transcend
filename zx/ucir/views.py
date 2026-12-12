@@ -52,7 +52,7 @@ TAGS = {
     "blockquote",
     "main",
 }
-VOID = {"br", "hr", "img"}
+VOID = {"br", "hr", "img", "input"}
 IDENT = r"[A-Za-z_]\w*"
 PATH = IDENT + r"(?:\." + IDENT + ")*"
 PART = re.compile(r"({{.*?}}|{%.*?%})", re.DOTALL)
@@ -97,6 +97,7 @@ class View(HTMLParser):
         self.blocks = []
         self.strings = {}
         self.locals = {}
+        self.ko = []
 
     def ref(self, source, kind="value"):
         path = source.strip()
@@ -165,6 +166,9 @@ class View(HTMLParser):
         elif tag == "#block":
             result = body
         else:
+            if tag not in TAGS:
+                self.omitted.add("control behavior")
+                tag = "span"
             result = obj(tag=lit(tag), children=body)
         self.content.append(result)
         if tag[0] != "#":
@@ -196,21 +200,144 @@ class View(HTMLParser):
         else:
             raise ValueError("unsupported control")
 
+    def binding(self, expression, kind="value"):
+        value = expression.strip()
+        if value.startswith("(") and value.endswith(")"):
+            value = value[1:-1].strip()
+        if not value or len(value) > 256:
+            raise ValueError("invalid binding")
+        key = "ko:" + value
+        if kind == "i18n" and value[0] in ("'", '"') and value[-1] == value[0]:
+            key = "i18n:" + value[1:-1]
+            default = value[1:-1]
+        elif kind == "test":
+            default = True
+        elif kind == "list":
+            default = [{}]
+        else:
+            default = "〔" + value + "〕"
+        # Expose observable values as fields of a supplied snapshot. Never run SDK expressions.
+        current = next((v for k, v in reversed(self.locals.items()) if k.startswith("@item")), None)
+        code, scope = current or (["local", "context"], self.sample)
+        if re.fullmatch(IDENT, value) and kind not in ("list", "i18n"):
+            key = value
+        if key in scope and type(scope[key]) != type(default):
+            raise ValueError("conflicting binding")
+        scope.setdefault(key, default)
+        self.omitted.add("observable execution")
+        wire = ["index", code, lit(key)]
+        if kind == "list":
+            var = "@item" + str(len(self.locals))
+            self.locals[var] = (["local", var], scope[key][0])
+            self.push("#for", (var, wire))
+        return wire
+
+    def knockout(self, kind, value):
+        if kind in ("foreach", "with"):
+            if kind == "with":
+                self.omitted.add("with scope supplied as zero or one record")
+            self.binding(value, "list")
+            return "#for"
+        if kind in ("if", "ifnot", "visible", "fadeVisible"):
+            test = self.binding(value, "test")
+            self.push("#if", [["not", test] if kind == "ifnot" else test, None])
+            return "#if"
+        if kind in ("text", "i18n", "html", "template"):
+            if kind in ("html", "template"):
+                self.omitted.add("nested template or markup")
+            self.content.append(obj(text=self.binding(value, kind)))
+            return None
+        raise ValueError("unsupported binding")
+
+    def ko_bindings(self, raw):
+        # Split only outer binding pairs, ignoring commas inside JS strings or arguments.
+        quote = None
+        escaped = False
+        depth = 0
+        start = 0
+        for i, c in enumerate(raw + ","):
+            if quote:
+                if escaped:
+                    escaped = False
+                elif c == "\\":
+                    escaped = True
+                elif c == quote:
+                    quote = None
+            elif c in "\"'":
+                quote = c
+            elif c in "({[":
+                depth += 1
+            elif c in ")}]":
+                depth -= 1
+            elif c == "," and depth == 0:
+                name, _, value = raw[start:i].partition(":")
+                start = i + 1
+                yield name.strip(), value.strip()
+        if quote or depth:
+            raise ValueError("malformed binding")
+
     def handle_starttag(self, tag, attrs):
-        if tag not in TAGS:
+        if tag not in TAGS and tag not in (
+            "each",
+            "translate",
+            "form",
+            "fieldset",
+            "legend",
+            "input",
+            "select",
+            "option",
+            "textarea",
+            "address",
+            "em",
+        ):
             raise ValueError("unmapped element")
         wrap = []
+        texts = []
         for k, v in attrs:
             if k in ("v-if", "v-for") and v:
                 self.control(k[2:] + " " + v)
                 wrap.append("#" + k[2:])
-            elif k in ("class", "style", "id") or k.startswith("data-") and k != "data-bind":
+            elif k == "data-bind" and v:
+                for kind, value in self.ko_bindings(v):
+                    if kind in ("if", "ifnot", "visible", "fadeVisible", "foreach"):
+                        wrap.append(self.knockout(kind, value))
+                    elif kind in ("i18n", "text", "html", "template"):
+                        texts.append((kind, value))
+                    elif kind in (
+                        "css",
+                        "attr",
+                        "class",
+                        "click",
+                        "event",
+                        "mageInit",
+                        "value",
+                        "enable",
+                        "disable",
+                        "checked",
+                        "style",
+                        "submit",
+                        "hasFocus",
+                        "afterRender",
+                        "uniqueName",
+                    ):
+                        self.omitted.add("attributes or actions")
+                    else:
+                        raise ValueError("external data binding")
+            elif tag == "each" and k == "args" and v:
+                wrap.append(self.knockout("foreach", v))
+            elif tag == "each" and k == "render":
+                texts.append(("template", v or "getTemplate()"))
+            elif tag == "translate" and k == "args" and v:
+                texts.append(("i18n", v))
+            elif k in ("if", "ifnot") and v:
+                wrap.append(self.knockout(k, v))
+            elif k in ("class", "style", "id") or k.startswith("data-"):
                 self.omitted.add("styling or metadata")
-            elif k in ("href", "src", "alt", "title", "target", "rel") or k.startswith(("aria-", ":", "@")):
-                self.omitted.add("attributes or actions")
             else:
-                raise ValueError("unsupported attribute")
+                self.omitted.add("attributes or actions")
         self.push(tag, wrap)
+        for kind, value in texts:
+            self.knockout(kind, value)
         if tag == "img":
             self.content.append(obj(text=lit(dict(attrs).get("alt") or "〔image〕")))
         if tag in VOID:
@@ -236,8 +363,16 @@ class View(HTMLParser):
                 self.content.append(obj(text=lit(chunk)))
 
     def handle_comment(self, data):
-        if re.search(r"\bko\b", data):
-            raise ValueError("external template control")
+        label = data.strip()
+        if label == "/ko":
+            if not self.ko:
+                raise ValueError("unexpected KO close")
+            tag = self.ko.pop()
+            if tag:
+                self.pop(tag)
+        elif label.startswith("ko "):
+            name, _, value = label[3:].partition(":")
+            self.ko.append(self.knockout(name.strip(), value))
 
     def compile(self, path, raw):
         if len(raw) > 65536:
@@ -255,7 +390,7 @@ class View(HTMLParser):
             raise ValueError("server code")
         self.feed(s)
         self.close()
-        if self.stack or not self.content:
+        if self.stack or self.ko or not self.content:
             raise ValueError("incomplete template")
         if self.strings:
             self.sample["@translations"] = self.strings.get("de-DE", next(iter(self.strings.values())))

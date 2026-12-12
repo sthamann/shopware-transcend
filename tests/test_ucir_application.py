@@ -293,3 +293,42 @@ class Application(unittest.TestCase):
             recordings["pure"] = False
             with self.assertRaises(ValueError):
                 specialize.specialize(out, pin, recordings, Agent())
+
+    def test_checkout_snapshot(self):
+        from zx.ucir import replay
+        from zx.ucir.views import View
+
+        view = View({})
+        body = view.compile(
+            "checkout.html",
+            b"""
+        <!-- ko if: visible -->
+        <ul><!-- ko foreach: lines -->
+        <li data-bind="text: title, attr: {title: a, id: b}, click: selectProduct"></li>
+        <span data-bind="html: unit()"></span>
+        <!-- /ko --></ul>
+        <!-- /ko -->""",
+        )
+        mod = {
+            "schema": "transcend.module/1",
+            "procedures": {"render": {"public": True, "params": ["context"], "body": [["return", body]]}},
+        }
+        ctx = {
+            "visible": True,
+            "ko:lines": [{"title": "S", "ko:unit()": "<b>7</b>"}, {"title": "M", "ko:unit()": "9"}],
+        }
+
+        def render():
+            r = replay.invoke(mod, "render", {"context": ctx}, [])
+            self.assertEqual(r["status"], "returned")
+            return r["value"]
+
+        nodes = render()[0][0]["children"][0]
+        self.assertEqual([row[0]["children"][0]["text"] for row in nodes], ["S", "M"])
+        self.assertEqual(nodes[0][1]["children"], [{"text": "<b>7</b>"}])
+        self.assertIn("attributes or actions", view.omitted)
+        self.assertNotIn("selectProduct", json.dumps(body))
+        ctx["visible"] = False
+        self.assertEqual(render(), [[]])
+        with self.assertRaises(ValueError):
+            View({}).compile("broken.html", b"<!-- ko foreach: lines --><b>open</b>")
