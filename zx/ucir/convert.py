@@ -14,7 +14,7 @@ from xml.etree import ElementTree as ET
 
 from .. import host, logic, platforms, shopware, source, woo
 from ..decompile import decompile
-from . import discovery, interface, link, linkage, overview, package
+from . import application, discovery, interface, link, linkage, overview, package
 from .assistant import DEFAULT_MODEL
 from .openai_api import ApiFailure, Responses
 from .package import encode, safe, sha
@@ -23,6 +23,11 @@ from .package import encode, safe, sha
 def register(sub):
     from . import replay
 
+    runtime = sub.add_parser("dispatch", help="run a tenant scoped extension transaction")
+    runtime.add_argument("release", type=Path)
+    runtime.add_argument("transaction", type=Path)
+    runtime.add_argument("--sha256", required=True, help="trusted application pin")
+    runtime.set_defaults(fn=application.command)
     check = sub.add_parser("replay", help="rebuild one source and replay source-bound Rust scenarios")
     check.add_argument("extension", type=Path)
     check.add_argument("scenarios", nargs="+", type=Path)
@@ -35,6 +40,7 @@ def register(sub):
         "--host-stamp", type=int, help="reuse the hostStamp from release.json for reproducible hosted app versions"
     )
     p.add_argument("--host-base", help="also project plugins to apps and PHP hosts below this URL")
+    p.add_argument("--routes", type=Path, help="reviewed event bindings in JSON")
     p.add_argument("--tenant", default="demo")
     p.add_argument("--openai", action="store_true", help="map capabilities using filtered metadata")
     p.add_argument(
@@ -417,6 +423,7 @@ def convert(
     client=None,
     preview=False,
     tenant="demo",
+    routes=None,
     translate=False,
     observations=None,
 ):
@@ -508,6 +515,12 @@ def convert(
         except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
             issues.append({"source": "bundle", "detail": str(exc)[:250]})
             bundle = None
+        assembled = None
+        if results:
+            products, assembled = application.assemble(
+                stage, results, key, tenant, [] if routes is None else routes
+            )
+            output(stage, products)
         output(stage, {"index.html": overview.render(results, issues, bundle)})
         index = {
             "schema": "transcend.release/1",
@@ -519,6 +532,8 @@ def convert(
                 if f.is_file()
             },
         }
+        if assembled:
+            index["application"] = assembled
         if host_base:
             index["hostStamp"] = host_stamp
         if bundle:
@@ -554,6 +569,7 @@ def command(a):
             client=client,
             preview=a.preview,
             tenant=a.tenant,
+            routes=json.loads(a.routes.read_bytes()) if a.routes else None,
             translate=a.translate,
             observations=a.observations,
             host_base=a.host_base,

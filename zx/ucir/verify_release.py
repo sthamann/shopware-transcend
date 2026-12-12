@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 from .. import logic
-from . import interface, link, linkage, package
+from . import application, interface, link, linkage, package
 from .package import safe, sha
 
 
@@ -121,6 +121,18 @@ def verify(directory, pin=None, key=None):
             native = package.archive((base / "shopware.zip").read_bytes())
             if native != {r["installRoot"] + "/" + p: data for p, data in files.items()}:
                 raise ValueError("native source mismatch")
+    if "application" in index:
+        catalog = json.loads((directory / "catalog.json").read_bytes())
+        products, summary = application.assemble(
+            directory, index["extensions"], key, catalog["tenant"], catalog["routes"]
+        )
+        if summary != index["application"] or any(
+            (directory / k).read_bytes() != data for k, data in products.items()
+        ):
+            raise ValueError("application or event registry changed")
+        subprocess.run(
+            [link.binary(), "dispatch", directory / "application.json"], input=b"", check=True, timeout=30
+        )
     if "bundle" in index:
         bundle = index["bundle"]
         folder = directory / "bundle"
