@@ -1,8 +1,8 @@
 FROM alpine/git AS source
 WORKDIR /repo
 RUN git init -q && git remote add origin https://github.com/sthamann/shopware-transcend.git && \
-    git fetch --depth=1 --filter=blob:none origin 9f5288b860afbc7421d0a4b2233b62606a763d89 && \
-    test "$(git rev-parse FETCH_HEAD^{tree})" = 4a5df8c112733802df5877ae61cf6a5c2071a0c9 && \
+    git fetch --depth=1 --filter=blob:none origin 001d6f85cdc4ef70dc1925dbaac964e0e582bbec && \
+    test "$(git rev-parse FETCH_HEAD^{tree})" = c639192fbc7c98add2fd0fd2d7f3b6a931b56966 && \
     git checkout FETCH_HEAD -- zx runtime examples/SwagCompleteApp.roundtrip.zip examples/SwagExamplePlugin.roundtrip.zip
 
 FROM rust:1.99-slim-bookworm AS engine
@@ -21,13 +21,13 @@ COPY --from=source /repo/zx/analyzer/composer.* ./
 RUN composer install --no-scripts --no-plugins --no-dev --no-interaction --prefer-dist
 
 FROM source AS demo
-RUN git fetch --depth=1 --filter=blob:none origin c58391f944d9e096a23f7bcac0137af40b1a8119 && \
-    test "$(git rev-parse FETCH_HEAD^{tree})" = 83a750abb521e7ed961e4dc4aa778c30883a1679 && \
-    git checkout FETCH_HEAD -- zx examples/ucir/guarded-fee
+RUN git fetch --depth=1 --filter=blob:none origin ab8cd494e7cc2ac71bd084412de3dc11a2341252 && \
+    test "$(git rev-parse FETCH_HEAD^{tree})" = 2b9e99ff3803ba24ce31d815a3f5e37c4191ec8a && \
+    git checkout FETCH_HEAD -- zx examples/ucir/guarded-fee tests/test_zx.py tests/fixtures
 
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim-bookworm AS compiler
 ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-RUN apt-get update -qq && apt-get install -y --no-install-recommends -qq php-cli php-xml libxml2-utils ca-certificates >/dev/null && rm -rf /var/lib/apt/lists/* && pip install --no-cache-dir gunicorn==23.0.0
+RUN apt-get update -qq && apt-get install -y --no-install-recommends -qq php-cli php-xml libxml2-utils ca-certificates >/dev/null && rm -rf /var/lib/apt/lists/* && pip install --no-cache-dir uvicorn==0.34.3 websockets==15.0.1
 COPY --from=ui /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 COPY --from=demo /repo/zx/ ./zx/
@@ -35,9 +35,16 @@ COPY --from=demo /repo/examples/ ./examples/
 COPY --from=ui /deps/node_modules ./zx/analyzer/node_modules
 COPY --from=parser /deps/vendor ./zx/analyzer/vendor
 COPY --from=engine /src/runtime/target/release/transcend ./runtime/target/release/transcend
-COPY server.py ./lab/server.py
+FROM compiler AS protocol
+COPY --from=demo /repo/tests/ ./tests/
+RUN python -m unittest discover -s tests -p test_zx.py -v -k test_generated_selftest_passes -k test_protocol_with_signatures_computed_here -k test_server_answers_this_machine_only && touch /tmp/protocol-ok
+
+FROM compiler
+COPY --from=protocol /tmp/protocol-ok /tmp/protocol-ok
+COPY --from=demo /repo/tests/fixtures/magento/Acme_GiftRule/ ./tests/fixtures/magento/Acme_GiftRule/
+COPY server.py smoke.py ./lab/
 COPY static/ ./lab/static/
-RUN python -m lab.server --check
+RUN python -m lab.server --check && python -m lab.smoke
 ENV PORT=8080
 USER 10001:10001
-CMD ["sh","-c","exec gunicorn --bind 0.0.0.0:${PORT:-80} --workers 2 --threads 1 --timeout 200 --worker-tmp-dir /tmp lab.server:app"]
+CMD ["sh","-c","exec uvicorn lab.server:asgi --host 0.0.0.0 --port ${PORT:-8080} --lifespan off --ws websockets --ws-max-size 1048576 --ws-max-queue 4 --ws-per-message-deflate false --limit-concurrency 8 --no-access-log"]

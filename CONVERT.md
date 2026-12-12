@@ -70,6 +70,38 @@ review app permissions and any entries in `hosted/placement.json`, and see the g
 README. The release includes the ZxBus plugin for synchronous hooks. Use a disposable staging
 shop. Third party code in a plugin or worker has the rights of its PHP process.
 
+## Linking and replay
+
+Each conversion also emits `linked.module.json` and `contract.json` in the extension
+directory. The original `module.json` stays reproducible for existing UCIR packages.
+The compiler regenerates links on import. The verifier derives them again before
+checking the PHP bindings. The linked form can be passed directly to `transcend invoke`.
+
+The contract distinguishes observed syntax sites, possible internal targets, actual
+direct calls, resolved constants and remaining imports. The service type on a site is
+a declaration hint. It may differ at runtime. Methods without a lowered body still
+need their native implementation, even if they have no listed imports. Host symbols
+are counted by spelling, so two different services can share the same method label.
+The linked mode treats supported Rust intrinsics as local for compatible inputs.
+
+The linker resolves fixed PHP calls, eligible class constants and unshadowed top
+level JavaScript or TypeScript functions in the same script. A call contains the
+target procedure ID, a receiver flag and positional argument expressions. The VM
+uses private lexical frames, a maximum of 16 nested calls and shared evaluation,
+allocation and import counters. The generated bridge embeds reachable eligible
+helpers. Dynamic dispatch, unsupported signatures and side effects stay on the host.
+
+To check scenarios exported from [the lab](lab/README.md), rebuild the original
+source or capsule and check each recorded result against the current interpreter.
+
+```sh
+python3 -m zx replay path/to/extension.ucir scenario1.json scenario2.json
+```
+
+The `transcend.scenario/1` envelope contains `source`, `owner`, `entry`, `args`,
+`answers` and `expected`. Changed sources, out of order or unused answers and
+different results fail the check. Scenario files can contain business data.
+
 ## General procedure interface
 
 The compiler reads declarations without requiring a registered commerce hook or a known

@@ -105,3 +105,121 @@ class TestLab(unittest.TestCase):
         rules[0]["emit"]["op"] = "wasm_fee"
         self.assertEqual(request("/api/simulate", {"cart": cart, "rules": rules})[0], 400)
         self.assertEqual({r["platform"] for r in data["rows"]}, {"magento2", "woocommerce"})
+
+    @unittest.skipUnless(logic.analyzer_ready(), "install PHP parser")
+    def test_interactive_woocommerce_replay(self):
+        row = server.demo("static", "woo")["rows"][0]
+        self.assertTrue(row["methods"][0]["runnable"])
+        opts = {
+            "demo": "woo",
+            "source": row["source"],
+            "owner": row["id"],
+            "entry": "P0",
+            "args": {"cart": "token"},
+            "answers": [],
+        }
+
+        def step():
+            code, reply, _ = request("/api/run", opts)
+            self.assertEqual(code, 200)
+            return reply
+
+        first = step()
+        self.assertEqual(first["call"], {"seq": 0, "symbol": "method:get_subtotal", "args": ["token"]})
+        opts["answers"].append({"call": first["call"], "result": 44})
+        second = step()
+        self.assertEqual(
+            second["call"], {"seq": 1, "symbol": "method:add_fee", "args": ["token", "Handling", 2.5, True]}
+        )
+        opts["answers"].append({"call": second["call"], "result": None})
+        self.assertEqual(step(), {"status": "returned", "value": None})
+        opts["answers"][0]["result"] = 45
+        self.assertEqual(step()["status"], "rejected")
+        opts["answers"].pop()
+        self.assertEqual(step(), {"status": "returned", "value": None})
+        opts["source"] = "stale"
+        self.assertEqual(request("/api/run", opts)[0], 400)
+
+    def test_binary_transfer_limits(self):
+        import asyncio
+        import os
+
+        data = os.urandom(3 * 1024 * 1024 + 15)
+        frames = [{"text": json.dumps({"action": "compile", "files": [{"name": "test.zip", "size": len(data)}]})}]
+        frames.extend({"bytes": data[i : i + server.CHUNK]} for i in range(0, len(data), server.CHUNK))
+
+        async def receive():
+            return frames.pop(0)
+
+        self.assertEqual(asyncio.run(server.receive_files(receive))["files"][0]["data"], data)
+        frames.append(
+            {
+                "text": json.dumps(
+                    {"action": "compile", "files": [{"name": "test.zip", "size": server.MAX_UPLOAD + 1}]}
+                )
+            }
+        )
+        with self.assertRaises(server.UserError):
+            asyncio.run(server.receive_files(receive))
+        frames.extend(
+            [
+                {"text": json.dumps({"action": "run", "files": [{"name": "test.zip", "size": 10}]})},
+                {"bytes": b"short"},
+            ]
+        )
+        with self.assertRaises(server.UserError):
+            asyncio.run(server.receive_files(receive))
+
+    def test_socket_requires_same_origin(self):
+        import asyncio
+
+        sent = []
+
+        async def send(frame):
+            sent.append(frame)
+
+        scope = {
+            "path": "/api/stream",
+            "headers": [(b"host", b"lab.example"), (b"origin", b"https://other.example")],
+            "subprotocols": ["transcend.v1"],
+        }
+        asyncio.run(server.stream(scope, None, send))
+        self.assertEqual(sent, [{"type": "websocket.close", "code": 1008}])
+
+    def test_learn_blind_test(self):
+        from test_ucir_languages import Proposal
+
+        row = server.demo("static", "woo")["rows"][0]
+        opts = {
+            "demo": "woo",
+            "owner": row["id"],
+            "source": row["source"],
+            "probe": {"customerName": 15},
+            "cases": [
+                {"args": {"customerName": i}, "expected": i * 2, "holdout": i > 100} for i in [3, 20, 8713, 500]
+            ],
+        }
+        with patch.object(server, "KEY", "test"), patch.object(server, "Responses", return_value=Proposal()):
+            code, reply, _ = request("/api/learn", opts)
+            self.assertEqual(code, 200)
+            self.assertEqual(reply["probe"], {"status": "returned", "value": 30})
+            self.assertEqual(reply["calls"], 2)
+        opts["cases"][-1]["expected"] = 5
+        with patch.object(server, "KEY", "test"), patch.object(server, "Responses", return_value=Proposal()):
+            code, reply, _ = request("/api/learn", opts)
+            self.assertEqual(code, 200)
+            self.assertEqual(reply["report"]["entries"]["behavior"]["status"], "holdout_mismatch")
+            self.assertNotIn("module", reply)
+
+    def test_mixed_release(self):
+        code, sample, _ = request("/api/example", QUERY_STRING="demo=all")
+        self.assertEqual(code, 200)
+        self.assertNotIn("archive", sample)
+        self.assertEqual(len(sample["rows"]), 4)
+        self.assertEqual(
+            {r["platform"] for r in sample["rows"]}, {"shopware-app", "shopware-plugin", "magento2", "woocommerce"}
+        )
+        self.assertTrue(sample["bundle"])
+        self.assertIsNone(sample["ai"])
+        self.assertFalse(sample["failed"])
+        self.assertTrue(all(not r["errors"] for r in sample["rows"]))

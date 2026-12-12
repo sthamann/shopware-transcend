@@ -1,7 +1,7 @@
 # Transcend Lab
 
 The web application runs the same UCIR compiler as the CLI in a Vercel container.
-Only the seven application and build files are deployment inputs. During the build,
+Only the eight application, smoke test and build files are deployment inputs. During the build,
 Git loads public compiler sources and public examples at pinned commits and checks
 the Git tree IDs. Rust, Node, TypeScript, PHP, PhpParser and XML validation are built
 into the image. No merchant extension is part of the image.
@@ -24,7 +24,11 @@ and run `python3 -m unittest discover -s tests -p test_transcend_lab.py` from th
 
 ## Testing
 
-Choose a built-in Shopware extension or upload up to six ZIP, PHP and UCIR files.
+Select **Alle Plattformen** to compile a Shopware app, Shopware plugin, Magento 2
+module and WooCommerce extension together. The release includes the two foreign
+modules as a joint Shopware bridge alongside the individual alternatives. The
+read-only endpoint `GET /api/example?demo=all` returns the static report without
+the archive. You can also upload up to six ZIP, PHP and UCIR files.
 Select standard compilation, metadata discovery or agentic translation. The latter
 can propose eligible decisions from masked PHP methods and test them in Rust. It
 also runs feature discovery within the remaining budget. Model metadata and masked
@@ -45,10 +49,39 @@ local CLI for larger archives, hosted workers, signing and full release verifica
 
 | Boundary | Web limit |
 | --- | --- |
-| Compressed inputs | 2,900,000 bytes combined |
-| Decompressed archives | 16 MiB combined, 2500 members per archive |
-| Download | 2,950,000 bytes before transport encoding |
+| Compressed inputs | 32 MiB combined via WebSocket above 2.6 MB |
+| Decompressed archives | 96 MiB combined, 12000 members per archive |
+| Download | 128 MiB before transport encoding |
 | Method list | 500 per extension in the UI, whole module in the download |
+
+## Replay and learning
+
+In the WooCommerce example open the public handling procedure and run it. Rust
+asks for the subtotal. Reply with 44 and inspect the next call for a 2.50 fee.
+Reply with null, then save the completed scenario. Start again with 45 to
+see the other path. The lab records ordered answers and replay checks them
+against the exact arguments. No shop calls or payments occur. Keep JSON files
+private. To replay locally run the following command from the repository root.
+
+```sh
+python3 -m zx replay examples/ucir/guarded-fee guarded-fee-P0.json
+```
+
+**Verhalten aus Beispielen übersetzen** starts a separate job on request.
+It accepts observed JSON inputs and results even if the package language has
+no parser. Use integer cents in the prefilled fee example. Public examples
+send masked strings and field names, visible numbers and structure to OpenAI
+with a budget of three requests. Blind examples are evaluated only in Rust.
+The report and inferred module have separate downloads. The result remains
+a hypothesis tied to the source digest. It does not replace existing code.
+Replaying a simulated shop response is a test of a particular path and cannot
+establish that a production service would respond in the same way.
+
+Large files travel over a same-origin WebSocket with 256 KiB frames and a SHA256
+check on the resulting archive. Upload and download share a single connection.
+No shared object store is needed. The container build tests the HTTP compiler,
+the socket round trip and the generated app protocol on loopback. Proxy support,
+network timeouts and compiler memory still limit what can complete online.
 
 ## Security model
 

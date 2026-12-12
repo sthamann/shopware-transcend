@@ -7,15 +7,15 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from zx import logic
-from zx.ucir import convert, link, package, witness
+from zx.ucir import convert, infer, link, package, replay, witness
 from zx.ucir.assistant import DEFAULT_MODEL
 from zx.ucir.openai_api import ApiFailure, Responses
 
@@ -25,9 +25,13 @@ STATIC = ROOT / "lab/static"
 KEY = os.environ.pop("OPENAI_API_KEY", "")
 MODEL = os.getenv("ZX_OPENAI_MODEL", DEFAULT_MODEL)
 MAX_WIRE = 4_000_000
-MAX_EXPANDED = 16 << 20
+MAX_UPLOAD = 32 << 20
+MAX_EXPANDED = 96 << 20
+MAX_RESULT = 128 << 20
 DEMOS = {
     "woo": "ucir/guarded-fee",
+    "magento": ROOT / "tests/fixtures/magento/Acme_GiftRule",
+    "all": None,
     "shopware": "SwagExamplePlugin.roundtrip.zip",
     "app": "SwagCompleteApp.roundtrip.zip",
 }
@@ -52,7 +56,10 @@ def status():
         "xml": bool(shutil.which("xmllint")),
         "openai": bool(KEY),
         "model": MODEL,
-        "upload": 2_900_000,
+        "upload": MAX_UPLOAD,
+        "stream": 1,
+        "linkage": 1,
+        "learn": bool(KEY),
         "calls": 4,
     }
 
@@ -61,8 +68,8 @@ def inspect_zip(data):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         members = archive.infolist()
         expanded = sum(f.file_size for f in members)
-        if not members or len(members) > 2500 or expanded > MAX_EXPANDED:
-            raise UserError("Das Archiv ist leer oder überschreitet 2500 Einträge bzw. 16 MiB entpackt.")
+        if not members or len(members) > 12000 or expanded > MAX_EXPANDED:
+            raise UserError("Das Archiv ist leer oder überschreitet 12000 Einträge bzw. 96 MiB entpackt.")
         for f in members:
             if f.flag_bits & 1:
                 raise UserError("Verschlüsselte Archive werden nicht unterstützt.")
@@ -83,7 +90,8 @@ def inputs(payload, root):
         name = payload["demo"]
         if name not in DEMOS:
             raise UserError("Unbekanntes Beispiel.")
-        return [ROOT / "examples" / DEMOS[name]]
+        selection = ("shopware", "app", "woo", "magento") if name == "all" else (name,)
+        return [ROOT / "examples" / DEMOS[key] for key in selection]
     rows = payload.get("files")
     if not isinstance(rows, list) or not 1 <= len(rows) <= 6:
         raise UserError("Bitte ein bis sechs Pakete auswählen.")
@@ -95,14 +103,14 @@ def inputs(payload, root):
             r"[^/\\:\x00-\x1f]{1,140}\.(zip|ucir|php)", name, re.IGNORECASE
         ):
             raise UserError("Zulässig sind ZIP, UCIR und PHP.")
-        data = base64.b64decode(row["data"], validate=True)
+        data = row["data"] if isinstance(row["data"], bytes) else base64.b64decode(row["data"], validate=True)
         total += len(data)
-        if not data or total > 2_900_000:
-            raise UserError("Bitte insgesamt höchstens 2,9 MB auswählen.")
+        if not data or total > MAX_UPLOAD:
+            raise UserError("Bitte insgesamt höchstens 32 MiB auswählen.")
         if not name.lower().endswith(".php"):
             expanded += inspect_zip(data)
         if expanded > MAX_EXPANDED:
-            raise UserError("Die entpackten Pakete überschreiten 16 MiB.")
+            raise UserError("Die entpackten Pakete überschreiten 96 MiB.")
         folder = root / str(i)
         folder.mkdir()
         path = folder / name
@@ -111,25 +119,41 @@ def inputs(payload, root):
     return paths
 
 
-def run_value(module, entry, args):
-    proc = module["procedures"][entry]
-    if not proc.get("public") or proc.get("mode") != "local" or not proc.get("body"):
-        raise UserError("Kein direkt ausführbares Programm.")
-    with tempfile.TemporaryDirectory() as d:
-        path = Path(d) / "value.json"
-        path.write_bytes(package.encode({"schema": module["schema"], "procedures": {entry: proc}}))
-        wire = json.dumps({"entry": entry, "args": args}).encode()
-        raw = subprocess.check_output(
-            [link.binary(), "invoke", path], input=wire, timeout=6, stderr=subprocess.DEVNULL
-        )
-        if len(raw) > 100000:
-            raise UserError("Rückgabe zu groß.")
-        return json.loads(raw)
+def infer_behavior(module, payload):
+    if not KEY:
+        raise UserError("OpenAI ist nicht eingerichtet.")
+    if payload.get("source") != module["sourceDigest"]:
+        raise UserError("Die Quellen haben sich geändert.")
+    cases = payload["cases"]
+    try:
+        infer.prepare(cases)
+        if not isinstance(payload.get("probe"), dict) or set(payload["probe"]) != set(cases[0]["args"]):
+            raise UserError("Die zusätzliche Eingabe muss die gleichen Parameternamen haben.")
+    except UserError:
+        raise
+    except ValueError as exc:
+        raise UserError(
+            "Mindestens vier verschiedene Eingaben und je zwei unterschiedliche Ergebnisse für Lernen und Blindtest angeben."
+        ) from exc
+    client = Responses(KEY, MODEL, 3, timeout=30)
+    trace = {"schema": "transcend.observations/1", "source": payload["source"], "entries": {"behavior": cases}}
+    learned, report = infer.learn(module, trace, client)
+    result = {"report": report, "calls": client.calls, "model": MODEL}
+    if learned["procedures"]:
+        result["module"] = learned
+        result["probe"] = replay.invoke(learned, "behavior", payload["probe"], [])
+    return result
 
 
 def describe(root, row):
     path = root / "extensions" / row["id"]
-    module = json.loads((path / "module.json").read_bytes())
+    module = json.loads((path / "linked.module.json").read_bytes())
+    contract = json.loads((path / "contract.json").read_bytes())
+    sites = {}
+    for site in contract["sites"]:
+        label = site.get("receiverType", "")
+        hint = (label + " · " if label else "") + site["symbol"]
+        sites.setdefault(site["from"], {})[hint] = True
     value = row.get("virtualized", {})
     features = []
     if (path / "features.json").exists():
@@ -155,8 +179,11 @@ def describe(root, row):
                 "kind": kind,
                 "language": p.get("language", "php"),
                 "params": p["params"][:30],
-                "runnable": bool(p["public"] and p["mode"] == "local" and p.get("body")),
-                "receiver": '"this"' in json.dumps(p.get("body", [])),
+                "runnable": bool(p["public"] and p.get("body") and len(p["params"]) <= 30),
+                "receiver": contract["methods"][k]["state"],
+                "needs": contract["methods"][k]["host"][:40],
+                "links": contract["methods"][k]["calls"],
+                "sites": list(sites.get(k, {}))[:20],
             }
         )
     notes = [str(x.get("why", x.get("reason", x)) if isinstance(x, dict) else x)[:220] for x in row["gaps"][:16]]
@@ -166,6 +193,7 @@ def describe(root, row):
             for k in ("id", "platform", "target", "files", "areas", "capabilities", "portableDecisions", "source")
         },
         "methods": methods[:500],
+        "linkage": contract["summary"],
         "count": len(methods),
         "values": len(value.get("entries", [])),
         "hybrid": len(value.get("hybrid", [])),
@@ -175,7 +203,8 @@ def describe(root, row):
         "notes": notes,
         "gaps": len(row["gaps"]),
         "errors": len(row.get("schemas", {}).get("errors", [])) + len(row["parseErrors"]),
-        "targets": [p.name for p in sorted(path.glob("*.zip"))] + ["extension.ucir", "module.json"],
+        "targets": [p.name for p in sorted(path.glob("*.zip"))]
+        + ["extension.ucir", "module.json", "linked.module.json", "contract.json"],
     }
 
 
@@ -189,7 +218,7 @@ def simulate(rules, cart):
     return witness.run(rules, [cart])[0]
 
 
-def compile_request(payload, run=False):
+def compile_request(payload, run=False, *, binary=False):
     mode = payload.get("mode", "static")
     if mode not in MODES:
         raise UserError("Unbekannter Modus.")
@@ -198,7 +227,7 @@ def compile_request(payload, run=False):
         paths = inputs(payload, root)
         out = root / "result"
         if run:
-            args = payload["args"]
+            args = payload.get("args", {})
             if not isinstance(args, dict) or len(json.dumps(args)) > 64000:
                 raise UserError("Bitte ein JSON Objekt mit den Parametern angeben.")
             # Regenerate the instructions from the sources, never accept client bytecode.
@@ -206,8 +235,15 @@ def compile_request(payload, run=False):
             owner = payload["owner"]
             if owner not in [r["id"] for r in index["extensions"]]:
                 raise UserError("Modul fehlt.")
-            module = json.loads((out / "extensions" / owner / "module.json").read_bytes())
-            return run_value(module, payload["entry"], args)
+            module = json.loads((out / "extensions" / owner / "linked.module.json").read_bytes())
+            if run == "learn":
+                return infer_behavior(module, payload)
+            if payload.get("source", module["sourceDigest"]) != module["sourceDigest"]:
+                raise UserError("Der Test gehört zu einer anderen Quelle.")
+            try:
+                return replay.invoke(module, payload["entry"], args, payload.get("answers", []))
+            except ValueError as exc:
+                raise UserError("Ungültige Testeingabe oder Methode.") from exc
         if mode != "static" and not KEY:
             raise UserError("OpenAI ist nicht eingerichtet.")
         client = Responses(KEY, MODEL, 4, timeout=30) if mode != "static" else None
@@ -217,7 +253,7 @@ def compile_request(payload, run=False):
             raise UserError("Keine Erweiterung übersetzbar. Bitte Paketstruktur und Manifest prüfen.")
         files = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
         data = package.source.zip_bytes(files)
-        if len(data) > 2_950_000:
+        if len(data) > MAX_RESULT:
             raise UserError(
                 "Das fertige Paket ist zu groß für den Webdownload. Kleinere Auswahl oder lokale CLI verwenden."
             )
@@ -229,7 +265,7 @@ def compile_request(payload, run=False):
             "bundle": index.get("bundle", {}).get("installRoot"),
             "ai": index.get("openai"),
             "rules": json.loads(files.get("rust/plan.json", b"{}")).get("rules", []),
-            "archive": base64.b64encode(data).decode(),
+            "archive": data if binary else base64.b64encode(data).decode(),
         }
         return result
 
@@ -248,8 +284,10 @@ def route(env):
     if method == "GET" and path == "/api/status":
         return status()
     if method == "GET" and path == "/api/example":
+        if env.get("QUERY_STRING") == "demo=all":
+            return {k: v for k, v in demo("static", "all").items() if k != "archive"}
         return demo("static")
-    if method == "POST" and path in ("/api/compile", "/api/run", "/api/simulate"):
+    if method == "POST" and path in ("/api/compile", "/api/run", "/api/simulate", "/api/learn"):
         origin = env.get("HTTP_ORIGIN")
         if (
             origin
@@ -269,7 +307,7 @@ def route(env):
             return simulate(payload["rules"], payload["cart"])
         if path == "/api/compile" and payload.get("demo") in DEMOS and payload.get("mode") in MODES:
             return demo(payload["mode"], payload["demo"])
-        return compile_request(payload, path == "/api/run")
+        return compile_request(payload, {"/api/learn": "learn", "/api/run": "run"}.get(path))
     raise UserError("Unbekannter Pfad.")
 
 
@@ -282,7 +320,7 @@ def app(env, start_response):
             mime, body = response
         else:
             body = json.dumps(response, ensure_ascii=False, separators=(",", ":")).encode()
-        if len(body) > 4_350_000:
+        if len(body) > 4_350_000 and env["PATH_INFO"] != "/api/compile":
             raise UserError("Ergebnis zu groß. Bitte weniger Pakete auswählen.")
     except ApiFailure as exc:
         status_line = "502 Bad Gateway"
@@ -303,7 +341,7 @@ def app(env, start_response):
         status_line,
         [
             ("Content-Type", mime + "; charset=utf-8"),
-            ("Content-Length", str(len(body))),
+            *([("Content-Length", str(len(body)))] if len(body) < 4_000_000 else []),
             ("Cache-Control", "private, no-store"),
             ("X-Content-Type-Options", "nosniff"),
             ("X-Frame-Options", "DENY"),
@@ -314,7 +352,7 @@ def app(env, start_response):
             ),
         ],
     )
-    return [body]
+    return (body[i : i + 131072] for i in range(0, len(body), 131072))
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["--check"]:
@@ -322,3 +360,98 @@ if __name__ == "__main__" and sys.argv[1:] == ["--check"]:
     result = demo("static")
     assert result["rows"][0]["values"] > 0
     print("Transcend compiler ready")
+
+
+# Single transfer per socket. No client upload IDs, shared storage or worker affinity.
+CHUNK = 256 << 10
+SLOTS = threading.BoundedSemaphore(2)
+
+
+async def receive_files(receive):
+    import asyncio
+
+    first = await asyncio.wait_for(receive(), 12)
+    header = first.get("text", "")
+    if not 0 < len(header) <= 256000:
+        raise UserError("Ungültige Paketbeschreibung.")
+    payload = json.loads(header)
+    files = payload["files"]
+    if payload.get("demo") or not 1 <= len(files) <= 6 or payload["action"] not in ("compile", "run", "learn"):
+        raise UserError("Ungültige Übertragung.")
+    if (
+        any(type(f.get("size")) is not int or f["size"] <= 0 for f in files)
+        or sum(f["size"] for f in files) > MAX_UPLOAD
+    ):
+        raise UserError("Höchstens 32 MiB übertragen.")
+    for f in files:
+        buf = bytearray()
+        while len(buf) < f["size"]:
+            part = (await asyncio.wait_for(receive(), 15)).get("bytes")
+            if not part or len(part) != min(CHUNK, f["size"] - len(buf)):
+                raise UserError("Datenblock fehlt oder hat eine falsche Länge.")
+            buf.extend(part)
+        f["data"] = bytes(buf)
+    return payload
+
+
+async def stream(scope, receive, send):
+    import asyncio
+
+    headers = dict(scope["headers"])
+    origin = urlsplit(headers.get(b"origin", b"").decode("ascii"))
+    if (
+        scope["path"] != "/api/stream"
+        or not origin.netloc
+        or origin.netloc != headers.get(b"host", b"").decode("ascii")
+        or origin.scheme != "https"
+        and origin.hostname not in ("localhost", "127.0.0.1")
+        or "transcend.v1" not in scope.get("subprotocols", [])
+    ):
+        await send({"type": "websocket.close", "code": 1008})
+        return
+    if (await receive())["type"] != "websocket.connect":
+        return
+    await send({"type": "websocket.accept", "subprotocol": "transcend.v1"})
+    try:
+        payload = await asyncio.wait_for(receive_files(receive), 60)
+        await send({"type": "websocket.send", "text": '{"accepted":true}'})
+        if not SLOTS.acquire(blocking=False):
+            raise UserError("Alle Compiler sind belegt. Bitte kurz warten.")
+        try:
+            result = await asyncio.to_thread(
+                compile_request,
+                payload,
+                payload["action"] if payload["action"] != "compile" else None,
+                binary=True,
+            )
+        finally:
+            SLOTS.release()
+        archive = result.pop("archive", b"")
+        meta = json.dumps(
+            {"size": len(archive), "digest": package.sha(archive), "result": result}, separators=(",", ":")
+        ).encode()
+        if len(meta) > 8 << 20:
+            raise UserError("Die Methodenliste ist zu groß.")
+        await send({"type": "websocket.send", "text": json.dumps({"metadata": len(meta)})})
+        for data in (meta, archive):
+            for i in range(0, len(data), CHUNK):
+                await send({"type": "websocket.send", "bytes": data[i : i + CHUNK]})
+    except Exception as exc:  # noqa: BLE001
+        message = str(exc) if isinstance(exc, UserError) else "Übertragung oder Übersetzung fehlgeschlagen."
+        await send({"type": "websocket.send", "text": json.dumps({"error": message})})
+    await send({"type": "websocket.close", "code": 1000})
+
+
+async def asgi(scope, receive, send):
+
+    if scope["type"] == "websocket":
+        return await stream(scope, receive, send)
+    if scope["type"] == "http":
+        await http_handler()(scope, receive, send)
+
+
+@functools.lru_cache(maxsize=1)
+def http_handler():
+    from uvicorn.middleware.wsgi import WSGIMiddleware
+
+    return WSGIMiddleware(app, workers=2)

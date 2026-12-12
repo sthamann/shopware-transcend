@@ -68,3 +68,4 @@ footer{padding:34px 0 44px;letter-spacing:0;font-size:12px}
 footer a:hover{color:var(--green)}
 @media(max-width:800px){nav,main{padding:0 19px}.hero{grid-template-columns:1fr;padding:36px 0 24px}.weave{display:none}.panel{padding:20px}.choices{grid-template-columns:1fr;gap:9px}.choices label{padding:11px 14px}.examples>span{width:100%}.actions{align-items:flex-start;flex-direction:column}.actions button{width:100%}#summary{grid-template-columns:1fr 1fr}.systems{display:grid;gap:1px;font-size:11px}.brand{font-size:18px}.heading .primary{padding:10px 13px;font-size:14px}.hero p{font-size:15px}.method{align-items:flex-start;flex-direction:column;gap:3px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.calls{overflow-wrap:anywhere;font:12px/1.5 var(--mono);padding-left:12px;border-left:2px solid var(--border)}details p{overflow-wrap:anywhere}
