@@ -3,6 +3,10 @@
 *Any plugin, as a cloud app, unchanged. Shopware's, WooCommerce's, and now Magento's.* Its command line and
 code are called `zx`.
 
+**[Portable extensions with UCIR and Rust](UCIR.md)** · Build a source capsule, link supported
+pricing and checkout decisions from different platforms, review collisions in Studio, and run
+the plan from Shopware through one local adapter. Experimental, with explicit partial coverage.
+
 TRANSCEND virtualizes an extension: it reads the code (never runs it while reading), turns it into
 one format, a capability graph with a Lean document, and runs the code itself, unchanged, in a host
 next to the shop. The shop sees an app. The extension sees the platform it was written for.

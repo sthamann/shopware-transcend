@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Transcend · Decision studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#142841;font:15px/1.5 system-ui,sans-serif}
+header{background:#102641;color:#fff;padding:22px max(5%,calc(50% - 560px));display:flex;align-items:center;justify-content:space-between}
+main{width:min(1120px,90%);margin:38px auto}h1{font-size:clamp(28px,4vw,46px);letter-spacing:-.05em;line-height:1.04;margin:16px 0}
+h2{font-size:19px;margin:0 0 16px}h3{margin:0 0 6px;font-size:16px}small,.muted{color:#516780}
+section,article{background:white;border:1px solid #dfe5ec;padding:22px;border-radius:14px;margin:14px 0}
+.grid{display:grid;grid-template-columns:1.3fr 1fr;gap:22px}aside{align-self:start;position:sticky;top:10px}
+button,input{font:inherit;border:1px solid #b5c3cf;border-radius:7px;padding:8px 11px;background:#fff;color:inherit;max-width:100%}
+button{color:white;background:#0661da;border:none;cursor:pointer;font-weight:600}
+label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0}
+input[type=number]{width:120px}input[type=checkbox]{width:20px;height:20px;accent-color:#0661da}
+code{font:13px ui-monospace,monospace;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:600}
+.row{padding:10px 0;border-bottom:1px solid #e6eaef}.warn{color:#8e4300;background:#fff3de;border-radius:8px;padding:12px}
+.ok{color:#12624d;font-weight:600}.eyebrow{font-size:12px;letter-spacing:.13em;font-weight:700}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}article{overflow:hidden}
+@media(max-width:780px){.grid{grid-template-columns:1fr}aside{position:static}.grid>div{min-width:0}header{gap:16px}}
+</style>
+<header><strong class="eyebrow">TRANSCEND &nbsp; / &nbsp; STUDIO</strong><button id="save">Export edits</button></header>
+<main><div class="eyebrow" id="scope"></div><h1>Review the decision plan</h1>
+<p class="muted">Selected rules only. Preview uses one product, EUR and 19% tax. Export changes and relink to validate with Rust.</p>
+<div class="grid"><div><div id="rules"></div><h2>Source coverage</h2><div id="coverage"></div></div>
+<aside><section><h2>Cart preview</h2>
+<label>Goods incl. tax (€)<input id="gross" type="number" step=".01" min="0" value="55"></label>
+<label>Quantity<input id="qty" type="number" min="1" value="1"></label>
+<label>Topseller<input type="checkbox" id="topSeller"></label>
+<div id="results"></div></section><section><h2>Review notes</h2><div id="alerts"></div></section>
+<small>Local file · no server · no live changes</small></aside></div></main>
+<script>
+const [plan,report]=/*DATA*/null;
+const el=id=>document.getElementById(id);
+const edits={};
+function add(parent,tag,text,cls=''){let n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n}
+el('scope').textContent=plan.tenant+' / '+report.packages.length+' extensions / '+plan.rules.length+' decisions';
+for(const r of plan.rules){
+ const box=add(el('rules'),'article',''),e=r.emit,src=report.evidence[r.id];
+ add(box,'small',r.owner);add(box,'h3',e.op.replaceAll('_',' '));
+ add(box,'code',r.when.map(x=>x.join(' ')).join(' AND ')||'always');
+ for(const k of ['net','bps','exclude_topsellers','label','lead','weekdays_only','required']){
+  if(!(k in e))continue;
+  const label=add(box,'label',({net:'Amount (cents)',bps:'Basis points',lead:'Lead time (days)'})[k]||k.replaceAll('_',' '));
+  const field=add(label,'input','');const bool=typeof e[k]==='boolean',num=typeof e[k]==='number';
+  field.type=bool?'checkbox':num?'number':'text';field.value=e[k];field.checked=Boolean(e[k]);
+  field.oninput=()=>{e[k]=bool?field.checked:num?Number(field.value):field.value;(edits[r.id]??={})[k]=e[k];render()};
+ }
+ add(box,'small',src.file+(src.line?' · line '+src.line:'')+' · '+src.status);
+}
+for(const p of report.packages){
+ const box=add(el('coverage'),'article',''),d=add(box,'details','');
+ add(d,'summary',p.id+' · '+p.coverage);add(d,'pre',JSON.stringify(p,null,2));
+ for(const note of p.diagnostics)add(el('alerts'),'p',p.id+' · '+note,'warn');
+ if(p.gaps.length)add(el('alerts'),'p',p.id+' · '+p.gaps.length+' source gaps');
+}
+function render(){
+ const out=el('results');out.replaceChildren();
+ const gross=Math.round(+el('gross').value*100),net=Math.round(gross/1.19),v={gross,net,count:1,max_quantity:+el('qty').value};
+ add(out,'p','Net goods €'+(net/100).toFixed(2),'muted');
+ const groups=new Map();
+ for(const r of plan.rules){
+  const e=r.emit;
+  if(!r.when.every(([f,op,n])=>({lt:v[f]<n,le:v[f]<=n,eq:v[f]===n,gt:v[f]>n,ge:v[f]>=n})[op]))continue;
+  if(e.op==='discount'&&e.exclude_topsellers&&el('topSeller').checked)continue;
+  if(e.op==='fee')groups.set(e.purpose,1+(groups.get(e.purpose)||0));
+  const desc=e.op==='fee'?'€'+(e.net/100).toFixed(2)+' net · '+e.tax:e.op==='discount'?e.bps/100+'% off':e.op==='reject'?e.message:e.op==='date'?e.key+' · '+e.lead+' days':'Run in Wasmtime';
+  add(out,'div',r.owner+' · '+desc,'row');
+ }
+ for(const [purpose,n] of groups)if(n>1)add(out,'p',purpose+' · '+n+' fees · '+plan.policy,'warn');
+}
+document.addEventListener('input',render);render();
+el('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(edits,null,2)],{type:'application/json'}));a.download='edits.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+</script></html>

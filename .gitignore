@@ -4,3 +4,4 @@ __pycache__/
 zx-out/
 .lean/
 zx/analyzer/vendor/
+/runtime/target/

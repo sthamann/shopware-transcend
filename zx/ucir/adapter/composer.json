@@ -1,0 +1,10 @@
+{
+    "name": "zx/portable",
+    "type": "shopware-platform-plugin",
+    "description": "Transcend portable decisions for Shopware",
+    "version": "0.1.0",
+    "license": "MIT",
+    "require": {"shopware/core":"~6.7.0"},
+    "extra": {"shopware-plugin-class":"Zx\\Portable\\ZxPortable","label":{"en-GB":"Transcend Portable","de-DE":"Transcend Portable"}},
+    "autoload": {"psr-4":{"Zx\\Portable\\":"src/"}}
+}

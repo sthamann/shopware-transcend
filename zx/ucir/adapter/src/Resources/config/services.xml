@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<container xmlns="http://symfony.com/schema/dic/services">
+  <services>
+    <service id="Zx\Portable\Client"/>
+    <service id="Zx\Portable\Processor">
+      <argument type="service" id="Zx\Portable\Client"/>
+      <argument type="service" id="Shopware\Core\Checkout\Cart\Price\QuantityPriceCalculator"/>
+      <argument type="service" id="Shopware\Core\Checkout\Cart\Price\PercentagePriceCalculator"/>
+      <argument type="service" id="Shopware\Core\Checkout\Cart\Tax\PercentageTaxRuleBuilder"/>
+      <argument type="service" id="request_stack"/>
+      <tag name="shopware.cart.processor" priority="4500"/>
+      <tag name="kernel.event_subscriber"/>
+    </service>
+  </services>
+</container>

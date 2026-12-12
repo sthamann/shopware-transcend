@@ -1,0 +1,12 @@
+{
+  "schema": "transcend.source/1",
+  "id": "Delivery",
+  "version": "1.0.0",
+  "rules": [
+    {
+      "id": "Delivery.choose",
+      "when": [],
+      "emit": {"op": "date", "key": "delivery_date", "lead": 2, "required": true, "weekdays_only": true}
+    }
+  ]
+}

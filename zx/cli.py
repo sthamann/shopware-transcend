@@ -683,6 +683,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="zx", description="ZX - universal extension graph for Shopware")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd")
+    from . import ucir
+    ucir.register(sub)
     try:
         sw.default()
     except ValueError as e:                      # $ZX_SHOPWARE names a version that is not here

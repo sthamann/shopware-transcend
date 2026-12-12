@@ -1,0 +1,19 @@
+{
+  "schema": "transcend.source/1",
+  "id": "Service",
+  "version": "1.0.0",
+  "rules": [
+    {
+      "id": "Service.fee",
+      "when": [],
+      "emit": {
+        "op": "wasm_fee",
+        "wat": "(component\n  (core module $m\n    (func (export \"fee\") (param i64 i64) (result i64)\n      local.get 1 i64.const 100 i64.div_u))\n  (core instance $i (instantiate $m))\n  (func (export \"fee\") (param \"gross\" u64) (param \"net\" u64) (result u64)\n    (canon lift (core func $i \"fee\"))))\n",
+        "cap": 10000,
+        "tax": "none",
+        "purpose": "service",
+        "label": "Service"
+      }
+    }
+  ]
+}

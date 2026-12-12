@@ -1,0 +1,6 @@
+package transcend:commerce@1.0.0;
+
+/// One isolated, pure, bounded pricing function. No ambient imports.
+world pricing {
+  export fee: func(gross: u64, net: u64) -> u64;
+}
