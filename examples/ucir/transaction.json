@@ -1,0 +1,95 @@
+{
+  "tenant": "demo",
+  "today": "2026-12-12",
+  "now": "2026-12-12T10:00:00+00:00",
+  "steps": [
+    {
+      "event": "ui.SwagCompleteApp.E0"
+    },
+    {
+      "event": "cart.fees",
+      "payload": {
+        "cart": {
+          "subtotal": 30
+        }
+      }
+    },
+    {
+      "event": "checkout.order.before",
+      "payload": {
+        "quote": {
+          "acme_delivery_date": "2026-12-19"
+        },
+        "order": {
+          "id": "order-1"
+        }
+      }
+    },
+    {
+      "event": "checkout.order.placed",
+      "payload": {
+        "order": {
+          "id": "order-1"
+        },
+        "context": {}
+      }
+    }
+  ],
+  "answers": [
+    {
+      "call": {
+        "seq": 12,
+        "owner": "SwagExamplePlugin",
+        "entry": "P23",
+        "symbol": "method:search",
+        "args": [
+          {
+            "id": "swag_bundle.repository",
+            "port": "service"
+          },
+          {
+            "criteria": []
+          },
+          {}
+        ]
+      },
+      "result": [
+        {
+          "id": "bundle"
+        }
+      ]
+    },
+    {
+      "call": {
+        "seq": 16,
+        "owner": "SwagExamplePlugin",
+        "entry": "P14",
+        "symbol": "method:request",
+        "args": [
+          {
+            "id": "http_client",
+            "port": "service"
+          },
+          "POST",
+          "https://erp.example.com/api/v2/orders",
+          {
+            "timeout": 5,
+            "json": {
+              "order": {
+                "id": "order-1"
+              },
+              "bundles": [
+                {
+                  "id": "bundle"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "result": {
+        "status": 202
+      }
+    }
+  ]
+}

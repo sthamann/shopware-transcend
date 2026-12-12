@@ -45,7 +45,35 @@ def audit(src):
                 outcomes[status] += 1
                 if requirements[step["entry"]]["state"]:
                     state[status] += 1
+        commands = b"".join(
+            json.dumps({"tenant": "demo", "steps": [{"entry": step["entry"], "owner": row["id"]}]}).encode()
+            + b"\n"
+            for step in cases
+        )
+        stream = subprocess.run(
+            [link.binary(), "dispatch", root / "application.json"],
+            input=commands,
+            capture_output=True,
+            timeout=60,
+            check=True,
+        )
+        actions = collections.Counter()
+        transitions = collections.Counter()
+        for case, line in zip(cases, stream.stdout.splitlines(), strict=True):
+            reply = json.loads(line)
+            status = reply["status"]
+            if status == "import" and reply["call"]["symbol"] == "receiver.field":
+                status = "needsField"
+            actions[status] += 1
+            if requirements[case["entry"]]["state"]:
+                transitions[status] += 1
+        info = result["application"]
         return {
+            "application": {
+                **{k: info[k] for k in ("exports", "events", "listeners", "services", "unresolved", "pin")},
+                "outcomes": dict(actions),
+                "receiverSubset": dict(transitions),
+            },
             "id": row["id"],
             "platform": row["platform"],
             "files": row["files"],

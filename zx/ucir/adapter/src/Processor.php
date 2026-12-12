@@ -92,7 +92,7 @@ final class Processor implements CartProcessorInterface, EventSubscriberInterfac
                 foreach ($rules as $rule) {
                     $rate += $rule->getTaxRate() * $rule->getPercentage() / 100;
                 }
-                $def = new QuantityPriceDefinition(round($line['net'] / 100 * (1 + $rate / 100), 2), $rules, 1);
+                $def = new QuantityPriceDefinition(round($line['net'] * (100 + $rate) / 100, 0, PHP_ROUND_HALF_UP) / 100, $rules, 1);
                 $item->setPriceDefinition($def);
                 $item->setPrice($this->prices->calculate($def, $context));
             }
