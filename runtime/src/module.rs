@@ -1,6 +1,8 @@
 //! Small, deterministic procedure interpreter. Imports suspend execution.
 //! A host may replay a call with exact, ordered answers. No ambient I/O or reflection.
+mod effects;
 use anyhow::{anyhow, bail, ensure, Context, Result};
+use effects::Jump;
 use serde::Deserialize;
 use serde_json::{json, Value as V};
 use std::collections::BTreeMap;
@@ -30,10 +32,10 @@ struct Invocation {
     answers: Vec<Answer>,
 }
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Answer {
-    call: V,
-    result: V,
+#[serde(untagged, deny_unknown_fields)]
+enum Answer {
+    Value { call: V, result: V },
+    Raised { call: V, error: V },
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Default)]
@@ -54,6 +56,7 @@ struct Frame<'m> {
     answers: std::vec::IntoIter<Answer>,
     need: Option<V>,
     calls: usize,
+    dirty: bool,
 }
 fn list(v: &V) -> Result<&Vec<V>> {
     v.as_array().context("expected list")
@@ -83,9 +86,16 @@ fn binary(op: &str, a: V, b: V) -> Result<V> {
             );
             Ok(json!((a == b) == (op == "===")))
         }
-        "." => Ok(json!(format!("{}{}", text(&a)?, text(&b)?))),
+        "." => Ok(json!(format!(
+            "{}{}",
+            effects::scalar(&a)?,
+            effects::scalar(&b)?
+        ))),
         "&&" | "||" => Ok(json!(truth(&b, Language::Php))),
         _ => {
+            if a.is_f64() || b.is_f64() {
+                return effects::decimal(op, &a, &b);
+            }
             let (x, y) = (number(&a)?, number(&b)?);
             Ok(match op {
                 ">" => json!(x > y),
@@ -155,9 +165,19 @@ impl Frame<'_> {
         }
         let caller = std::mem::replace(&mut self.vars, locals);
         self.depth += 1;
+        let outer_dirty = std::mem::take(&mut self.dirty);
         let reply = self.block(code);
+        let changed = std::mem::replace(&mut self.dirty, outer_dirty);
         self.depth -= 1;
-        self.vars = caller;
+        let mut completed = std::mem::replace(&mut self.vars, caller);
+        if changed {
+            ensure!(node[2] == true, "detached state");
+            self.vars.insert(
+                "this".into(),
+                completed.remove("this").context("missing state")?,
+            );
+            self.dirty = true;
+        }
         let result = reply?.unwrap_or(V::Null);
         ensure!(
             p.signature.is_empty() || accepts(&p.signature[p.params.len()], &result),
@@ -181,6 +201,23 @@ impl Frame<'_> {
         self.step()?;
         let lang = self.language;
         let out = match text(&v[0])? {
+            "write" => self.write(v)?,
+            "cast" => effects::cast(text(&v[1])?, self.value(&v[2])?)?,
+            "default" => {
+                let a = self.value(&v[1])?;
+                if truth(&a, lang) {
+                    a
+                } else {
+                    self.value(&v[2])?
+                }
+            }
+            "isset" => json!(!self.optional(&v[1])?.is_null()),
+            "empty" => json!(!truth(&self.optional(&v[1])?, lang)),
+            "raise" => {
+                let thrown = self.value(&v[1])?;
+                effects::valid_error(&thrown)?;
+                return Err(Jump::Raised(thrown).into());
+            }
             "literal" => v[1].clone(),
             "local" => self
                 .vars
@@ -219,7 +256,11 @@ impl Frame<'_> {
             "not" => json!(!truth(&self.value(&v[1])?, lang)),
             "binary" => {
                 let op = text(&v[1])?;
-                let a = self.value(&v[2])?;
+                let a = if op == "??" && lang == Language::Php {
+                    self.optional(&v[2])?
+                } else {
+                    self.value(&v[2])?
+                };
                 match op {
                     "&&" if lang == Language::Javascript => {
                         if truth(&a, lang) {
@@ -236,7 +277,9 @@ impl Frame<'_> {
                         }
                     }
                     "+" if lang == Language::Javascript && a.is_string() => {
-                        binary(".", a, self.value(&v[3])?)?
+                        let b = self.value(&v[3])?;
+                        ensure!(b.is_string(), "JS string operand");
+                        binary(".", a, b)?
                     }
                     "&&" if !truth(&a, lang) => json!(false),
                     "||" if truth(&a, lang) => json!(true),
@@ -285,8 +328,23 @@ impl Frame<'_> {
                         let call = json!({"seq":self.calls,"symbol":symbol,"args":args});
                         self.calls += 1;
                         if let Some(answer) = self.answers.next() {
-                            ensure!(answer.call == call, "answer does not match import");
-                            answer.result
+                            match answer {
+                                Answer::Value {
+                                    call: expected,
+                                    result,
+                                } => {
+                                    ensure!(expected == call, "answer does not match import");
+                                    result
+                                }
+                                Answer::Raised {
+                                    call: expected,
+                                    error,
+                                } => {
+                                    ensure!(expected == call, "answer does not match import");
+                                    effects::valid_error(&error)?;
+                                    return Err(Jump::Raised(error).into());
+                                }
+                            }
                         } else {
                             self.need = Some(call);
                             bail!("suspended")
@@ -346,14 +404,16 @@ impl Frame<'_> {
                         return Ok(Some(r));
                     }
                 }
-                "each" => {
-                    let seq = self.value(&s[2])?;
-                    for item in list(&seq)? {
-                        self.step()?;
-                        self.vars.insert(text(&s[1])?.to_owned(), item.clone());
-                        if let Some(r) = self.block(list(&s[3])?)? {
-                            return Ok(Some(r));
-                        }
+                "try" => {
+                    if let Some(v) = self.guarded(s)? {
+                        return Ok(Some(v));
+                    }
+                }
+                "break" => return Err(Jump::Break.into()),
+                "continue" => return Err(Jump::Continue.into()),
+                "each" | "while" => {
+                    if let Some(v) = self.iterate(s)? {
+                        return Ok(Some(v));
                     }
                 }
                 _ => bail!("invalid statement"),
@@ -399,15 +459,26 @@ impl Module {
             answers: input.answers.into_iter(),
             need: None,
             calls: 0,
+            dirty: false,
         };
-        match f.block(code) {
+        let mut reply = match f.block(code) {
             Ok(value) => {
                 ensure!(f.answers.len() == 0, "unused answers");
-                Ok(json!({"status":"returned","value":value}))
+                json!({"status":"returned","value":value})
             }
-            Err(_) if f.need.is_some() => Ok(json!({"status":"import","call":f.need})),
-            Err(e) => Err(anyhow!("procedure stopped: {e}")),
+            Err(_) if f.need.is_some() => return Ok(json!({"status":"import","call":f.need})),
+            Err(e) => match e.downcast_ref::<Jump>() {
+                Some(Jump::Raised(error)) => {
+                    ensure!(f.answers.len() == 0, "unused answers");
+                    json!({"status":"raised","error":error})
+                }
+                _ => return Err(anyhow!("procedure stopped: {e}")),
+            },
+        };
+        if f.dirty {
+            reply["state"] = f.vars.remove("this").context("missing receiver state")?;
         }
+        Ok(reply)
     }
 }
 
