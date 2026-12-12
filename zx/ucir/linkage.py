@@ -163,6 +163,8 @@ def php_facts(nodes, lookup, procedures, decl, sites):
             if not op:
                 continue
             fields = call["children"]
+            if any(arg["type"] == "VariadicPlaceholder" for arg in fields.get("args", [])):
+                continue
             target = fields.get("var")
             service = None
             if target:

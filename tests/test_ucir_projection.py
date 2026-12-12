@@ -1,7 +1,9 @@
 """More expressive linked programs while retaining stable signed source capsules."""
 
+import base64
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -91,3 +93,20 @@ class DeclarationDiagnostics(unittest.TestCase):
             self.assertEqual(len(m["parseErrors"]), 2)
             self.assertEqual(row["declarationDiagnostics"][0]["file"], "phpstan-stubs/cli.php")
             self.assertEqual([x["file"] for x in row["parseErrors"]], ["bad.php"])
+
+    def test_callable_reference_does_not_invoke_a_service(self):
+        src = b"<?php class Checkout { function calls($gateway) { $send=$gateway->send(...); return $gateway->ready(); } }"
+        result = subprocess.run(
+            [logic.php_binary(), str(Path(logic.ANALYZER) / "portable.php")],
+            input=json.dumps({"Gateway.php": base64.b64encode(src).decode()}).encode(),
+            capture_output=True,
+            check=True,
+        )
+        self.assertNotIn(b"Warning", result.stderr)
+        self.assertEqual([x["name"] for x in json.loads(result.stdout)["methods"][0]["calls"]], ["ready"])
+        files = {"Gateway.php": src}
+        syntax = {}
+        base = module.compile_module(files, {"id": "Gateway", "platform": "custom"}, artifacts=syntax)
+        m, contract = linkage.project(base, syntax, files)
+        self.assertEqual([x["symbol"] for x in contract["sites"]], ["method:ready"])
+        self.assertEqual(m["procedures"]["P0"]["mode"], "host")

@@ -35,6 +35,8 @@ foreach(json_decode(stream_get_contents(STDIN),true,flags:JSON_THROW_ON_ERROR) a
                 $calls=[];
                 foreach($finder->find($body,fn($n)=>$n instanceof Node\Expr\CallLike) as $call){
                     if(!($call instanceof Node\Expr\MethodCall || $call instanceof Node\Expr\FuncCall))continue;
+                    // A first-class callable creates a reference without invoking the service.
+                    if($call->isFirstClassCallable())continue;
                     $args=[];
                     foreach($call->getArgs() as $arg){
                         $a=$arg->value;
