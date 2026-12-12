@@ -6,6 +6,7 @@ from collections import defaultdict
 from pathlib import Path, PurePosixPath
 
 from .. import source
+from . import slots
 from .package import encode, sha
 
 
@@ -24,7 +25,7 @@ def state(expr, callees=None):
 
 
 def pure(p, procedures, helpers):
-    if p["mode"] != "local" or not p["public"] or "offset" not in p or not p["body"]:
+    if p.get("writesState") or p["mode"] != "local" or not p["public"] or "offset" not in p or not p["body"]:
         return None
     if p["body"][-1][0] != "return":
         return None
@@ -125,6 +126,7 @@ def bind(module, bridge):
         ):
             sources[sha(body)].append(path)
     enabled, flows, values, helpers = {}, {}, {}, {}
+    transport = {}
     offsets = defaultdict(list)
     for key, p in module["procedures"].items():
         if not re.fullmatch(r"P\d+", key):
@@ -138,10 +140,17 @@ def bind(module, bridge):
         if props is not None:
             enabled[key] = {k: p[k] for k in ("body", "params", "public")}
             offsets[path].append((p["offset"], p["offset"], key, props))
-        elif "flow" in p and len(p["flow"]["blocks"]) > 1:
+        else:
+            binding = slots.build(key, p)
+            if binding:
+                program, stub = binding
+                transport[key] = stub
+                values[key + "S"] = program
+                offsets[path].append((p["start"], p["start"], key, False))
+        if props is None and "flow" in p and len(p["flow"]["blocks"]) > 1:
             flows[key] = plan(p["flow"], key, values)
             offsets[path].append((*p["flow"]["span"], key, None))
-    if not (enabled or flows):
+    if not (enabled or flows or transport):
         return None
     code = encode(
         {"schema": "transcend.module/1", "procedures": {**enabled, **helpers, **values}, "id": module["id"]}
@@ -182,7 +191,16 @@ def bind(module, bridge):
             if not prev <= start <= end <= len(data):
                 raise ValueError("overlapping or invalid method spans")
             pieces.append(data[prev:start])
-            if props is not None:
+            if props is False:
+                ret = "return;" if module["procedures"][k].get("void") else "return $__transcendResult[0];"
+                pieces.append(
+                    (
+                        f"if ({guard} && \\getenv('ZX_UCIR_CALLS')==='1'){{{load}"
+                        f"$__transcendResult={cls}{transport[k]};if ($__transcendResult!==null){{{ret}}}"
+                        "unset($__transcendResult);}"
+                    ).encode()
+                )
+            elif props is not None:
                 call = invoke(cls, k, enabled[k]["params"], props)
                 pieces.append(
                     (
@@ -209,7 +227,8 @@ def bind(module, bridge):
         "entries": list(enabled),
         "hybrid": list(flows),
         "expressions": list(values),
-        "native": sorted(set(module["procedures"]) - set(enabled) - set(flows)),
+        "calls": list(transport),
+        "native": sorted(set(module["procedures"]) - set(enabled) - set(flows) - set(transport)),
         "class": cls[1:],
     }
 

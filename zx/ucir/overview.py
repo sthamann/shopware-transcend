@@ -78,6 +78,7 @@ Select an extension to inspect its surfaces, available targets and unresolved be
         parts.append("<p>" + " · ".join(f"{escape(k)} ({v})" for k, v in sorted(row["areas"].items())) + "</p>")
         parts.append(
             f"<p>{row['bindings']} platform bindings · {len(row.get('virtualized', {}).get('entries', []))} value programs · "
+            f"{len(row.get('virtualized', {}).get('calls', []))} service bindings · "
             f"{len(row.get('virtualized', {}).get('hybrid', []))} hybrid methods · "
             f"{len(row.get('virtualized', {}).get('expressions', []))} embedded expressions</p>"
         )

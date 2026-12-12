@@ -22,7 +22,7 @@ register_shutdown_function(static function() {
     foreach(json_decode(getenv('ZX_PROBE_CLASSES'),true) as $key=>$c) {
         if (class_exists($c,false)) $out[$key]=[
             'started'=>$c::$started, 'closed'=>$c::$closed, 'steps'=>$c::$steps,
-            'returned'=>$c::$returned, 'fallback'=>$c::$fallback
+            'operations'=>$c::$operations ?? 0, 'completed'=>$c::$completed ?? 0, 'returned'=>$c::$returned, 'fallback'=>$c::$fallback
         ];
     }
     file_put_contents(getenv('ZX_PROBE_FILE'),json_encode((object)$out,JSON_THROW_ON_ERROR));
@@ -54,6 +54,7 @@ def compare(directory, pin, probe, owners, lib):
             env.update(
                 ZX_UCIR_LIB=str(lib.resolve()),
                 ZX_UCIR_FLOWS="1",
+                ZX_UCIR_CALLS="1",
                 ZX_UCIR_MODULES=",".join(v["pin"] for v in programs.values()),
                 ZX_PROBE_CLASSES=json.dumps({k: v["class"] for k, v in programs.items()}),
                 ZX_PROBE_FILE=str(stats),
@@ -85,7 +86,7 @@ def compare(directory, pin, probe, owners, lib):
         k
         for k in programs
         if k not in counts
-        or not (counts[k]["steps"] or counts[k]["returned"])
+        or not (counts[k]["steps"] or counts[k]["returned"] or counts[k]["completed"])
         or counts[k]["started"] != counts[k]["closed"]
     ]
     return {"cases": len(a), "mismatches": diffs, "inactiveOrUnclosed": inactive, "runtime": counts}

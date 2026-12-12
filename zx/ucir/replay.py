@@ -8,6 +8,7 @@ from pathlib import Path
 from . import link, package
 
 SCHEMA = "transcend.scenario/1"
+SESSION = "transcend.session/1"
 
 
 def invoke(module, entry, args, answers):
@@ -31,15 +32,34 @@ def invoke(module, entry, args, answers):
 
 
 def check(module, scenario):
-    if (
-        scenario.get("schema") != SCHEMA
-        or scenario["source"] != module["sourceDigest"]
-        or scenario["owner"] != module["id"]
-    ):
+    if scenario["source"] != module["sourceDigest"] or scenario["owner"] != module["id"]:
         raise ValueError("scenario and source disagree")
-    reply = invoke(module, scenario["entry"], scenario["args"], scenario["answers"])
-    if package.encode(reply) != package.encode({"status": "returned", "value": scenario["expected"]}):
-        raise ValueError("scenario diverged")
+    if scenario.get("schema") == SCHEMA:
+        steps = [{**scenario, "reply": {"status": "returned", "value": scenario["expected"]}}]
+    elif scenario.get("schema") == SESSION:
+        steps = scenario["steps"]
+    else:
+        raise ValueError("unknown scenario")
+    if not isinstance(steps, list) or not 1 <= len(steps) <= 64:
+        raise ValueError("invalid step count")
+    states = {}
+    for i, step in enumerate(steps, 1):
+        entry = step["entry"]
+        p = module["procedures"][entry]
+        owner = p["symbol"].rpartition("::")[0]
+        scope = (p["file"], owner)
+        args = step["args"]
+        if "this" in args and owner:
+            if scope in states and package.encode(states[scope]) != package.encode(args["this"]):
+                raise ValueError(f"receiver diverged at step {i}")
+            states[scope] = args["this"]
+        reply = invoke(module, entry, args, step["answers"])
+        if reply.get("status") not in ("returned", "raised") or package.encode(reply) != package.encode(
+            step["reply"]
+        ):
+            raise ValueError(f"scenario diverged at step {i}")
+        if "state" in reply and owner:
+            states[scope] = reply["state"]
     return reply
 
 

@@ -5,6 +5,7 @@ import json
 import re
 from collections import Counter, defaultdict
 
+from . import effects
 from .module import imports
 
 BUILTINS = {"function:" + k for k in ("count", "strlen", "strtolower", "strtoupper", "trim")}
@@ -133,6 +134,25 @@ def php_facts(nodes, lookup, procedures, decl, sites):
             "sig": sig,
             "safe": all(t in ("int", "bool", "string", "mixed", "array") for t in sig),
         }
+        if (
+            kind == "Stmt_ClassMethod"
+            and owner
+            and c.get("stmts")
+            and not c.get("byRef")
+            and not flags & 8
+            and not name(c["name"]).startswith("__")
+            and sig[-1] != "never"
+            and not any(
+                x["type"] == "Expr_ArrayDimFetch" and name(x["children"]["var"]) == "this"
+                for x in walk(c["stmts"])
+            )
+        ):
+            procedures[k] = {
+                **procedures[k],
+                "slotEligible": True,
+                "void": sig[-1] == "void",
+                "start": c["stmts"][0]["range"][0],
+            }
         params = {name(p["children"]["var"]): typed(p["children"].get("type")) for p in c.get("params", [])}
         for call in walk(c.get("stmts", [])):
             op = PHP_CALLS.get(call["type"])
@@ -201,7 +221,7 @@ def js_facts(trees, lookup, data, decl, sites):
 
 
 def project(module, artifacts, files):
-    procs = module["procedures"]
+    procs = dict(module["procedures"])
     by_file = defaultdict(dict)
     names = defaultdict(list)
     decl, sites = {}, []
@@ -217,6 +237,7 @@ def project(module, artifacts, files):
             continue
         tree = json.loads(gzip.decompress(artifacts[node["syntax"]]))
         if node["path"].lower().endswith(".php"):
+            effects.upgrade(tree, lookup, procs, walk)
             php_facts(tree, lookup, procs, decl, sites)
         else:
             js_facts(tree, lookup, files[node["path"]], decl, sites)
@@ -319,6 +340,21 @@ def project(module, artifacts, files):
     for edge in edges:
         children[edge["from"]].add(edge["to"])
     state = {k: '"this"' in json.dumps(p.get("body", [])) for k, p in linked.items()}
+
+    def instructions(node):
+        if isinstance(node, list):
+            yield node
+            for child in node:
+                yield from instructions(child)
+
+    flags = {
+        k: {
+            str(i[0])
+            for i in instructions(p.get("body", []))
+            if i and isinstance(i[0], str) and (i[0] != "write" or len(i) > 1 and i[1] == "this")
+        }
+        for k, p in linked.items()
+    }
     requirements = {}
     for k, p in linked.items():
         reachable = set()
@@ -331,7 +367,13 @@ def project(module, artifacts, files):
         symbols = {sym for key in reachable for sym in linked[key]["imports"]}
         hosts = sorted(symbols - BUILTINS)
         requires_state = any(state[key] for key in reachable)
+        effects_seen = set().union(*(flags[key] for key in reachable))
+        if "write" in effects_seen:
+            p["writesState"] = True
         requirements[k] = {
+            "writes": "write" in effects_seen,
+            "raises": "raise" in effects_seen,
+            "handles": "try" in effects_seen,
             "calls": sorted(children[k]),
             "host": hosts,
             "intrinsics": sorted(symbols & BUILTINS),
@@ -340,6 +382,9 @@ def project(module, artifacts, files):
         if "body" in p:
             p["mode"] = "linked" if hosts else "local"
     summary = {
+        "lowered": sum("projection" in p for p in linked.values()),
+        "native": sum(p["mode"] == "host" for p in linked.values()),
+        "stateful": sum(r["writes"] for r in requirements.values()),
         "constants": len(resolved),
         "candidates": sum("candidate" in s for s in sites),
         "internalCalls": len(edges),

@@ -108,4 +108,70 @@ final class Module__ID__
         self::$fallback++;
         return null;
     }
+    public static int $operations = 0;
+    public static int $completed = 0;
+
+    // The local callback is generated in the original class scope. No shop
+    // object, credential, service result or arbitrary callback crosses the ABI.
+    public static function drive(string $entry, array $params, array $slots, \Closure $dispatch): ?array
+    {
+        $started = false;
+        try {
+            $lib = getenv('ZX_UCIR_LIB');
+            if (!$lib || !str_starts_with($lib, '/')) return null;
+            self::init();
+            self::$ffi ??= \FFI::cdef('char *transcend_invoke_pinned(const char *, const char *, const char *); void transcend_free(char *);', $lib);
+            $args = [];
+            foreach ($params as $name => $v) {
+                $args[$name] = count($slots);
+                $slots[] = $v;
+            }
+            $answers = [];
+            for ($step = 0; $step <= 24; ++$step) {
+                $wire = json_encode(['entry'=>$entry,'args'=>(object)$args,'answers'=>$answers], JSON_THROW_ON_ERROR);
+                $ptr = self::$ffi->transcend_invoke_pinned(self::$hash, self::$code, $wire);
+                if ($ptr === null || \FFI::isNull($ptr)) throw new \RuntimeException('UCIR transport stopped');
+                try {
+                    $reply = json_decode(\FFI::string($ptr), true, flags: JSON_THROW_ON_ERROR);
+                } finally {
+                    self::$ffi->transcend_free($ptr);
+                }
+                if ($reply['status'] === 'returned') {
+                    $index = $reply['value'];
+                    if ($index !== null && (!is_int($index) || !array_key_exists($index, $slots))) {
+                        throw new \RuntimeException('Unknown UCIR result');
+                    }
+                    ++self::$completed;
+                    return [$index === null ? null : $slots[$index]];
+                }
+                if ($reply['status'] !== 'import' || $step === 24 || $reply['call']['seq'] !== $step) {
+                    throw new \RuntimeException('UCIR call stopped');
+                }
+                $call = $reply['call'];
+                $values = [];
+                foreach ($call['args'] as $index) {
+                    if (!is_int($index) || !array_key_exists($index, $slots)) {
+                        throw new \RuntimeException('Unknown UCIR argument');
+                    }
+                    $values[] = $slots[$index];
+                }
+                $started = true;
+                ++self::$operations;
+                $response = $dispatch($call['symbol'], $values);
+                if (str_starts_with($call['symbol'], 'test')) {
+                    $answer = (bool)$response;
+                } else {
+                    $answer = count($slots);
+                    $slots[] = $response;
+                }
+                $answers[] = ['call'=>$call,'result'=>$answer];
+            }
+            throw new \RuntimeException('UCIR call limit');
+        } catch (\Throwable $error) {
+            if ($started) throw $error;
+            ++self::$fallback;
+            return null;
+        }
+    }
+
 }
