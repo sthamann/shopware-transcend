@@ -1,6 +1,7 @@
 //! Small, deterministic procedure interpreter. Imports suspend execution.
 //! A host may replay a call with exact, ordered answers. No ambient I/O or reflection.
 mod effects;
+mod sequence;
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use effects::Jump;
 use serde::Deserialize;
@@ -201,6 +202,8 @@ impl Frame<'_> {
         self.step()?;
         let lang = self.language;
         let out = match text(&v[0])? {
+            "sequence" => self.sequence(v)?,
+            "template" => self.template(v)?,
             "write" => self.write(v)?,
             "cast" => effects::cast(text(&v[1])?, self.value(&v[2])?)?,
             "default" => {
