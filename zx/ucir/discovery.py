@@ -44,6 +44,22 @@ def catalogue(module):
             "name": names([p["symbol"]]),
             "details": {"parameters": names(p["params"]), "imports": names(p["imports"]), "mode": p["mode"]},
         }
+    contract = module.get("contract", {})
+    for k, item in contract.get("methods", {}).items():
+        if k in result:
+            result[k]["details"].update(calls=item["calls"][:24], requires=names(item["host"]))
+    for site in contract.get("sites", []):
+        k = site["from"]
+        if k not in result:
+            continue
+        details = result[k]["details"]
+        label = site.get("receiverType", "") + "." + site["symbol"] if "receiverType" in site else site["symbol"]
+        if (
+            names([label])
+            and len(details.setdefault("references", [])) < 24
+            and label not in details["references"]
+        ):
+            details["references"].append(label)
     return result
 
 

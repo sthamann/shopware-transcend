@@ -14,13 +14,19 @@ from xml.etree import ElementTree as ET
 
 from .. import host, logic, platforms, shopware, source, woo
 from ..decompile import decompile
-from . import discovery, link, overview, package
+from . import discovery, link, linkage, overview, package
 from .assistant import DEFAULT_MODEL
 from .openai_api import ApiFailure, Responses
 from .package import encode, safe, sha
 
 
 def register(sub):
+    from . import replay
+
+    check = sub.add_parser("replay", help="rebuild one source and replay source-bound Rust scenarios")
+    check.add_argument("extension", type=Path)
+    check.add_argument("scenarios", nargs="+", type=Path)
+    check.set_defaults(fn=replay.command)
     p = sub.add_parser("convert", help="compile complete extensions or collections into UCIR and Shopware targets")
     p.set_defaults(fn=command)
     p.add_argument("sources", nargs="+", type=Path)
@@ -276,7 +282,11 @@ def compile_one(path, dest, key, base, client, preview, translate, observations=
                 module = json.loads(artifacts["module.json"])
         if compiled != module or any(artifacts.get(p) != b for p, b in syntax.items()):
             raise ValueError("stale or modified procedure graph")
-    products, report = target(name, files, doc, base, module)
+    linked, contract = linkage.project(module, artifacts, files)
+    products, report = target(name, files, doc, base, linked)
+    products["linked.module.json"] = encode(linked)
+    products["contract.json"] = encode(contract)
+    report["linkage"] = contract["summary"]
     if observations and (observations / (owner + ".json")).is_file():
         from .infer import learn
 
@@ -294,10 +304,11 @@ def compile_one(path, dest, key, base, client, preview, translate, observations=
         for label, item in evidence["entries"].items():
             if item["status"] not in ("matched_cases", "preview"):
                 report["gaps"].append({"why": f"Observation {label}: {item['status']}"})
+    inspection = {**linked, "contract": contract}
     if preview:
-        products["preview.json"] = encode(discovery.catalogue(module))
+        products["preview.json"] = encode(discovery.catalogue(inspection))
     if client:
-        mapped = discovery.discover(module, client)
+        mapped = discovery.discover(inspection, client)
         products["features.json"] = encode(mapped)
         report["features"] = len(mapped["features"])
         report["unvisited"] = mapped["unvisited"]
@@ -348,9 +359,9 @@ def collection(stage, results, key):
         if row["target"] != "bridge":
             continue
         base = stage / "extensions" / row["id"]
-        doc, files, extra = package.unpack((base / "extension.ucir").read_bytes(), key)
+        doc, files, _ = package.unpack((base / "extension.ucir").read_bytes(), key)
         packages.append((doc["root"], files))
-        modules.append(json.loads(extra["module.json"]))
+        modules.append(json.loads((base / "linked.module.json").read_bytes()))
     if len(packages) < 2:
         return None
     name, bridge = platforms.bundle(packages)

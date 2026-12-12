@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 from .. import logic
-from . import link, package
+from . import link, linkage, package
 from .package import safe, sha
 
 
@@ -76,6 +76,16 @@ def verify(directory, pin=None, key=None):
         ) != r:
             raise ValueError("stale manifest or report")
         subprocess.run([link.binary(), "invoke", base / "module.json"], input=b"", check=True, timeout=30)
+        if "linkage" in r:
+            module, contract = linkage.project(module, extra, files)
+            linked = base / "linked.module.json"
+            if (
+                linked.read_bytes() != package.encode(module)
+                or (base / "contract.json").read_bytes() != package.encode(contract)
+                or r["linkage"] != contract["summary"]
+            ):
+                raise ValueError("inconsistent linked program or contract")
+            subprocess.run([link.binary(), "invoke", linked], input=b"", check=True, timeout=30)
         modules[owner] = module
         if r.get("virtualized"):
             rebind(base, r["installRoot"], [(module, r["virtualized"])])

@@ -9,25 +9,40 @@ from .. import source
 from .package import encode, sha
 
 
-def state(expr):
+def state(expr, callees=None):
     if not isinstance(expr, list):
         return set()
+    if len(expr) == 4 and expr[0] == "call" and callees is not None:
+        callees.add(expr[1])
     if expr[:2] == ["local", "this"]:
         raise ValueError("unbounded receiver")
     if len(expr) == 3 and expr[0] == "index" and expr[1] == ["local", "this"]:
         if expr[2][0] != "literal" or not isinstance(expr[2][1], str):
             raise ValueError("dynamic property")
         return {expr[2][1]}
-    return set().union(*(state(e) for e in expr))
+    return set().union(*(state(e, callees) for e in expr))
 
 
-def pure(p):
+def pure(p, procedures, helpers):
     if p["mode"] != "local" or not p["public"] or "offset" not in p or not p["body"]:
         return None
     if p["body"][-1][0] != "return":
         return None
     try:
-        props = sorted(state(p["body"]))
+        todo = set()
+        props = state(p["body"], todo)
+        visited = {}
+        while todo:
+            key = todo.pop()
+            if key in visited:
+                continue
+            helper = procedures[key]
+            if helper["mode"] != "local" or not helper.get("signature") or helper["body"][-1][0] != "return":
+                return None
+            visited[key] = {name: helper[name] for name in ("params", "body", "signature", "public")}
+            props.update(state(helper["body"], todo))
+        props = sorted(props)
+        helpers.update(visited)
     except ValueError:
         return None
     if not all(re.fullmatch(r"[a-zA-Z_]\w*", v) for v in [*props, *p["params"]]):
@@ -109,7 +124,7 @@ def bind(module, bridge):
             rb"\$__transcend|__LINE__|__halt_compiler", body, re.IGNORECASE
         ):
             sources[sha(body)].append(path)
-    enabled, flows, values = {}, {}, {}
+    enabled, flows, values, helpers = {}, {}, {}, {}
     offsets = defaultdict(list)
     for key, p in module["procedures"].items():
         if not re.fullmatch(r"P\d+", key):
@@ -119,7 +134,7 @@ def bind(module, bridge):
         if len(paths) != 1:
             continue
         path = paths[0]
-        props = pure(p)
+        props = pure(p, module["procedures"], helpers)
         if props is not None:
             enabled[key] = {k: p[k] for k in ("body", "params", "public")}
             offsets[path].append((p["offset"], p["offset"], key, props))
@@ -128,7 +143,9 @@ def bind(module, bridge):
             offsets[path].append((*p["flow"]["span"], key, None))
     if not (enabled or flows):
         return None
-    code = encode({"schema": "transcend.module/1", "procedures": {**enabled, **values}, "id": module["id"]})
+    code = encode(
+        {"schema": "transcend.module/1", "procedures": {**enabled, **helpers, **values}, "id": module["id"]}
+    )
     if len(code) > 2 << 20:
         raise ValueError("value module too large for native binding")
     template = Path(__file__).with_name("Procedure.php").read_text()
