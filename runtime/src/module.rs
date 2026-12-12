@@ -237,6 +237,18 @@ impl Frame<'_> {
                 let k = self.value(&v[2])?;
                 match &k {
                     V::String(s)
+                        if self.host.is_some()
+                            && v[1][0] == "local"
+                            && v[1][1] == "this"
+                            && a.is_object()
+                            && a.get(s).is_none() =>
+                    {
+                        self.host
+                            .as_mut()
+                            .unwrap()
+                            .resolve("receiver.field", std::slice::from_ref(&k))?
+                    }
+                    V::String(s)
                         if lang == Language::Javascript && s == "length" && a.is_array() =>
                     {
                         json!(list(&a)?.len())
