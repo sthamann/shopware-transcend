@@ -10,6 +10,8 @@ struct Procedure {
     #[serde(default)]
     language: Language,
     params: Vec<String>,
+    #[serde(default)]
+    signature: Vec<String>,
     body: Option<Vec<V>>,
     #[serde(default)]
     public: bool,
@@ -41,7 +43,10 @@ enum Language {
     Php,
     Javascript,
 }
-struct Frame {
+struct Frame<'m> {
+    module: &'m Module,
+    depth: usize,
+    nesting: usize,
     language: Language,
     vars: BTreeMap<String, V>,
     fuel: usize,
@@ -101,12 +106,78 @@ fn binary(op: &str, a: V, b: V) -> Result<V> {
     }
 }
 
-impl Frame {
+fn accepts(kind: &str, value: &V) -> bool {
+    match kind {
+        "mixed" => true,
+        "int" => value.is_i64(),
+        "bool" => value.is_boolean(),
+        "string" => value.is_string(),
+        "array" => value.is_array() || value.is_object(),
+        _ => false,
+    }
+}
+
+impl Frame<'_> {
+    // All activations share one fuel, allocation and ordered import budget.
+    // Only the lexical environment changes. No method is resolved by user input.
+    fn call(&mut self, node: &V) -> Result<V> {
+        ensure!(self.depth < 16, "call depth");
+        let p = self
+            .module
+            .procedures
+            .get(text(&node[1])?)
+            .context("unknown callee")?;
+        ensure!(p.language == self.language, "language mismatch");
+        let code = p.body.as_ref().context("missing callee body")?;
+        let expressions = list(&node[3])?;
+        ensure!(p.params.len() == expressions.len(), "call arity");
+        ensure!(
+            p.signature.is_empty() || p.signature.len() == p.params.len() + 1,
+            "bad signature"
+        );
+        let mut locals = BTreeMap::new();
+        if node[2].as_bool().context("receiver flag")? {
+            if let Some(receiver) = self.vars.get("this") {
+                self.bytes = self
+                    .bytes
+                    .checked_sub(serde_json::to_vec(receiver)?.len())
+                    .context("receiver budget")?;
+                locals.insert("this".to_owned(), receiver.clone());
+            }
+        }
+        for (i, (name, expr)) in p.params.iter().zip(expressions).enumerate() {
+            let value = self.value(expr)?;
+            ensure!(
+                p.signature.is_empty() || accepts(&p.signature[i], &value),
+                "argument type"
+            );
+            locals.insert(name.clone(), value);
+        }
+        let caller = std::mem::replace(&mut self.vars, locals);
+        self.depth += 1;
+        let reply = self.block(code);
+        self.depth -= 1;
+        self.vars = caller;
+        let result = reply?.unwrap_or(V::Null);
+        ensure!(
+            p.signature.is_empty() || accepts(&p.signature[p.params.len()], &result),
+            "return type"
+        );
+        Ok(result)
+    }
+
     fn step(&mut self) -> Result<()> {
         self.fuel = self.fuel.checked_sub(1).context("operation limit")?;
         Ok(())
     }
     fn value(&mut self, v: &V) -> Result<V> {
+        ensure!(self.nesting < 80, "nesting limit");
+        self.nesting += 1;
+        let result = self.value_inner(v);
+        self.nesting -= 1;
+        result
+    }
+    fn value_inner(&mut self, v: &V) -> Result<V> {
         self.step()?;
         let lang = self.language;
         let out = match text(&v[0])? {
@@ -194,6 +265,7 @@ impl Frame {
                 }
                 V::Object(m)
             }
+            "call" => self.call(v)?,
             "import" => {
                 let symbol = text(&v[1])?;
                 let args: Vec<V> = list(&v[2])?
@@ -237,6 +309,13 @@ impl Frame {
         Ok(out)
     }
     fn block(&mut self, code: &[V]) -> Result<Option<V>> {
+        ensure!(self.nesting < 80, "nesting limit");
+        self.nesting += 1;
+        let result = self.block_inner(code);
+        self.nesting -= 1;
+        result
+    }
+    fn block_inner(&mut self, code: &[V]) -> Result<Option<V>> {
         for s in code {
             self.step()?;
             match text(&s[0])? {
@@ -310,6 +389,9 @@ impl Module {
             "argument mismatch"
         );
         let mut f = Frame {
+            module: self,
+            depth: 0,
+            nesting: 0,
             language: p.language,
             vars: input.args,
             fuel: 50000,
@@ -326,5 +408,32 @@ impl Module {
             Err(_) if f.need.is_some() => Ok(json!({"status":"import","call":f.need})),
             Err(e) => Err(anyhow!("procedure stopped: {e}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn internal_calls_restore_caller_and_share_imports() {
+        let module = Module::load(&serde_json::to_vec(&json!({
+            "schema":"transcend.module/1",
+            "procedures":{
+                "outer":{"params":["x"],"public":true,"body":[["return",["binary","+",
+                    ["call","inner",true,[["literal",5]]],["local","x"]]]]},
+                "inner":{"params":["x"],"signature":["int","int"],"body":[["return",["import","read",[["local","x"],["local","this"]]]]]},
+                "loop":{"params":[],"public":true,"body":[["return",["call","loop",false,[]]]]}
+            }
+        })).unwrap()).unwrap();
+        let mut frame = json!({"entry":"outer","args":{"x":7,"this":"context"}});
+        let run = |v: &V| module.invoke(&serde_json::to_vec(v).unwrap());
+        let reply = run(&frame).unwrap();
+        assert_eq!(reply["call"]["args"], json!([5, "context"]));
+        frame["answers"] = json!([{"call":reply["call"],"result":4}]);
+        assert_eq!(run(&frame).unwrap()["value"], 11);
+        frame["answers"][0]["result"] = json!("four");
+        assert!(run(&frame).is_err());
+        assert!(run(&json!({"entry":"inner","args":{"x":7}})).is_err());
+        assert!(run(&json!({"entry":"loop","args":{}})).is_err());
     }
 }
