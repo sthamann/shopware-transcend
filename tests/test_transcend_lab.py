@@ -223,3 +223,65 @@ class TestLab(unittest.TestCase):
         self.assertIsNone(sample["ai"])
         self.assertFalse(sample["failed"])
         self.assertTrue(all(not r["errors"] for r in sample["rows"]))
+
+    def test_interface_fields_and_class_transitions(self):
+        sample = server.demo("static", "app")["rows"][0]
+        view = sample["interface"]
+        credential = next(f for f in view["fields"] if f["key"] == "apiKey")
+        self.assertTrue(credential["restricted"])
+        self.assertIsNone(credential["default"])
+        self.assertTrue(any(f["key"] == "sandbox" for f in view["fields"]))
+        self.assertTrue(any(s["kind"] == "entity" for s in view["screens"]))
+        event = view["events"][0]
+        self.assertEqual(event["class"], "is-followed")
+        opts = {
+            "demo": "app",
+            "interface": True,
+            "entry": event["entry"],
+            "owner": sample["id"],
+            "args": {"this": {}},
+        }
+        for value in (True, False, True):
+            code, reply, _ = request("/api/run", opts)
+            self.assertEqual((code, reply["value"]), (200, value))
+            self.assertEqual(reply["state"], {"is-followed": value})
+            opts["args"]["this"] = reply["state"]
+        for src, key in [("magento/Acme_MinimumOrder", "amount"), ("woocommerce/wc-smart-fees", "wcsf_threshold")]:
+            code, reply, _ = request("/api/compile", {"files": [fixture(src)]})
+            self.assertEqual(code, 200)
+            self.assertTrue(any(f["key"] == key for f in reply["rows"][0]["interface"]["fields"]))
+
+    def test_verify_session(self):
+        sample = server.demo("static", "shopware")["rows"][0]
+        method = next(m for m in sample["methods"] if m["name"].endswith("PriceDecorator::__construct"))
+        opts = {
+            "demo": "shopware",
+            "entry": method["id"],
+            "owner": sample["id"],
+            "args": {"this": {}, "inner": "service"},
+        }
+        reply = request("/api/run", opts)[1]
+        self.assertEqual(reply["state"], {"inner": "service"})
+        step = {"entry": method["id"], "args": opts["args"], "answers": [], "reply": reply}
+        opts["session"] = {
+            "schema": "transcend.session/1",
+            "owner": opts["owner"],
+            "source": sample["source"],
+            "steps": [step],
+        }
+        self.assertEqual(request("/api/run", opts)[1], {"verified": True})
+        step["reply"]["state"] = {}
+        self.assertEqual(request("/api/run", opts)[0], 400)
+
+    def test_erp_sessions_preserve_state_and_stop_on_service_failure(self):
+        for name, expected in (("success", "returned"), ("failure", "raised")):
+            path = FIX.parents[1] / "examples" / "ucir" / f"erp-{name}.json"
+            session = json.loads(path.read_bytes())
+            opts = {"demo": "shopware", "owner": session["owner"], "session": session}
+            self.assertEqual(request("/api/run", opts)[1], {"verified": True})
+            ctor, push = session["steps"]
+            self.assertEqual(push["args"]["this"], ctor["reply"]["state"])
+            self.assertEqual(push["reply"]["status"], expected)
+            self.assertEqual(len(push["answers"]), 4 if name == "success" else 2)
+            push["answers"][1]["call"]["args"][3]["timeout"] = 9
+            self.assertEqual(request("/api/run", opts)[0], 400)

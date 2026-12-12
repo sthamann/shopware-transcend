@@ -58,7 +58,8 @@ def status():
         "model": MODEL,
         "upload": MAX_UPLOAD,
         "stream": 1,
-        "linkage": 1,
+        "linkage": 2,
+        "state": True,
         "learn": bool(KEY),
         "calls": 4,
     }
@@ -149,6 +150,7 @@ def describe(root, row):
     path = root / "extensions" / row["id"]
     module = json.loads((path / "linked.module.json").read_bytes())
     contract = json.loads((path / "contract.json").read_bytes())
+    view = json.loads((path / "interface.json").read_bytes())
     sites = {}
     for site in contract["sites"]:
         label = site.get("receiverType", "")
@@ -171,15 +173,23 @@ def describe(root, row):
     methods = []
     for k, p in module["procedures"].items():
         kind = "rust" if k in value.get("entries", []) else "hybrid" if k in value.get("hybrid", []) else "host"
+        if k in value.get("calls", []):
+            kind = "service"
+        scope = p["symbol"].rpartition("::")[0]
         methods.append(
             {
                 "id": k,
+                "scope": package.sha(package.encode([p["file"], scope]))[:20] if scope else None,
+                "writes": contract["methods"][k]["writes"],
+                "handles": contract["methods"][k]["handles"],
+                "reason": p.get("hostReason", "")[:128],
                 "name": p["symbol"][:180],
                 "mode": p["mode"],
                 "kind": kind,
                 "language": p.get("language", "php"),
                 "params": p["params"][:30],
                 "runnable": bool(p["public"] and p.get("body") and len(p["params"]) <= 30),
+                "fields": contract["methods"][k]["receiverFields"][:48],
                 "receiver": contract["methods"][k]["state"],
                 "needs": contract["methods"][k]["host"][:40],
                 "links": contract["methods"][k]["calls"],
@@ -192,11 +202,18 @@ def describe(root, row):
             k: row[k]
             for k in ("id", "platform", "target", "files", "areas", "capabilities", "portableDecisions", "source")
         },
-        "methods": methods[:500],
+        "methods": methods,
+        "interface": {**{k: view[k][:100] for k in ("fields", "screens", "events")}, "counts": row["interface"]},
         "linkage": contract["summary"],
         "count": len(methods),
         "values": len(value.get("entries", [])),
         "hybrid": len(value.get("hybrid", [])),
+        "calls": len(value.get("calls", [])),
+        "diagnostics": [
+            {"area": label, "file": x["file"], "message": x["message"][:200]}
+            for key, label in (("parseErrors", "Quellcode"), ("declarationDiagnostics", "Typdefinition"))
+            for x in row.get(key, [])[:30]
+        ],
         "features": features,
         "decisions": decisions,
         "unvisited": row.get("unvisited", 0),
@@ -204,7 +221,14 @@ def describe(root, row):
         "gaps": len(row["gaps"]),
         "errors": len(row.get("schemas", {}).get("errors", [])) + len(row["parseErrors"]),
         "targets": [p.name for p in sorted(path.glob("*.zip"))]
-        + ["extension.ucir", "module.json", "linked.module.json", "contract.json"],
+        + [
+            "extension.ucir",
+            "module.json",
+            "linked.module.json",
+            "contract.json",
+            "interface.json",
+            "interface.module.json",
+        ],
     }
 
 
@@ -216,6 +240,15 @@ def simulate(rules, cart):
     if len(package.encode([rules, cart])) > 128000 or set(cart) - {"items", "checkout"}:
         raise UserError("Bitte nur Positionen und Checkout Daten angeben.")
     return witness.run(rules, [cart])[0]
+
+
+@functools.lru_cache(maxsize=12)
+def sample_program(sample, owner, program):
+    # Only the bundled public examples can be cached.
+    release = package.archive(base64.b64decode(demo("static", sample)["archive"]))
+    if not any(r["id"] == owner for r in demo("static", sample)["rows"]):
+        raise UserError("Modul fehlt.")
+    return json.loads(release["extensions/" + owner + "/" + program])
 
 
 def compile_request(payload, run=False, *, binary=False):
@@ -231,11 +264,23 @@ def compile_request(payload, run=False, *, binary=False):
             if not isinstance(args, dict) or len(json.dumps(args)) > 64000:
                 raise UserError("Bitte ein JSON Objekt mit den Parametern angeben.")
             # Regenerate the instructions from the sources, never accept client bytecode.
-            index = convert.convert(paths, out)
             owner = payload["owner"]
-            if owner not in [r["id"] for r in index["extensions"]]:
-                raise UserError("Modul fehlt.")
-            module = json.loads((out / "extensions" / owner / "linked.module.json").read_bytes())
+            program = "interface.module.json" if payload.get("interface") else "linked.module.json"
+            if payload.get("demo"):
+                module = sample_program(payload["demo"], owner, program)
+            else:
+                index = convert.convert(paths, out)
+                if owner not in [r["id"] for r in index["extensions"]]:
+                    raise UserError("Modul fehlt.")
+                module = json.loads((out / "extensions" / owner / program).read_bytes())
+            if payload.get("session") is not None and run != "learn":
+                try:
+                    replay.check(module, payload["session"])
+                    return {"verified": True}
+                except (KeyError, ValueError, TypeError) as exc:
+                    raise UserError(
+                        "Der Test passt nicht zu dieser Quelle oder die Ausführung weicht ab."
+                    ) from exc
             if run == "learn":
                 return infer_behavior(module, payload)
             if payload.get("source", module["sourceDigest"]) != module["sourceDigest"]:

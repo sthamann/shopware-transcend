@@ -52,7 +52,19 @@ local CLI for larger archives, hosted workers, signing and full release verifica
 | Compressed inputs | 32 MiB combined via WebSocket above 2.6 MB |
 | Decompressed archives | 96 MiB combined, 12000 members per archive |
 | Download | 128 MiB before transport encoding |
-| Method list | 500 per extension in the UI, whole module in the download |
+| Method list | Search the complete list. Show 100 matches at a time. |
+| Interface | First 100 fields, 100 screens and 100 events. Complete files in the release. |
+| Replay | 64 steps, 160 KB for browser imports. Use the CLI for larger sessions. |
+
+## Admin and storefront
+
+In **Alle Plattformen** open **SwagCompleteApp** and **Oberfläche**.
+Select **click auslösen** twice. A regenerated Rust procedure toggles
+the projected class state and returns it to the preview on each call.
+The preview can also display controls, template counts and screen registrations
+from other packages. The controls are local samples. No configuration is committed
+to a shop. Fields identified as sensitive are disabled. Keep secrets out of test
+data. The lab never executes the uploaded JavaScript or renders its markup as HTML.
 
 ## Replay and learning
 
@@ -66,6 +78,25 @@ private. To replay locally run the following command from the repository root.
 ```sh
 python3 -m zx replay examples/ucir/guarded-fee guarded-fee-P0.json
 ```
+
+Try [a successful order export](../examples/ucir/erp-success.json) and
+[a service failure](../examples/ucir/erp-failure.json). Download each raw JSON
+file, compile **Shopware Plugin** and select **Gespeicherten Test prüfen**.
+Both sessions construct the client and reuse its timeout and service handles.
+The successful path records the sync time. The failed transport stops after
+the second call. All network and time responses are test data.
+
+```sh
+python3 -m zx replay examples/SwagExamplePlugin.roundtrip.zip examples/ucir/erp-success.json examples/ucir/erp-failure.json
+```
+
+On a method with a receiver, supply sample values for the listed fields under
+`this`. Use **Zustand übernehmen** after a result, select another method of
+that class and repeat. Export the session, then use **Gespeicherten Test prüfen**
+on the same source to check all results in Rust. Each session stores one receiver
+per file and class. **Neue Sitzung** clears this state. For a service import,
+the answer type selector can simulate a rejected call with an exception.
+Even a method without parameters can need a configured object.
 
 **Verhalten aus Beispielen übersetzen** starts a separate job on request.
 It accepts observed JSON inputs and results even if the package language has

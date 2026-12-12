@@ -44,6 +44,23 @@ def check():
         "magento2",
     }
     print("Combined release OK", together["sha"])
+    row = next(r for r in together["rows"] if r["platform"] == "shopware-app")
+    event = row["interface"]["events"][0]
+    state = {}
+    for expected in [True, False]:
+        answer = post(
+            "run",
+            {
+                "demo": "all",
+                "interface": True,
+                "owner": row["id"],
+                "entry": event["entry"],
+                "args": {"this": state},
+            },
+        )
+        state = answer["state"]
+        assert state[event["class"]] is expected
+    print("Storefront event in Rust OK")
     row = post("compile", {"demo": "woo", "mode": "static"})["rows"][0]
     opts = {"demo": "woo", "source": row["source"], "owner": row["id"], "entry": "P0", "args": {"cart": "token"}}
     first = post("run", opts)

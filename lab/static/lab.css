@@ -69,3 +69,15 @@ footer a:hover{color:var(--green)}
 @media(max-width:800px){nav,main{padding:0 19px}.hero{grid-template-columns:1fr;padding:36px 0 24px}.weave{display:none}.panel{padding:20px}.choices{grid-template-columns:1fr;gap:9px}.choices label{padding:11px 14px}.examples>span{width:100%}.actions{align-items:flex-start;flex-direction:column}.actions button{width:100%}#summary{grid-template-columns:1fr 1fr}.systems{display:grid;gap:1px;font-size:11px}.brand{font-size:18px}.heading .primary{padding:10px 13px;font-size:14px}.hero p{font-size:15px}.method{align-items:flex-start;flex-direction:column;gap:3px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .calls{overflow-wrap:anywhere;font:12px/1.5 var(--mono);padding-left:12px;border-left:2px solid var(--border)}details p{overflow-wrap:anywhere}
+.session{margin:12px 0;padding:12px;background:#1a222e;border-radius:10px}
+.session p{margin:0 0 8px}
+.session button,details button+button{margin:4px 8px 4px 0}
+.coverage{padding:10px 0 0}.coverage progress{width:50px;height:7px;vertical-align:middle;margin-right:8px;accent-color:var(--green)}
+.coverage .linked{accent-color:#98aaff}.coverage .native{accent-color:#efa96c}
+input[type=search]{width:100%;margin:16px 0 8px;border:1px solid var(--border);background:#0d1117;border-radius:9px;padding:12px}
+.settingGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px;margin:15px 0}
+.settingGrid label{display:flex;flex-direction:column;justify-content:space-between;font-size:14px;gap:7px;overflow-wrap:anywhere}
+.settingGrid input:not([type=checkbox]),.settingGrid select{margin:0;padding:10px;width:100%;border:1px solid var(--border);border-radius:8px;background:#0d1117}
+.settingGrid input[type=checkbox]{align-self:flex-start;accent-color:var(--green);height:18px;width:18px}
+.eventSample{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin:15px 0;padding:14px;border:1px solid var(--border);border-radius:10px}
+.eventSample.on{border-color:var(--green);background:#193323}.eventSample output{color:var(--green);font:13px var(--mono)}

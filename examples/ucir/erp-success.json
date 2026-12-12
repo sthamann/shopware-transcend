@@ -1,0 +1,112 @@
+{
+  "schema": "transcend.session/1",
+  "source": "ebd9bab6d2c86741d18f8a17f88c5e3499611ae503d97139ce98d30cf866fec2",
+  "owner": "SwagExamplePlugin",
+  "steps": [
+    {
+      "entry": "P13",
+      "args": {
+        "this": {},
+        "client": "http",
+        "config": "shop",
+        "timeout": 8
+      },
+      "answers": [],
+      "reply": {
+        "status": "returned",
+        "value": null,
+        "state": {
+          "client": "http",
+          "config": "shop",
+          "timeout": 8
+        }
+      }
+    },
+    {
+      "entry": "P14",
+      "args": {
+        "this": {
+          "client": "http",
+          "config": "shop",
+          "timeout": 8
+        },
+        "order": {
+          "id": "order-1"
+        },
+        "bundles": [
+          {
+            "sku": "test",
+            "quantity": 2
+          }
+        ]
+      },
+      "answers": [
+        {
+          "call": {
+            "seq": 0,
+            "symbol": "method:getString",
+            "args": [
+              "shop",
+              "SwagExamplePlugin.config.erpUrl"
+            ]
+          },
+          "result": "https://erp.example.test/api"
+        },
+        {
+          "call": {
+            "seq": 1,
+            "symbol": "method:request",
+            "args": [
+              "http",
+              "POST",
+              "https://erp.example.test/api/orders",
+              {
+                "timeout": 8,
+                "json": {
+                  "order": {
+                    "id": "order-1"
+                  },
+                  "bundles": [
+                    {
+                      "sku": "test",
+                      "quantity": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "result": {
+            "status": 202
+          }
+        },
+        {
+          "call": {
+            "seq": 2,
+            "symbol": "function:date",
+            "args": [
+              "c"
+            ]
+          },
+          "result": "2026-12-12T10:00:00+00:00"
+        },
+        {
+          "call": {
+            "seq": 3,
+            "symbol": "method:set",
+            "args": [
+              "shop",
+              "SwagExamplePlugin.config.lastSync",
+              "2026-12-12T10:00:00+00:00"
+            ]
+          },
+          "result": null
+        }
+      ],
+      "reply": {
+        "status": "returned",
+        "value": null
+      }
+    }
+  ]
+}
