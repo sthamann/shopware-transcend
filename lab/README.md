@@ -76,7 +76,7 @@ against the exact arguments. No shop calls or payments occur. Keep JSON files
 private. To replay locally run the following command from the repository root.
 
 ```sh
-python3 -m zx replay examples/ucir/guarded-fee guarded-fee-P0.json
+python3 -m zx replay examples/ucir/guarded-fee guarded-fee-session.json
 ```
 
 Try [a successful order export](../examples/ucir/erp-success.json) and

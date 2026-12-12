@@ -21,8 +21,8 @@ COPY --from=source /repo/zx/analyzer/composer.* ./
 RUN composer install --no-scripts --no-plugins --no-dev --no-interaction --prefer-dist
 
 FROM source AS demo
-RUN git fetch --depth=1 --filter=blob:none origin 384a7f144eee0bd4ffbe3aeb35e661bd4a62f848 && \
-    test "$(git rev-parse FETCH_HEAD^{tree})" = 13fb582d2e97afe0ffe5080bce3d72f8f740eb55 && \
+RUN git fetch --depth=1 --filter=blob:none origin 23aa0ba4545f54c34f3e7081fb4639166f2da5ee && \
+    test "$(git rev-parse FETCH_HEAD^{tree})" = 006b961db148821ba46161d140f6f4fe044ba1b6 && \
     git checkout FETCH_HEAD -- zx examples/ucir/guarded-fee tests/test_zx.py tests/fixtures
 
 FROM python:3.12-slim-bookworm AS compiler

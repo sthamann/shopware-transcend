@@ -11,6 +11,11 @@ to compile a plugin, an app, a ZIP or an extension collection. Open the generate
 to review capabilities, generated bindings, native dependencies and Shopware builds. The compiler
 can combine several foreign extensions in one plugin and compare results against a trusted original.
 
+**[Public package checks](tests/ucir/PACKAGES.md)** · Reproduce the file, procedure and
+invocation counts on Shopware PayPal, WooCommerce Stripe and three Magento modules.
+Use `python3 tools/ucir_audit.py PATH` for another extension. To try stateful execution
+in the browser, open the [two order export scenarios](lab/README.md#replay-and-learning).
+
 **[Portable extensions with UCIR and Rust](UCIR.md)** · Build a source capsule, link supported
 pricing and checkout decisions from different platforms, review collisions in Studio, and run
 the plan from Shopware through one local adapter. Experimental, with explicit partial coverage.

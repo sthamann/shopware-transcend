@@ -102,6 +102,14 @@ The `transcend.scenario/1` envelope contains `source`, `owner`, `entry`, `args`,
 `answers` and `expected`. Changed sources, out of order or unused answers and
 different results fail the check. Scenario files can contain business data.
 
+For stateful replay use `transcend.session/1` with `source`, `owner` and 1 to 64
+ordered `steps`. A step has `entry`, `args`, `answers` and the complete expected
+`reply`. Replay checks exact results and the continuity of the `this` value
+within each source file and class. One interpreter process handles the batch.
+The input includes only the selected methods and their reachable linked helpers.
+No native service is invoked. Signatures protect the original package. The
+session itself is an editable local observation.
+
 ## General procedure interface
 
 The compiler reads declarations without requiring a registered commerce hook or a known
@@ -126,6 +134,18 @@ symbol and arguments. Replay with an ordered `answers` array of objects containi
 to arbitrary callables. Replay is deterministic for the supplied answers. Additional or mismatched
 answers are rejected. The interpreter limits operations, serialized value bytes and imports.
 
+The linked projection can also express record writes, promoted constructor
+properties, indexed iteration, bounded loops, throwing, catching and cleanup.
+`contract.json` lists receiver reads in `receiverFields` including those of
+directly linked helpers. Dynamic reads still need a test fixture. A response
+includes `state` when the receiver was changed. A recorded service failure uses
+`error` in place of `result`, for example
+`{"type":"DomainException","message":"offline","parents":["Exception"]}`.
+The calling code may handle the error or produce a `raised` reply.
+An unresolved import suspends execution before cleanup. Replay resumes with
+the recorded answers. Missing runtime state, unsupported values and exhausted
+budgets can produce a rejected frame even for a translated procedure.
+
 ### PHP bindings and the control graph
 
 Set `ZX_UCIR_LIB` to the absolute path of the trusted release library. Set
@@ -133,13 +153,22 @@ Set `ZX_UCIR_LIB` to the absolute path of the trusted release library. Set
 from the release reports. Leave it empty for original PHP behavior. Enable FFI
 only in a trusted process. The generated bridge is experimental.
 
-The report separates three kinds of PHP method binding.
+The report lists PHP binding options. A procedure can have both a flow and a service binding.
 
 | Field in `virtualized` | Execution |
 | --- | --- |
 | `entries` | Public value program. The Rust interpreter can return a result for compatible JSON arguments and object fields. Otherwise the original method handles the call. |
+| `calls` | Additional opt in via `ZX_UCIR_CALLS=1`. Rust selects among fixed operations generated inside the original method. |
 | `hybrid` | Additional opt in via `ZX_UCIR_FLOWS=1`. Rust schedules a graph of two or more blocks. PHP executes bindings in the original method scope. |
 | `native` | Procedures without a generated PHP entry point, including UI functions. They remain with their host. |
+
+The `calls` bridge keeps actual values, services, callbacks and object identity in
+a local PHP array. Rust receives slot numbers and branch outcomes. Every frame
+has its own slots and an ordered transcript. The dispatcher can only execute
+the compiled operations, up to 24 per call. Enabling both options tries the
+service binding first. A failure before the first operation allows fallback.
+After dispatch has begun, failures propagate to the caller. There is no automatic
+rollback or repetition of side effects.
 
 The separate `expressions` list names scalar programs inside hybrid methods.
 Those are parts of the method and do not increase method counts. A generated
@@ -178,6 +207,15 @@ For separate hosted deployments, choose `hosted/virtualized-host.zip` instead
 of `hosted/host.zip` with the same generated app. Each worker needs its own
 runtime configuration. Do not install multiple projections of the same handler.
 
+### Rebuilding hosted apps
+
+Shopware app updates need increasing versions. The converter reads the build clock once
+per hosted batch and stores the numeric suffix as `hostStamp` in `release.json`. To
+reproduce that batch after the clock changes, reuse the same compiler, platform, input
+capsules, URL and options. Supply the recorded suffix with `--host-stamp NUMBER`.
+Omit this flag to generate a new version for a fresh deployment. Model responses may
+differ across calls. Keep the reviewed inputs and use static mode for comparisons.
+
 ### UI programs
 
 The TypeScript parser reads JS, JSX, TS, TSX, module files and inline Vue
@@ -192,6 +230,26 @@ This is experimental extraction. Closures, async execution, arbitrary coercion,
 reactivity and DOM operations still need a native frontend. The browser keeps
 its original assets. If the optional parser is absent, sources remain in the
 capsule and the report lists skipped files.
+
+A second pass on source spans can project object and list bindings, direct
+receiver writes, scalar template strings and ordered `map`, `filter`, `some`,
+`every` and `reduce` over JSON arrays. Supported callbacks are synchronous
+arrow expressions or a single return. Reduction requires a seed. Unsupported
+closures, missing fields, prototype methods and object coercion require a host.
+Destructured parameters use `@arg0`, `@arg1` and so on by position.
+
+`interface.json` lists settings, screens, templates, events and resources with
+references to the files in the source module. `interface.module.json` contains
+runnable changes to presentation state for eligible static event handlers.
+The preview recognizes direct class additions, removals and toggles. A complete
+framework component, remote payment dialog or asynchronous application still
+requires its original rendering environment.
+
+The capsule retains all syntax diagnostics. The release report distinguishes
+`declarationDiagnostics` for TypeScript declarations and named PHPStan and
+Psalm stub directories from other `parseErrors`. The path is only a convention.
+Strict mode still requires review. Verify that an extension never loads those
+files at runtime.
 
 ### Compare with a trusted original
 
@@ -214,6 +272,10 @@ SHOPWARE_AUTOLOAD=/absolute/path/vendor/autoload.php \
   python3 tools/ucir_compare.py zx-out/release SwagUcp AcpShopwarePlugin \
     --probe tests/ucir/services_probe.php --trusted-sha256 "$RELEASE_SHA"
 ```
+
+Use the same command with `tests/ucir/state_probe.php` to compare session writes,
+object identity, callbacks and service failures. For a reproducible static and
+Rust invocation audit of third party distributions see [the public package checks](tests/ucir/PACKAGES.md).
 
 ## Optional model pass
 

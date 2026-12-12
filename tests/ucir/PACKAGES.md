@@ -1,0 +1,80 @@
+# Cross platform package checks
+
+The audit runs the standard compiler offline on five unmodified source distributions.
+It checks each restored file against the original input map, loads the linked
+module in Rust and tries every public translated body with no declared parameters.
+It sends empty arguments with no receiver, external services or model answers.
+It never imports the guest into PHP, Node or a shop. Test and dependency code
+are outside the method scan. Files from these areas remain in the source capsule.
+
+## Reproduce
+
+Install the tools described in [CONVERT.md](../../CONVERT.md). From the repository
+root, start with a fresh temporary directory. These commands fetch public Git objects.
+They do not run installer scripts from the extensions.
+
+```sh
+set -eu
+sources=$(mktemp -d)
+fetch_package() {
+    directory="$sources/$1"
+    upstream="$2"
+    revision="$3"
+    shift 3
+    git init -q "$directory"
+    git -C "$directory" remote add origin "https://github.com/$upstream.git"
+    git -C "$directory" fetch --quiet --depth=1 --filter=blob:none origin "$revision"
+    test "$(git -C "$directory" rev-parse FETCH_HEAD)" = "$revision"
+    git -C "$directory" checkout FETCH_HEAD -- "$@"
+}
+fetch_package SwagPayPal shopware/SwagPayPal c7ff5175e8e417df9edb8fff8ffca549608cc7fa .
+fetch_package woocommerce-gateway-stripe woocommerce/woocommerce-gateway-stripe 2712cb66c23c1edeb5d9ae977f719dad2c92b829 .
+fetch_package Magento magento/magento2 cac887c1493627cec29d77699fcfbebf49022d02 app/code/Magento/Checkout app/code/Magento/SalesRule app/code/Magento/CatalogRule
+python3 tools/ucir_audit.py \
+    "$sources/Magento/app/code/Magento/SalesRule" \
+    "$sources/Magento/app/code/Magento/Checkout" \
+    "$sources/Magento/app/code/Magento/CatalogRule" \
+    "$sources/SwagPayPal" "$sources/woocommerce-gateway-stripe" > "$sources/results.jsonl"
+cat "$sources/results.jsonl"
+```
+
+The same command accepts individual source directories from other vendors.
+Use a private working directory and trusted toolchains. Avoid installing guest
+dependencies just to run these checks.
+
+## Interpretation
+
+* **Local** means no external import is declared in the translated call graph.
+  An instance can still require a configured receiver and compatible values.
+* **With imports** means the translated body can ask a host for an operation.
+  Branches may exit before making that request.
+* **Native** means that the procedure still requires the source environment.
+  Static counts include private routines and anonymous callbacks.
+* **Returned**, **raised**, **import** and **rejected** are actual outcomes for
+  the narrower empty input test. Each frame appears exactly once. A missing
+  receiver or unsupported input can cause a rejection. The receiver subset is
+  included in the counts.
+* A returned value is not a comparison with a running shop. The test makes no
+  network requests and cannot establish checkout or payment equivalence.
+
+The source hashes in [the recorded run](package-audit.jsonl) cover the normalized
+input files. The audit fails on conversion failure, changed source bytes, module
+load failure, skipped parsers or unresolved runtime syntax errors. Declaration
+diagnostics and unresolved application behavior require separate review.
+
+## Recorded result
+
+Compiler revision [60d33f66](https://github.com/sthamann/shopware-transcend/commit/60d33f663117755c1bb3c1a628160837af5e0771), Linux x86_64, static mode. Each source tree was checked independently.
+
+| Distribution | Files | Local | With imports | Native | Returned | Import | Raised | Rejected |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Magento_SalesRule | 445 | 117 | 542 | 131 | 38 | 20 | 0 | 157 |
+| Magento_Checkout | 837 | 111 | 723 | 432 | 12 | 75 | 0 | 211 |
+| Magento_CatalogRule | 273 | 63 | 265 | 52 | 15 | 7 | 0 | 68 |
+| SwagPayPal | 1449 | 1399 | 1354 | 1028 | 279 | 157 | 8 | 672 |
+| woocommerce-gateway-stripe | 1268 | 458 | 2956 | 3654 | 120 | 456 | 0 | 177 |
+| Total | 4272 | 2148 | 5840 | 5297 | 464 | 715 | 8 | 1285 |
+
+All five source maps round trip byte for byte and all linked modules load. Of 2472 empty frames, 1285 rejected invocations have receiver dependencies. The empty frames deliberately omit that receiver. The compiler records one declaration diagnostic for the namespace in `phpstan-stubs/wp-cli.php` in the Stripe source distribution. It remains in the capsule. None of these measurements exercises a live payment.
+
+Interface extraction found 30 settings, 233 screen or registration records, 181 template references and 219 resources. It translated 0 static class change handlers in this cohort. Screen records are metadata. They do not measure rendered or fully functional views.
