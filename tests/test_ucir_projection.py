@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from zx import logic
 from zx.ucir import convert, linkage, module, package, replay
@@ -110,3 +111,21 @@ class DeclarationDiagnostics(unittest.TestCase):
         m, contract = linkage.project(base, syntax, files)
         self.assertEqual([x["symbol"] for x in contract["sites"]], ["method:ready"])
         self.assertEqual(m["procedures"]["P0"]["mode"], "host")
+
+    def test_batch_versions_rebuild_across_clock_changes(self):
+        src = Path(__file__).parent / "fixtures" / "ZxCartRule"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            url = "https://lab.invalid"
+            with patch("zx.host.build_stamp", return_value=351) as clock:
+                first = convert.convert([src], root / "one", host_base=url)
+                clock.assert_called_once_with()
+            self.assertEqual(first["hostStamp"], 351)
+            self.assertIn("hosted", first["extensions"][0])
+            capsule = root / "one" / "extensions" / "ZxCartRule" / "extension.ucir"
+            with patch("zx.host.build_stamp", return_value=355) as clock:
+                second = convert.convert([capsule], root / "two", host_base=url, host_stamp=first["hostStamp"])
+                clock.assert_not_called()
+            self.assertEqual(first, second)
+            with self.assertRaisesRegex(ValueError, "host-stamp"):
+                convert.convert([src], root / "bad", host_base=url, host_stamp=-5)

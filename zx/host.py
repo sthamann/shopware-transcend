@@ -988,7 +988,7 @@ def settle(g, plan, found, info):
     return out, sorted(events)
 
 
-def build(g, host, secret=None, grants=(), admin=None):
+def build(g, host, secret=None, grants=(), admin=None, *, stamp=None):
     """-> (app files, host files, plan, info). The app is read back by ZX before it is returned.
     `admin` is the address a browser reaches the host at, where it is not `host`."""
     host = host.rstrip("/")
@@ -1018,7 +1018,7 @@ def build(g, host, secret=None, grants=(), admin=None):
         webhooks.append(("zx-mail-sent", "mail.sent"))
     if mails["sends"]:
         inferred.append("api_send_email")
-    files["manifest.xml"] = patch_manifest(files["manifest.xml"], host, ticket, secret, inferred + list(grants), admin, webhooks)
+    files["manifest.xml"] = patch_manifest(files["manifest.xml"], host, ticket, secret, inferred + list(grants), admin, webhooks, stamp=stamp)
     files["Resources/entities.xml"] = patch_entities(files.get("Resources/entities.xml"), ticket)
     files["manifest.xml"] = port_custom_fields(files["manifest.xml"], source)
 

@@ -31,6 +31,9 @@ def register(sub):
     p.set_defaults(fn=command)
     p.add_argument("sources", nargs="+", type=Path)
     p.add_argument("-o", "--out", type=Path, required=True)
+    p.add_argument(
+        "--host-stamp", type=int, help="reuse the hostStamp from release.json for reproducible hosted app versions"
+    )
     p.add_argument("--host-base", help="also project plugins to apps and PHP hosts below this URL")
     p.add_argument("--tenant", default="demo")
     p.add_argument("--openai", action="store_true", help="map capabilities using filtered metadata")
@@ -135,9 +138,9 @@ def checks(files, prefix):
     return {"checked": len(results), "errors": [r["file"] for r in results if r["errors"]]}
 
 
-def hosted(graph, facts, url):
+def hosted(graph, facts, url, stamp=None):
     grants = host.service_privileges(facts["services"]) + host.event_privileges(facts)
-    app, worker, placement, info = host.build(graph, url, grants=grants)
+    app, worker, placement, info = host.build(graph, url, grants=grants, stamp=stamp)
     name = info["app"]
     if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*", name):
         raise ValueError("unsafe app name")
@@ -160,7 +163,7 @@ def hosted(graph, facts, url):
     }
 
 
-def target(name, files, doc, base, module):
+def target(name, files, doc, base, module, stamp=None):
     desc = doc["source"]
     owner = desc["id"]
     platform = desc["platform"]
@@ -199,7 +202,7 @@ def target(name, files, doc, base, module):
         result["unservedInHost"] = facts["unserved"]
         if base:
             try:
-                products, info = hosted(g, facts, base + "/" + owner)
+                products, info = hosted(g, facts, base + "/" + owner, stamp)
                 if variant:
                     from .virtualize import bind
 
@@ -226,7 +229,7 @@ def target(name, files, doc, base, module):
     return artifacts, result
 
 
-def compile_one(path, dest, key, base, client, preview, translate, observations=None):
+def compile_one(path, dest, key, base, client, preview, translate, observations=None, stamp=None):
     if path.is_symlink():
         raise ValueError("linked extension")
     if path.suffix.lower() == ".ucir" and path.is_file():
@@ -283,7 +286,7 @@ def compile_one(path, dest, key, base, client, preview, translate, observations=
         if compiled != module or any(artifacts.get(p) != b for p, b in syntax.items()):
             raise ValueError("stale or modified procedure graph")
     linked, contract = linkage.project(module, artifacts, files)
-    products, report = target(name, files, doc, base, linked)
+    products, report = target(name, files, doc, base, linked, stamp)
     products["linked.module.json"] = encode(linked)
     products["contract.json"] = encode(contract)
     report["linkage"] = contract["summary"]
@@ -410,6 +413,7 @@ def convert(
     *,
     key=None,
     host_base=None,
+    host_stamp=None,
     client=None,
     preview=False,
     tenant="demo",
@@ -420,7 +424,13 @@ def convert(
         raise ValueError("--observations requires a directory and --preview or --openai")
     if directory.exists():
         raise ValueError("use a new output directory")
+    if host_stamp is not None and (
+        not host_base or type(host_stamp) is not int or not 0 <= host_stamp <= 2147483647
+    ):
+        raise ValueError("--host-stamp requires --host-base and a nonnegative 32-bit integer")
     if host_base:
+        if host_stamp is None:
+            host_stamp = host.build_stamp()
         url = urlsplit(host_base)
         if (
             url.scheme not in ("https", "http")
@@ -446,7 +456,9 @@ def convert(
         for i, path in enumerate(selection):
             dest = stage / f"unit{i + 1}"
             try:
-                report, blob = compile_one(path, dest, key, host_base, client, preview, translate, observations)
+                report, blob = compile_one(
+                    path, dest, key, host_base, client, preview, translate, observations, host_stamp
+                )
                 owner = report["id"]
                 if owner.casefold() in owners:
                     raise ValueError("duplicate extension id " + owner)
@@ -507,6 +519,8 @@ def convert(
                 if f.is_file()
             },
         }
+        if host_base:
+            index["hostStamp"] = host_stamp
         if bundle:
             index["bundle"] = bundle
         if client:
@@ -543,6 +557,7 @@ def command(a):
             translate=a.translate,
             observations=a.observations,
             host_base=a.host_base,
+            host_stamp=a.host_stamp,
         )
         for r in result["extensions"]:
             print(
