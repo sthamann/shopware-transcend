@@ -12,6 +12,10 @@ from .package import capsule, encode, source, unpack
 
 
 def register(sub):
+    from . import convert, verify_release
+
+    verify_release.register(sub)
+    convert.register(sub)
     p = sub.add_parser("ucir", help="compile portable extension packages and link a reviewed decision plan")
     p.set_defaults(fn=command)
     actions = p.add_subparsers(dest="action", required=True)

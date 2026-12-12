@@ -56,3 +56,47 @@ pub unsafe extern "C" fn transcend_free(response: *mut c_char) {
         drop(unsafe { CString::from_raw(response) })
     }
 }
+
+thread_local! {
+    static MODULES:RefCell<std::collections::BTreeMap<[u8;32],crate::module::Module>>=const{RefCell::new(std::collections::BTreeMap::new())};
+}
+
+/// Invoke a compiled extension procedure through the same ABI as the pricing interpreter.
+/// # Safety
+/// Both pointers must reference valid immutable NUL-terminated strings during the call.
+/// Free the result exactly once with transcend_free.
+#[no_mangle]
+pub unsafe extern "C" fn transcend_invoke(
+    module: *const c_char,
+    request: *const c_char,
+) -> *mut c_char {
+    if module.is_null() || request.is_null() {
+        return ptr::null_mut();
+    }
+    catch_unwind(|| {
+        let bytes = unsafe { CStr::from_ptr(module) }.to_bytes();
+        let data = unsafe { CStr::from_ptr(request) }.to_bytes();
+        if bytes.len() > 2 << 20 || data.len() > 512 << 10 {
+            return None;
+        }
+        let id: [u8; 32] = Sha256::digest(bytes).into();
+        MODULES.with(|cache| {
+            let mut store = cache.borrow_mut();
+            if !store.contains_key(&id) {
+                if store.len() >= 16 {
+                    store.clear();
+                }
+                store.insert(id, crate::module::Module::load(bytes).ok()?);
+            }
+            let answer = store.get(&id)?.invoke(data).ok()?;
+            let result = serde_json::to_vec(&answer).ok()?;
+            if result.len() > 512 << 10 {
+                return None;
+            }
+            Some(CString::new(result).ok()?.into_raw())
+        })
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(ptr::null_mut())
+}

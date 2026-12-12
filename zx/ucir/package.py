@@ -97,7 +97,12 @@ def role(path):
 
 
 def capsule(path, overrides=None, key=None, *, assistant=None):
-    name, files = inputs(path)
+    return from_files(*inputs(path), overrides, key, assistant=assistant)
+
+
+def from_files(name, files, overrides=None, key=None, *, assistant=None):
+    for path in files:
+        safe(path)
     if not files:
         raise ValueError("empty extension")
     platform = platforms.detect(files)
@@ -167,6 +172,27 @@ def capsule(path, overrides=None, key=None, *, assistant=None):
         }
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}", owner):
         raise ValueError("invalid extension id")
+    return assemble(
+        files,
+        descriptor,
+        rows,
+        cards,
+        notes,
+        extra,
+        review,
+        graph.to_json() if platform else None,
+        None if platform is None else ("app" if platform.key == "shopware-app" else "php-host"),
+        key,
+        name,
+    )
+
+
+def assemble(files, descriptor, rows, cards, notes, extra, review, graph, compatibility, key, name=None):
+    from .module import compile_module
+
+    owner = descriptor["id"]
+    module = compile_module(files, descriptor, graph, extra)
+    extra["module.json"] = encode(module)
     blobs = {"blobs/" + sha(data): data for data in files.values()}
     index = {p: {"sha256": sha(b), "role": role(p), "size": len(b)} for p, b in files.items()}
     for row in rows:
@@ -183,13 +209,22 @@ def capsule(path, overrides=None, key=None, *, assistant=None):
     info = {
         "schema": "transcend.package/1",
         "source": descriptor,
+        "root": name or owner,
         "files": index,
         "surfaces": cards,
         "behavior": rows,
+        "module": {
+            "artifact": "module.json",
+            "areas": module["areas"],
+            "modes": module["modes"],
+            "parseErrors": module["parseErrors"],
+        },
         "diagnostics": notes,
         "artifacts": {p: sha(b) for p, b in extra.items()},
-        "coverage": "authored" if platform is None else "partial",
-        "compatibility": None if platform is None else ("app" if platform.key == "shopware-app" else "php-host"),
+        "coverage": "authored"
+        if descriptor["platform"] == "ucir"
+        else ("unresolved" if not compatibility else "partial"),
+        "compatibility": compatibility,
     }
     if review is not None:
         info["assistant"] = review

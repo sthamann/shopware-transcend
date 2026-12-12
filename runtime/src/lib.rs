@@ -1,6 +1,7 @@
 //! Typed, pure decisions. All monetary values in the v1 profile are EUR cents.
 mod ffi;
 mod guest;
+pub mod module;
 use anyhow::{ensure, Context, Result};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};

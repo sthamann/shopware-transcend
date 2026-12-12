@@ -3,6 +3,10 @@
 *Any plugin, as a cloud app, unchanged. Shopware's, WooCommerce's, and now Magento's.* Its command line and
 code are called `zx`.
 
+**[Convert complete extensions](CONVERT.md)** · Run `python3 -m zx convert PATH -o zx-out/release`
+to compile a plugin, an app, a ZIP or an extension collection. Open the generated `index.html`
+to review capabilities, Rust procedures, original runtime dependencies and Shopware builds.
+
 **[Portable extensions with UCIR and Rust](UCIR.md)** · Build a source capsule, link supported
 pricing and checkout decisions from different platforms, review collisions in Studio, and run
 the plan from Shopware through one local adapter. Experimental, with explicit partial coverage.

@@ -1,0 +1,61 @@
+<?php declare(strict_types=1);
+// This generated bridge is private to one extension. No endpoints and no caller-supplied entry names.
+namespace Transcend\Generated;
+
+final class Module__ID__
+{
+    public const DIGEST = '__DIGEST__';
+    public static int $returned = 0;
+    public static int $fallback = 0;
+    private static ?\FFI $ffi = null;
+    private static ?string $code = null;
+
+    private static function plain(mixed $v, int &$left, int $depth = 0): bool
+    {
+        if ($depth > 20 || --$left < 0) return false;
+        if (is_array($v)) {
+            foreach ($v as $item) {
+                if (!self::plain($item, $left, $depth + 1)) return false;
+            }
+            return true;
+        }
+        return $v === null || is_bool($v) || is_int($v) || is_string($v);
+    }
+
+    public static function invoke(string $entry, array $args, array $properties, array $names): ?array
+    {
+        try {
+            $state = [];
+            foreach ($names as $key) {
+                if (!array_key_exists($key, $properties)) return null;
+                $state[$key] = $properties[$key];
+            }
+            if ($names) $args['this'] = $state;
+            $left = 16000;
+            if (!self::plain($args, $left)) return null;
+            $lib = getenv('ZX_UCIR_LIB');
+            if (!$lib || !str_starts_with($lib, '/')) return null;
+            $code = self::$code ??= base64_decode('__CODE__', true);
+            if (self::$ffi === null) {
+                if (!hash_equals(self::DIGEST, hash('sha256', $code))) return null;
+                self::$ffi = \FFI::cdef('char *transcend_invoke(const char *, const char *); void transcend_free(char *);', $lib);
+            }
+            $wire = json_encode(['entry'=>$entry,'args'=>(object)$args], JSON_THROW_ON_ERROR);
+            $result = self::$ffi->transcend_invoke($code, $wire);
+            if ($result === null || \FFI::isNull($result)) return null;
+            try {
+                $reply = json_decode(\FFI::string($result), true, flags: JSON_THROW_ON_ERROR);
+            } finally {
+                self::$ffi->transcend_free($result);
+            }
+            if (($reply['status'] ?? '') === 'returned') {
+                self::$returned++;
+                return [$reply['value']];
+            }
+        } catch (\Throwable) {
+            // A pure procedure may be replayed in the source language.
+        }
+        self::$fallback++;
+        return null;
+    }
+}

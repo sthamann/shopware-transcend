@@ -118,15 +118,15 @@ class Responses:
         if any(self._key.encode() in content or self._key in name for name, content in files.items()):
             raise ApiFailure("Remove the API key from the source directory before packing")
 
-    def ask(self, payload):
+    def ask(self, payload, *, schema=STEP, instructions=SYSTEM, name="ucir_step"):
         body = json.dumps(
             {
                 "model": self.model,
                 "store": False,
-                "instructions": SYSTEM,
+                "instructions": instructions,
                 "input": json.dumps(payload, separators=(",", ":"), ensure_ascii=False),
                 "max_output_tokens": 2400,
-                "text": {"format": {"type": "json_schema", "name": "ucir_step", "strict": True, "schema": STEP}},
+                "text": {"format": {"type": "json_schema", "name": name, "strict": True, "schema": schema}},
             }
         ).encode()
         if self._key.encode() in body:
@@ -147,6 +147,7 @@ class Responses:
                     raw = response.read(512_001)
                 break
             except error.HTTPError as ex:
+                ex.close()
                 if ex.code not in (429, 500, 502, 503, 504) or attempt == 2 or self.calls == self.limit:
                     raise ApiFailure(f"OpenAI returned HTTP {ex.code}") from None
                 retry = ex.headers.get("Retry-After", "") if ex.headers else ""
@@ -180,5 +181,5 @@ class Responses:
             raise ApiFailure("Malformed OpenAI response") from None
         if self._key in json.dumps(result, ensure_ascii=False):
             raise ApiFailure("OpenAI response contains credential material")
-        validate(result)
+        validate(result, schema)
         return result
