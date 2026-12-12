@@ -285,3 +285,37 @@ class TestLab(unittest.TestCase):
             self.assertEqual(len(push["answers"]), 4 if name == "success" else 2)
             push["answers"][1]["call"]["args"][3]["timeout"] = 9
             self.assertEqual(request("/api/run", opts)[0], 400)
+
+    def test_application_pinned_dispatch_and_planner(self):
+        sample = server.demo("static", "all")
+        tx = json.loads((FIX.parents[1] / "examples/ucir/transaction.json").read_bytes())
+        opts = {"demo": "all", "pin": sample["application"]["pin"], "transaction": tx}
+        status, reply, _ = request("/api/dispatch", opts)
+        self.assertEqual((status, reply["status"]), (200, "committed"))
+        self.assertEqual(reply["effects"][0]["data"]["cents"], 250)
+        tx["answers"][1] = {
+            "call": tx["answers"][1]["call"],
+            "error": {"type": "RuntimeException", "message": "offline"},
+        }
+        failed = request("/api/dispatch", opts)[1]
+        self.assertEqual(failed["status"], "raised")
+        self.assertFalse(failed.get("effects") or failed.get("state"))
+        self.assertEqual(request("/api/dispatch", dict(opts, pin="a" * 64))[0], 400)
+        with patch.object(server, "KEY", ""):
+            self.assertEqual(request("/api/explore", opts)[0], 400)
+        with (
+            patch.object(server, "KEY", "mock-credential"),
+            patch.object(server.explore, "plan", return_value={"calls": 1}) as mock,
+        ):
+            self.assertEqual(request("/api/explore", opts)[1], {"calls": 1})
+            mock.assert_called_once()
+
+    def test_import_provider_over_http(self):
+        from lab.smoke import provider_test
+
+        def post(path, payload):
+            code, result, _ = request("/api/" + path, payload)
+            self.assertEqual(code, 200, result.get("error"))
+            return result
+
+        provider_test(post)

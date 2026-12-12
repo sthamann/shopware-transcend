@@ -49,6 +49,7 @@ Use the separate UCIR linker for explicitly ordered decisions.
 
 | Artifact | Execution path |
 | --- | --- |
+| `application.json`, `catalog.json`, `ZxApplication.zip` | [Joint Rust application](APPLICATION.md), event and service registry, and an opt-in Shopware adapter. |
 | `extension.ucir` | Portable, authenticated when signed. Includes original bytes and structural projections. |
 | `module.json` and `syntax/` | File graph, XML trees, UI references, PHP and UI declarations and procedure code. Local analysis inputs only. |
 | `shopware.zip` | Original Shopware app or plugin, or a Shopware plugin with WooCommerce or Magento compatibility services. |

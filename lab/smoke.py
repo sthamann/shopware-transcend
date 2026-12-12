@@ -1,5 +1,6 @@
 """Build time loopback test. Only built-in public examples, no external API calls."""
 
+import base64
 import hashlib
 import io
 import json
@@ -10,12 +11,44 @@ import time
 import urllib.request
 import zipfile
 
-from websockets.sync.client import connect
-
 from .server import CHUNK, DEMOS, ROOT
 
 
+def provider_test(post):
+    def archive(name, filename, source):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as z:
+            z.writestr(name + "/" + filename, source)
+        return {"name": name + ".zip", "data": base64.b64encode(data.getvalue()).decode()}
+
+    inputs = {
+        "files": [
+            archive("RateCaller", "a.php", "<?php function quote($subtotal){return merchant_rate($subtotal)+1;}"),
+            archive("RateMath", "b.js", "export function rate(amount) {return amount * 2;}"),
+        ],
+        "routes": [
+            {"event": "price", "owner": "RateCaller", "name": "quote", "inputs": ["/subtotal"]},
+            {
+                "owner": "RateCaller",
+                "import": "function:merchant_rate",
+                "provider": "RateMath",
+                "name": "rate",
+                "inputs": ["/0"],
+            },
+        ],
+    }
+    app = post("compile", inputs)["application"]
+    assert app["providers"] == 1
+    tx = {"tenant": app["tenant"], "steps": [{"event": "price", "payload": {"subtotal": 7}}]}
+    reply = post("dispatch", dict(inputs, pin=app["pin"], transaction=tx))
+    assert reply["status"] == "committed" and reply["values"][0]["results"] == [15]
+    assert [t["owner"] for t in reply["trace"]] == ["RateCaller", "RateMath"]
+    print("Cross package provider OK")
+
+
 def check():
+    from websockets.sync.client import connect
+
     for _ in range(50):
         try:
             with urllib.request.urlopen("http://127.0.0.1:8889/api/status", timeout=3) as response:
@@ -35,6 +68,7 @@ def check():
         with urllib.request.urlopen(req, timeout=30) as reply:
             return json.load(reply)
 
+    provider_test(post)
     together = post("compile", {"demo": "all", "mode": "static"})
     assert not together["failed"] and together["bundle"] and len(together["rows"]) == 4
     assert {r["platform"] for r in together["rows"]} == {
@@ -44,6 +78,39 @@ def check():
         "magento2",
     }
     print("Combined release OK", together["sha"])
+    frame = {
+        "tenant": "demo",
+        "today": "2026-12-12",
+        "now": "2026-12-12T10:00:00+00:00",
+        "steps": [
+            {"event": "ui.SwagCompleteApp.E0"},
+            {"event": "cart.fees", "payload": {"cart": {"subtotal": 30}}},
+            {
+                "event": "checkout.order.before",
+                "payload": {"quote": {"acme_delivery_date": "2026-12-19"}, "order": {"id": "order-1"}},
+            },
+            {"event": "checkout.order.placed", "payload": {"order": {"id": "order-1"}, "context": {}}},
+        ],
+    }
+    frame["answers"] = []
+
+    def dispatch():
+        return post("dispatch", {"demo": "all", "pin": together["application"]["pin"], "transaction": frame})
+
+    query = dispatch()["call"]
+    assert query["symbol"] == "method:search"
+    frame["answers"].append({"call": query, "result": [{"id": "bundle"}]})
+    export = dispatch()["call"]
+    assert export["symbol"] == "method:request" and export["args"][3]["timeout"] == 5
+    frame["answers"].append({"call": export, "error": {"type": "RuntimeException", "message": "offline"}})
+    failed = dispatch()
+    assert failed["status"] == "raised" and not failed.get("effects") and not failed.get("state")
+    frame["answers"][-1] = {"call": export, "result": {"status": 202}}
+    receipt = dispatch()
+    assert receipt["status"] == "committed" and len(receipt["trace"]) == 5
+    assert receipt["state"]["SwagCompleteApp"]["Surface"]["is-followed"]
+    assert [row["kind"] for row in receipt["effects"]] == ["cart.fee", "record.set", "config.set"]
+    print("Application transaction OK", receipt["calls"])
     row = next(r for r in together["rows"] if r["platform"] == "shopware-app")
     event = row["interface"]["events"][0]
     state = {}

@@ -277,7 +277,7 @@ function cartTest(rules){
   box.append(el("h3","Warenkorb simulieren"),el("p","Beträge in Eurocent je Position. Ändere Werte und prüfe das Ergebnis ohne weiteren Modellaufruf."),args,button,result,review);
   return box;
 }
-function interfacePreview(row,payload){
+function interfacePreview(row,payload,workspace){
   const view=row.interface;
   if(!view||!Object.values(view.counts).some(Boolean))return null;
   const box=fold("Oberfläche · "+view.counts.fields+" Einstellungen · "+view.counts.events+" ausführbare Ereignisse",view.events.length>0);
@@ -324,7 +324,7 @@ function interfacePreview(row,payload){
           control.type=["number","int","float"].includes(kind)?"number":"text";
           control.value=f.default??"";
         }
-        inputs.push([f.key,()=>check?control.checked:control.value]);
+        inputs.push([f.key,()=>check?control.checked:control.type==="number"&&control.value!==""?Number(control.value):control.value]);
       }
       label.append(control);settings.append(label);
     }
@@ -332,6 +332,17 @@ function interfacePreview(row,payload){
     save.disabled=!inputs.length;
     save.onclick=()=>downloadButton("JSON",row.id+"-settings.json",{schema:"transcend.settings/1",owner:row.id,source:row.source,values:Object.fromEntries(inputs.map(([key,get])=>[key,get()]))}).click();
     box.append(settings,save);
+    if(inputs.length&&workspace?.stage){
+      const stage=el("button","In Test übernehmen"),status=el("p");
+      stage.onclick=()=>{
+        try{
+          const values=Object.fromEntries(inputs.map(([key,get])=>[row.platform.startsWith("shopware")&&!key.includes(".")?row.id+".config."+key:key,get()]));
+          workspace.stage(row.id,values);
+          status.textContent="Im Editor übernommen. Beim nächsten Test gehen diese Werte an die Rust Laufzeit im Lab.";
+        }catch{status.textContent="Bitte zuerst das JSON im Editor prüfen."}
+      };
+      box.append(stage,status);
+    }
   }
   for(const item of view.screens){
     const record=el("p",[item.kind,item.label||item.id||item.handler,item.parent,item.remote?"Externer Dienst":null].filter(Boolean).join(" · "),"calls");
@@ -342,7 +353,202 @@ function interfacePreview(row,payload){
   return box;
 }
 
-function render(data,payload){
+function applicationTest(data,payload,workspace,restore){
+  const app=data.application, topics=Object.keys(app.bindings);
+  const preset=payload.demo==="all",panel=el("section",undefined,"panel transaction");
+  const heading=el("div",undefined,"panelTop");
+  heading.append(el("h3",preset?"Eine Bestellung durch vier Erweiterungen":"Gemeinsame Rust Laufzeit"),el("span","UCIR / 1","chip"));
+  const summary=el("p",app.exports+" aufrufbare Funktionen · "+app.events+" Ereignisse · "+app.services+" interne Aufrufstellen · "+(app.providers||0)+" Dienstverbindungen · "+app.unresolved+" offene Bindungen");
+  panel.append(heading,summary);
+  const editor=fold("Transaktion bearbeiten",!preset),input=el("textarea");
+  input.setAttribute("aria-label","Transaktion als JSON");input.rows=12;
+  const selectEvent=el("select");selectEvent.setAttribute("aria-label","Ereignis oder Methode");
+  const out=el("div",undefined,"outcome"),start=el("button",preset?"Bestellung simulieren →":"Transaktion ausführen →","primary");
+  const transaction=steps=>({tenant:app.tenant,steps});
+  const methods=data.rows.flatMap(row=>row.methods.filter(m=>m.runnable).map(m=>({row,m})));
+  const choices=[];
+  function choice(title,steps){
+    const option=el("option",title);option.value=String(choices.length);choices.push(steps);selectEvent.append(option);
+  }
+  for(const name of topics){
+    const rows=app.bindings[name],root={};
+    for(const handler of rows){
+      for(const path of handler.inputs){
+        if(path==="@observer")Object.assign(root,{quote:{},order:{}});
+        else if(path.startsWith("/"))root[path.slice(1).split("/")[0]]={};
+      }
+    }
+    choice(name+" · "+rows.map(r=>r.owner).join(", "),[{event:name,payload:root}]);
+  }
+  for(const {row,m} of methods)choice(row.id+" · "+m.name,[{owner:row.id,entry:m.id,args:Object.fromEntries(m.params.map(k=>[k,null]))}]);
+  if(!choices.length){panel.append(el("p","Die Pakete enthalten keine öffentlich aufrufbaren Programme."));return panel}
+  const actions=el("div",undefined,"transactionActions");
+  function resetFrame(frame){
+    input.value=JSON.stringify(frame,null,2);out.replaceChildren();grid.replaceChildren();
+  }
+  selectEvent.onchange=()=>{resetFrame(transaction(choices[Number(selectEvent.value)||0]));editor.open=true};
+  const grid=el("div",undefined,"journey");
+  resetFrame(transaction(choices[0]));
+  const amount=el("input"),delivery=el("input"),outage=el("input");
+  amount.type="number";amount.step="0.01";amount.min="0";amount.value="30";
+  delivery.type="date";outage.type="checkbox";
+  function day(delta){return new Date(Date.now()+delta*86400000).toISOString().slice(0,10)}
+  function demoInput(){
+    const order={id:"order-1"};
+    resetFrame({tenant:app.tenant,today:day(0),now:day(0)+"T10:00:00+00:00",steps:[
+      {event:"ui.SwagCompleteApp.E0"},
+      {event:"cart.fees",payload:{cart:{subtotal:Number(amount.value)}}},
+      {event:"checkout.order.before",payload:{quote:{acme_delivery_date:delivery.value},order}},
+      {event:"checkout.order.placed",payload:{order,context:{}}}
+    ]});
+  }
+  if(preset){
+    const controls=el("div",undefined,"transactionInputs");
+    delivery.value=day(4);
+    for(const [field,label] of [[amount,"Warenwert in Euro"],[delivery,"Lieferdatum"],[outage,"ERP Ausfall simulieren"]]){
+      const group=el("label",label);group.append(field);controls.append(group);field.oninput=demoInput;
+    }
+    const resetDemo=el("button","Beispiel einsetzen");resetDemo.onclick=demoInput;
+    actions.append(resetDemo);
+    panel.append(controls,grid,el("p","Die Laufzeit verwendet Testantworten für die Datenbank und das ERP. Es wird keine Bestellung versendet."));
+    demoInput();
+  }
+  if(restore){resetFrame(restore);editor.open=true}
+  workspace.stage=(owner,values)=>{
+    const tx=JSON.parse(input.value);
+    tx.config={...tx.config,[owner]:{...tx.config?.[owner],...values}};
+    delete tx.answers;resetFrame(tx);editor.open=true;
+  };
+  const routes=fold("Ereignisse und Dienste verbinden"),wiring=el("textarea"),rebuild=el("button","Verbindungen kompilieren"),feedback=el("p");
+  wiring.rows=8;wiring.setAttribute("aria-label","Verbindungen als JSON");wiring.value=JSON.stringify(payload.routes||[],null,2);
+  const event=el("button","Eigene Ereignisbindung einfügen");
+  event.onclick=()=>{
+    try{
+      const current=choices[Number(selectEvent.value)||0][0];
+      const candidate=methods.find(({row,m})=>current.owner===row.id&&current.entry===m.id);
+      if(!candidate)throw Error();
+      const {row,m}=candidate,items=JSON.parse(wiring.value);
+      items.push({owner:row.id,event:"custom."+m.id,name:m.name,inputs:m.params.map(k=>"/"+k)});
+      wiring.value=JSON.stringify(items,null,2);feedback.textContent="";
+    }catch{feedback.textContent="Bitte im Transaktionseditor eine Methode auswählen und die JSON Liste prüfen."}
+  };
+  rebuild.onclick=async()=>{
+    if(busy)return;
+    busy=true;update();panel.inert=true;feedback.textContent="Die Pakete werden neu verbunden …";
+    try{
+      const links=JSON.parse(wiring.value),tx=JSON.parse(input.value);
+      if(!Array.isArray(links))throw Error("Bitte eine Liste von Verbindungen angeben.");
+      delete tx.answers;
+      const next={...payload,mode:"static",routes:links};
+      const release=await execute("compile",next);
+      reset();render(release,next,tx);
+    }catch(e){feedback.textContent=e.message}
+    finally{panel.inert=false;busy=false;update()}
+  };
+  routes.append(el("p","Im Transaktionseditor eine Methode auswählen und als Ereignis binden. Bei einer offenen Dienstanfrage kannst du direkt eine Methode aus einem anderen Paket zuordnen. Die neue Version wird ohne OpenAI kompiliert. Bisherige Testantworten werden gelöscht."),event,wiring,rebuild,feedback);
+  if(payload.routes?.length)routes.append(downloadButton("Verbindungen speichern ↓","routes.json",payload.routes));
+  function offerProvider(call){
+    const options=methods.filter(({row})=>row.id!==call.owner);
+    if(!options.length||call.symbol==="receiver.field")return;
+    const provider=el("select"),bind=el("button","Als Dienst zuordnen"),message=el("p");
+    provider.setAttribute("aria-label","Anbieter aus anderem Paket");
+    for(const [i,{row,m}] of options.entries()){
+      const option=el("option",row.id+" · "+m.name+"("+m.params.join(", ")+")");
+      option.value=String(i);provider.append(option);
+    }
+    bind.onclick=()=>{
+      try{
+        const {row,m}=options[Number(provider.value)||0],items=JSON.parse(wiring.value);
+        items.push({owner:call.owner,import:call.symbol,provider:row.id,name:m.name,inputs:m.params.map((_,i)=>"/"+i)});
+        wiring.value=JSON.stringify(items,null,2);routes.open=true;
+        feedback.textContent="Prüfe die Parameterzuordnung. /0 bezeichnet das erste Argument, bei Methoden das Objekt. Die Bindung gilt für alle offenen Aufrufe dieses Namens im Quellpaket.";
+        routes.scrollIntoView?.({block:"center"});
+      }catch{message.textContent="Bitte die JSON Liste der Verbindungen prüfen."}
+    };
+    out.append(el("p","Alternativ kann ein anderes Paket diesen Dienst bereitstellen."),provider,bind,message);
+  }
+  editor.append(selectEvent,input,el("p","Mehrere Schritte teilen den Objektzustand. Die Datei catalog.json enthält die verfügbaren Funktionen und ihre Parameter."));
+  input.oninput=()=>{out.replaceChildren();grid.replaceChildren()};
+  if(canLearn){
+    const explore=el("button","Mit OpenAI Test entwerfen"),note=el("p");
+    const survey=fold("Eigenen Test mit OpenAI entwickeln");
+    survey.append(el("p","Sendet gefilterte Namen von Ereignissen, Methoden und Parametern an OpenAI. Maximal drei Anfragen. Die Eingaben aus dem Editor bleiben lokal im Lab."),explore,note);
+    panel.append(survey);
+    explore.onclick=async()=>{
+      panel.inert=true;note.textContent="OpenAI entwirft Testdaten. Rust prüft den Ablauf …";
+      try{
+        const result=await execute("explore",{...payload,mode:"static",pin:app.pin});
+        if(!result.transaction){note.textContent="Kein geeigneter Test gefunden.";return}
+        resetFrame(result.transaction);editor.open=true;
+        note.textContent=result.calls+" Anfragen · "+result.attempts.map(t=>t.status).join(" → ")+". Die Testdaten sind synthetisch. Die Ausführung beweist keine Gleichwertigkeit.";
+      }catch(e){note.textContent=e.message}
+      finally{panel.inert=false}
+    };
+  }
+  actions.prepend(start);
+  panel.append(actions,editor,routes,out);
+  let frame;
+  function showTrace(reply){
+    grid.replaceChildren();
+    for(const [i,t] of (reply.trace||[]).entries()){
+      const card=el("div",undefined,"leg"), r=data.rows.find(x=>x.id===t.owner), method=r?.methods.find(m=>m.id===t.entry);
+      card.append(el("small",String(i+1).padStart(2,"0")+" / "+(r?.platform||"UCIR")),
+        el("strong",t.owner),el("span",method?.name.split("::").at(-1)||t.entry));
+      grid.append(card);
+    }
+    if(!preset)out.append(grid);
+  }
+  async function play(){
+    panel.inert=true;
+    start.disabled=true;out.replaceChildren(el("p","Rust führt die Transaktion aus …"));
+    try{
+      let reply;
+      for(let attempt=0;attempt<5;attempt++){
+        reply=await execute("dispatch",{...payload,mode:"static",pin:app.pin,transaction:frame});
+        if(!preset||reply.status!=="import"||reply.call.owner!=="SwagExamplePlugin"||attempt===4)break;
+        const call=reply.call;
+        if(call.symbol==="method:search")frame.answers.push({call,result:[{id:"bundle-1"}]});
+        else if(call.symbol==="method:request")frame.answers.push(outage.checked?
+            {call,error:{type:"RuntimeException",message:"ERP offline",parents:["Exception"]}}:{call,result:{status:202}});
+        else break;
+      }
+      out.replaceChildren();showTrace(reply);
+      if(reply.status==="import"){
+        const replyInput=el("textarea"),resume=el("button","Antwort einsetzen und fortsetzen →"),error=el("p","","warning");
+        replyInput.rows=2;replyInput.value="null";replyInput.setAttribute("aria-label","Antwort für die Transaktion");
+        out.append(el("p","Die Erweiterung benötigt eine Antwort vom Host. Testwert als JSON eingeben."),el("pre",JSON.stringify(reply.call,null,2)),replyInput,resume,error);
+        offerProvider(reply.call);
+        resume.onclick=()=>{try{frame.answers.push({call:reply.call,result:JSON.parse(replyInput.value)});return play()}catch{error.textContent="Antwort prüfen."}};
+      }else if(reply.status==="committed"){
+        out.append(el("strong","Abgeschlossen · "+reply.calls+" Aufrufe · "+reply.effects.length+" vorgeschlagene Änderungen","done"));
+        for(const e of reply.effects){
+          const d=e.data;
+          const text=e.kind==="cart.fee"?d.label+" · "+(d.cents/100).toLocaleString("de-DE",{style:"currency",currency:"EUR"})+" netto":
+            d.key?d.key+" → "+JSON.stringify(d.value):JSON.stringify(d);
+          out.append(el("p",e.owner+" · "+text,"change"));
+        }
+        if(preset&&frame.steps.some(s=>s.event==="cart.fees")&&!reply.effects.some(e=>e.kind==="cart.fee"))out.append(el("p","Keine Bearbeitungsgebühr."));
+        if(Object.keys(reply.state).length){
+          const keep=el("button","Mit diesem Zustand weiterarbeiten");
+          keep.onclick=()=>{const next=JSON.parse(input.value);next.state=reply.state;delete next.answers;resetFrame(next);editor.open=true};
+          out.append(keep);
+        }
+      }else out.append(el("p","Abgebrochen. Keine Änderung freigegeben. "+(reply.error?.message||reply.reason||reply.status),"warning"));
+      const details=fold("Ausführungsprotokoll");
+      details.append(el("pre",JSON.stringify({request:frame,result:reply},null,2)));
+      out.append(details,downloadButton("Transaktion speichern ↓","transaction.json",frame));
+    }catch(e){out.replaceChildren(el("p",e.message,"warning"))}
+    finally{panel.inert=false;start.disabled=false}
+  }
+  start.onclick=()=>{
+    try{frame=JSON.parse(input.value);frame.answers??=[];return play()}
+    catch{out.replaceChildren(el("p","Die Transaktion braucht gültiges JSON.","warning"))}
+  };
+  return panel;
+}
+
+function render(data,payload,restore){
+  const workspace={};
   let buf=data.binary||Uint8Array.from(atob(data.archive),c=>c.charCodeAt(0));
   resultURL=URL.createObjectURL(new Blob([buf],{type:"application/zip"}));$("download").href=resultURL;
   const rows=data.rows,sum=k=>rows.reduce((s,r)=>s+r[k],0);
@@ -354,6 +560,7 @@ function render(data,payload){
   if(data.bundle)info.push("Gemeinsames Plugin "+data.bundle);
   $("meta").textContent=info.join(" · ");
   if(data.failed.length)$("reports").append(el("p","Fehlgeschlagene Teile: "+data.failed.join(", "),"warning"));
+  if(data.application)$("reports").append(applicationTest(data,payload,workspace,restore));
   if(data.rules?.length)$("reports").append(cartTest(data.rules));
   for(let r of rows){
     let box=el("article",undefined,"panel"),title=el("div",undefined,"panelTop");
@@ -383,7 +590,7 @@ function render(data,payload){
       box.append(el("p",l.sites+" Aufrufstellen · "+l.internalCalls+" direkte Verknüpfungen · "+l.constants+" aufgelöste Konstanten · "+l.hostSymbols+" externe Symbole"));
     }
     const test=playground(r,payload);if(test)box.append(test);
-    const ui=interfacePreview(r,payload);if(ui)box.append(ui);
+    const ui=interfacePreview(r,payload,workspace);if(ui)box.append(ui);
     if(canLearn)box.append(behavior(r,payload));
     if(r.methods.length){
       const methods=fold("Methoden und Ausführung · "+r.methods.length+" von "+r.count);
@@ -437,5 +644,9 @@ request("/api/status").then(s=>{
   $("engine").textContent=ready?"Rust bereit":"Compiler fehlt";$("engine").classList.toggle("good",ready);
   $("model").textContent=s.openai?"OpenAI konfiguriert":"OpenAI aus";$("model").classList.toggle("good",s.openai);
   all("input[name=mode]").forEach(r=>r.disabled=r.value!=="static"&&!s.openai);
+  if(ready&&typeof location!=="undefined"&&location.search==="?demo=all"&&!files.length&&!demo){
+    document.querySelector('input[name=mode][value=static]').checked=true;
+    demo="all";update();return compile.onclick();
+  }
   update();
 }).catch(e=>report(e.message,true));

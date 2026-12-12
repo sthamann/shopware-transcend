@@ -81,3 +81,16 @@ input[type=search]{width:100%;margin:16px 0 8px;border:1px solid var(--border);b
 .settingGrid input[type=checkbox]{align-self:flex-start;accent-color:var(--green);height:18px;width:18px}
 .eventSample{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin:15px 0;padding:14px;border:1px solid var(--border);border-radius:10px}
 .eventSample.on{border-color:var(--green);background:#193323}.eventSample output{color:var(--green);font:13px var(--mono)}
+.transaction{background:linear-gradient(125deg,#162435,#111820 63%);border-color:#385371}
+.transaction p{overflow-wrap:anywhere}
+.transactionInputs,.transactionActions{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:15px 0}
+.transactionInputs label{display:flex;align-items:center;gap:10px;font-size:14px}
+.transactionInputs input{border:1px solid #46566b;background:#0d141e;padding:9px;border-radius:8px;max-width:145px;accent-color:var(--green)}
+.transactionInputs input[type=number]{width:94px}
+.journey{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px;margin:12px 0}
+.journey:empty,.outcome:empty{display:none}
+.leg{background:#0b141f;border:1px solid #33495b;border-radius:11px;padding:13px;font-size:13px;overflow-wrap:anywhere}
+.leg strong,.leg span{display:block;margin-top:8px}.leg span{color:#a6bad1}.leg small{color:#90c7ff}
+.outcome{padding-top:16px}.done{color:var(--green)}
+.change{font:13px/1.6 var(--mono);padding:10px 14px;background:#0d141c;border-left:2px solid #97c5eb}
+.transaction select{width:100%;margin:12px 0}

@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from zx import logic
-from zx.ucir import convert, infer, link, package, replay, witness
+from zx.ucir import application, convert, explore, infer, link, package, replay, witness
 from zx.ucir.assistant import DEFAULT_MODEL
 from zx.ucir.openai_api import ApiFailure, Responses
 
@@ -60,6 +60,8 @@ def status():
         "stream": 1,
         "linkage": 2,
         "state": True,
+        "application": application.SCHEMA,
+        "providers": True,
         "learn": bool(KEY),
         "calls": 4,
     }
@@ -251,14 +253,44 @@ def sample_program(sample, owner, program):
     return json.loads(release["extensions/" + owner + "/" + program])
 
 
+def dispatch_request(payload, paths, out, run):
+    frame = payload.get("transaction", {})
+    if not isinstance(frame, dict) or len(application.compact(frame)) > 384000:
+        raise UserError("Bitte eine gültige Transaktion unter 384 KB eingeben.")
+    if payload.get("demo") and not payload.get("routes"):
+        sample = demo("static", payload["demo"])
+        bundle = package.archive(base64.b64decode(sample["archive"]))
+        image = bundle["application.json"]
+        out.mkdir()
+        (out / "catalog.json").write_bytes(bundle["catalog.json"])
+        path = out / "application.json"
+        path.write_bytes(image)
+    else:
+        convert.convert(paths, out, routes=payload.get("routes"))
+        path = out / "application.json"
+        image = path.read_bytes()
+    if package.sha(image) != payload.get("pin"):
+        raise UserError("Diese Transaktion gehört zu einem anderen Build.")
+    if run == "explore":
+        if not KEY:
+            raise UserError("OpenAI ist nicht eingerichtet.")
+        return explore.plan(out, Responses(KEY, MODEL, 3, timeout=30))
+    return application.dispatch(path, frame)
+
+
 def compile_request(payload, run=False, *, binary=False):
     mode = payload.get("mode", "static")
     if mode not in MODES:
         raise UserError("Unbekannter Modus.")
+    routes = payload.get("routes", [])
+    if not isinstance(routes, list) or len(routes) > 256 or len(application.compact(routes)) > 64000:
+        raise UserError("Bitte höchstens 256 Verbindungen als JSON Liste übergeben.")
     with tempfile.TemporaryDirectory(prefix="lab-") as directory:
         root = Path(directory)
         paths = inputs(payload, root)
         out = root / "result"
+        if run in ("dispatch", "explore"):
+            return dispatch_request(payload, paths, out, run)
         if run:
             args = payload.get("args", {})
             if not isinstance(args, dict) or len(json.dumps(args)) > 64000:
@@ -292,7 +324,7 @@ def compile_request(payload, run=False, *, binary=False):
         if mode != "static" and not KEY:
             raise UserError("OpenAI ist nicht eingerichtet.")
         client = Responses(KEY, MODEL, 4, timeout=30) if mode != "static" else None
-        index = convert.convert(paths, out, client=client, translate=mode == "translate")
+        index = convert.convert(paths, out, client=client, translate=mode == "translate", routes=routes)
         rows = [describe(out, r) for r in index["extensions"]]
         if not rows:
             raise UserError("Keine Erweiterung übersetzbar. Bitte Paketstruktur und Manifest prüfen.")
@@ -308,6 +340,7 @@ def compile_request(payload, run=False, *, binary=False):
             "sha": package.sha(files["release.json"]),
             "bytes": len(data),
             "bundle": index.get("bundle", {}).get("installRoot"),
+            "application": {**index["application"], "bindings": json.loads(files["catalog.json"])["bindings"]},
             "ai": index.get("openai"),
             "rules": json.loads(files.get("rust/plan.json", b"{}")).get("rules", []),
             "archive": data if binary else base64.b64encode(data).decode(),
@@ -332,7 +365,14 @@ def route(env):
         if env.get("QUERY_STRING") == "demo=all":
             return {k: v for k, v in demo("static", "all").items() if k != "archive"}
         return demo("static")
-    if method == "POST" and path in ("/api/compile", "/api/run", "/api/simulate", "/api/learn"):
+    if method == "POST" and path in (
+        "/api/compile",
+        "/api/run",
+        "/api/simulate",
+        "/api/learn",
+        "/api/dispatch",
+        "/api/explore",
+    ):
         origin = env.get("HTTP_ORIGIN")
         if (
             origin
@@ -350,9 +390,19 @@ def route(env):
             raise UserError("Ungültige Daten.")
         if path == "/api/simulate":
             return simulate(payload["rules"], payload["cart"])
-        if path == "/api/compile" and payload.get("demo") in DEMOS and payload.get("mode") in MODES:
+        if (
+            path == "/api/compile"
+            and not payload.get("routes")
+            and payload.get("demo") in DEMOS
+            and payload.get("mode") in MODES
+        ):
             return demo(payload["mode"], payload["demo"])
-        return compile_request(payload, {"/api/learn": "learn", "/api/run": "run"}.get(path))
+        return compile_request(
+            payload,
+            {"/api/learn": "learn", "/api/run": "run", "/api/dispatch": "dispatch", "/api/explore": "explore"}.get(
+                path
+            ),
+        )
     raise UserError("Unbekannter Pfad.")
 
 
@@ -421,7 +471,11 @@ async def receive_files(receive):
         raise UserError("Ungültige Paketbeschreibung.")
     payload = json.loads(header)
     files = payload["files"]
-    if payload.get("demo") or not 1 <= len(files) <= 6 or payload["action"] not in ("compile", "run", "learn"):
+    if (
+        payload.get("demo")
+        or not 1 <= len(files) <= 6
+        or payload["action"] not in ("compile", "run", "learn", "dispatch", "explore")
+    ):
         raise UserError("Ungültige Übertragung.")
     if (
         any(type(f.get("size")) is not int or f["size"] <= 0 for f in files)

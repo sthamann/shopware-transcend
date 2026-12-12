@@ -22,6 +22,31 @@ Start the offline application with
 For the repository test suite install the [compiler dependencies](../CONVERT.md)
 and run `python3 -m unittest discover -s tests -p test_transcend_lab.py` from the root.
 
+## One transaction across platforms
+
+[Open the protected demo](https://transcend-lab.vercel.app/?demo=all). The direct link
+starts a static compilation. Select **Bestellung simulieren** to run all four packages
+in Rust. Use 30 and 45 euros to compare the fee. Select a past date or enable
+**ERP Ausfall simulieren** to inspect an abort. No real order or request leaves the VM.
+The two example service replies are synthetic. Download a transaction from the result.
+Use the [application guide](../APPLICATION.md) to replay it on a local build.
+
+Select **Transaktion bearbeiten** for a custom event, a public procedure or a sequence
+of both. A configuration preview can copy editable fields into the transaction. Only
+clicking a test sends those draft values to the Lab. Do not enter credentials.
+A suspended external call can accept a JSON reply or use **Als Dienst zuordnen**.
+Choose an export of another extension, check the argument pointers and compile the
+connections. This creates a fresh static release, drops previous replies and restores
+the transaction for another run. Check the release digest and download before leaving.
+Bindings are explicit. Matching names alone cannot determine equivalent behavior.
+
+**Eigenen Test mit OpenAI entwickeln** uses a separate budget of at most three calls.
+The server sends a filtered catalogue and a fixed synthetic date. It reports target IDs
+and execution status on retries. The proposal is limited to eight steps. The model
+receives no transaction editor values, source bodies, host replies or VM outputs from
+this feature. Identifiers themselves may be confidential. The model may abstain.
+The planner cannot add routes, execute guest code or approve a deployment.
+
 ## Testing
 
 Select **Alle Plattformen** to compile a Shopware app, Shopware plugin, Magento 2

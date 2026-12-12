@@ -3,6 +3,11 @@
 Compile Shopware, WooCommerce and Magento 2 extensions into a common package with `zx`.
 Review portable procedures, hybrid Rust execution and dependencies that still need their host.
 
+**[Run four extensions together](https://transcend-lab.vercel.app/?demo=all)** · The protected
+Lab compiles a Shopware app, a WooCommerce extension, a Magento observer and a Shopware plugin
+into a single Rust application. Change the delivery date or simulate an ERP outage. See the
+[application guide](APPLICATION.md) for the CLI, service binding and Shopware integration.
+
 **[Transcend Lab](lab/README.md)** · Deploy a private browser workspace to compile packages,
 inspect code paths, run selected methods and simulate carts on the Rust engine.
 

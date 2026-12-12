@@ -3,7 +3,9 @@
 The audit runs the standard compiler offline on five unmodified source distributions.
 It checks each restored file against the original input map, loads the linked
 module in Rust and tries every public translated body with no declared parameters.
-It sends empty arguments with no receiver, external services or model answers.
+The direct module test sends empty arguments with no receiver. The application test
+runs the same calls with compiled defaults, statically linked services and snapshot ports.
+Neither test supplies external services, manual routes or model answers.
 It never imports the guest into PHP, Node or a shop. Test and dependency code
 are outside the method scan. Files from these areas remain in the source capsule.
 
@@ -64,7 +66,7 @@ diagnostics and unresolved application behavior require separate review.
 
 ## Recorded result
 
-Compiler revision [60d33f66](https://github.com/sthamann/shopware-transcend/commit/60d33f663117755c1bb3c1a628160837af5e0771), Linux x86_64, static mode. Each source tree was checked independently.
+Compiler revision [9a2b1279](https://github.com/sthamann/shopware-transcend/commit/9a2b1279a16d4338cd4d45d5736e01844bd94b26), Linux x86_64, static mode. Each source tree was checked independently.
 
 | Distribution | Files | Local | With imports | Native | Returned | Import | Raised | Rejected |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -78,3 +80,27 @@ Compiler revision [60d33f66](https://github.com/sthamann/shopware-transcend/comm
 All five source maps round trip byte for byte and all linked modules load. Of 2472 empty frames, 1285 rejected invocations have receiver dependencies. The empty frames deliberately omit that receiver. The compiler records one declaration diagnostic for the namespace in `phpstan-stubs/wp-cli.php` in the Stripe source distribution. It remains in the capsule. None of these measurements exercises a live payment.
 
 Interface extraction found 30 settings, 233 screen or registration records, 181 template references and 219 resources. It translated 0 static class change handlers in this cohort. Screen records are metadata. They do not measure rendered or fully functional views.
+
+## Application dispatch on the same calls
+
+The [audit driver](../../tools/ucir_audit.py) also runs the application on the identical
+2,472 public methods with zero declared parameters. Each invocation gets fresh state.
+The stored application pin binds a result to the corresponding compiled program.
+All 5,083 public exports, including methods with parameters, are counted separately.
+
+| Distribution | Calls | Committed | Host import | Missing field | Raised | Rejected | Linked service sites | Event listeners |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Magento_SalesRule | 215 | 68 | 116 | 24 | 0 | 7 | 17 | 3 |
+| Magento_Checkout | 298 | 18 | 160 | 73 | 1 | 46 | 14 | 0 |
+| Magento_CatalogRule | 90 | 23 | 49 | 18 | 0 | 0 | 12 | 0 |
+| SwagPayPal | 1116 | 355 | 168 | 325 | 8 | 260 | 160 | 24 |
+| woocommerce-gateway-stripe | 753 | 158 | 540 | 46 | 2 | 7 | 48 | 97 |
+| Total | 2472 | 622 | 1033 | 486 | 11 | 320 | 251 | 124 |
+
+The application finished 622 frames locally (25.2%), compared with 464 direct module
+returns (18.8%). That is a net gain of 158. Among methods with receiver dependencies
+the counts are 177 and 53. A missing field is a suspended `receiver.field` import.
+The host import column excludes these fields. No suspended or rejected call is counted
+as complete. A commitment returns proposed effects only. A compatible response to a
+service request, a correct return value, an installed extension and a successful payment
+all require separate evidence. A further 197 candidate event bindings are unresolved.
