@@ -319,6 +319,14 @@ def compile_one(path, dest, key, base, client, preview, translate, observations=
     products.update(
         {"module.json": artifacts["module.json"], "extension.ucir": blob, "manifest.json": encode(doc)}
     )
+    # Declaration-only inputs stay in the capsule with the full parser diagnostics.
+    # Their paths are hints, so strict releases retain the review requirement.
+    declarations = [
+        x
+        for x in module["parseErrors"]
+        if set(Path(x["file"]).parts[:-1]) & {"phpstan-stubs", "psalm-stubs"}
+        or x["file"].lower().endswith((".d.ts", ".d.mts", ".d.cts"))
+    ]
     report.update(
         id=owner,
         platform=doc["source"]["platform"],
@@ -328,7 +336,8 @@ def compile_one(path, dest, key, base, client, preview, translate, observations=
         procedures=linked["modes"],
         languages=module["languages"],
         skipped=module["skipped"],
-        parseErrors=module["parseErrors"],
+        parseErrors=[e for e in module["parseErrors"] if e not in declarations],
+        declarationDiagnostics=declarations,
         bindings=len(module["bindings"]),
         capabilities=len(module["capabilities"]),
         portableDecisions=len(doc["behavior"]),
@@ -336,6 +345,10 @@ def compile_one(path, dest, key, base, client, preview, translate, observations=
     )
     if report["skipped"]:
         report["gaps"].append({"why": "UI source retained without parsing. Run npm ci in zx/analyzer."})
+    if declarations:
+        report["gaps"].append(
+            {"why": "Review declaration diagnostics", "paths": [x["file"] for x in declarations]}
+        )
     if report["parseErrors"]:
         report["gaps"].append({"why": "Source syntax could not be fully analyzed"})
     if report.get("schemas", {}).get("errors"):

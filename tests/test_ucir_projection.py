@@ -1,0 +1,93 @@
+"""More expressive linked programs while retaining stable signed source capsules."""
+
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from zx import logic
+from zx.ucir import convert, linkage, module, package, replay
+
+
+@unittest.skipUnless(
+    shutil.which("node") and (Path(logic.ANALYZER) / "node_modules/typescript").exists(), "install UI parser"
+)
+class ProjectedInterface(unittest.TestCase):
+    def setUp(self):
+        files = {
+            "main.ts": b"""
+          export function receipt({items, currency: unit}, limit) {
+            const lines=items.filter(x=>x.cost>limit).map((x,i)=>({name:`${i}:${x.label}`,cost:x.cost}));
+            const total=lines.reduce((acc,x)=>acc+x.cost,0);
+            return {lines,caption:`${unit} ${total}`,ok:lines.every(x=>x.cost>0)};
+          }
+          class Panel {
+            add(delta) {this.total += delta;return this.total;}
+          }
+          export function choose(items, x) {return [items.some(x=>allowed(x)),x]}
+          export function blocked(items) {return items.map(async y=>y.price)}
+        """
+        }
+        syntax = {}
+        base = module.compile_module(files, {"id": "Example", "platform": "custom"}, artifacts=syntax)
+        before = package.encode(base)
+        self.m, self.contract = linkage.project(base, syntax, files)
+        self.assertEqual(package.encode(base), before)
+        self.ids = {p["symbol"]: k for k, p in self.m["procedures"].items()}
+
+    def test_collection_pipeline(self):
+        args = {
+            "@arg0": {
+                "items": [{"label": "A", "cost": 1}, {"label": "B", "cost": 6}, {"label": "C", "cost": 7}],
+                "currency": "EUR",
+            },
+            "limit": 2,
+        }
+        result = replay.invoke(self.m, self.ids["receipt"], args, [])
+        self.assertEqual(
+            result,
+            {
+                "status": "returned",
+                "value": {
+                    "lines": [{"name": "0:B", "cost": 6}, {"name": "1:C", "cost": 7}],
+                    "caption": "EUR 13",
+                    "ok": True,
+                },
+            },
+        )
+        self.assertEqual(self.m["procedures"][self.ids["blocked"]]["mode"], "host")
+
+    def test_receiver_fields_and_state(self):
+        entry = self.ids["Panel::add"]
+        self.assertEqual(self.contract["methods"][entry]["receiverFields"], ["total"])
+        self.assertEqual(
+            replay.invoke(self.m, entry, {"this": {"total": 3}, "delta": 4}, []),
+            {"status": "returned", "value": 7, "state": {"total": 7}},
+        )
+
+    def test_short_circuit_import(self):
+        entry = self.ids["choose"]
+        args = {"items": [10, 20, 30], "x": "outside"}
+        first = replay.invoke(self.m, entry, args, [])
+        self.assertEqual(first["call"], {"seq": 0, "symbol": "js:function:allowed", "args": [10]})
+        reply = replay.invoke(self.m, entry, args, [{"call": first["call"], "result": True}])
+        self.assertEqual(reply["value"], [True, "outside"])
+
+
+@unittest.skipUnless(logic.analyzer_ready(), "install PHP parser")
+class DeclarationDiagnostics(unittest.TestCase):
+    def test_static_analysis_files_preserve_parser_diagnostics(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "Original"
+            (root / "phpstan-stubs").mkdir(parents=True)
+            (root / "plugin.php").write_text("<?php /* Plugin Name: Cart */\nfunction load_me(){return 1;}")
+            for name in ("phpstan-stubs/cli.php", "bad.php"):
+                (root / name).write_text("<?php function broken( {")
+            out = Path(d) / "out"
+            index = convert.convert([root], out)
+            row = index["extensions"][0]
+            m = json.loads((out / "extensions" / row["id"] / "module.json").read_bytes())
+            self.assertEqual(len(m["parseErrors"]), 2)
+            self.assertEqual(row["declarationDiagnostics"][0]["file"], "phpstan-stubs/cli.php")
+            self.assertEqual([x["file"] for x in row["parseErrors"]], ["bad.php"])

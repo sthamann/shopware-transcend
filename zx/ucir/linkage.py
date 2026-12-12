@@ -1,10 +1,14 @@
 """Resolve internal calls from regenerated syntax. External calls stay explicit."""
 
+import base64
 import gzip
 import json
 import re
+import subprocess
 from collections import Counter, defaultdict
+from pathlib import Path
 
+from .. import logic
 from . import effects
 from .module import imports
 
@@ -220,8 +224,36 @@ def js_facts(trees, lookup, data, decl, sites):
             decl[k] = {"js": True, "bindings": identifiers - calls}
 
 
+def project_ui(module, files, procs):
+    """Regenerate extended JS from source, matching by original file, byte span and symbol."""
+    pending = {}
+    sources = {}
+    for k, p in procs.items():
+        if p.get("language") != "javascript" or "body" in p:
+            continue
+        path = module["files"][p["file"]]["path"]
+        pending[(path, tuple(p["range"]), p["symbol"])] = k
+        if path not in sources:
+            sources[path] = base64.b64encode(files[path]).decode()
+    if not sources:
+        return
+    output = subprocess.check_output(
+        ["node", str(Path(logic.ANALYZER) / "ui.cjs"), "--project"],
+        input=json.dumps(sources).encode(),
+        timeout=180,
+    )
+    for found in json.loads(output)["procedures"]:
+        k = pending.get((found["file"], tuple(found["range"]), found["symbol"]))
+        if k is None:
+            continue
+        p = dict(procs[k], body=found["body"], params=found["params"], projection="ui")
+        p.pop("hostReason", None)
+        procs[k] = p
+
+
 def project(module, artifacts, files):
     procs = dict(module["procedures"])
+    project_ui(module, files, procs)
     by_file = defaultdict(dict)
     names = defaultdict(list)
     decl, sites = {}, []
@@ -355,6 +387,19 @@ def project(module, artifacts, files):
         }
         for k, p in linked.items()
     }
+    reads = {
+        k: {
+            i[2][1]
+            for i in instructions(p.get("body", []))
+            if len(i) == 3
+            and i[:2] == ["index", ["local", "this"]]
+            and isinstance(i[2], list)
+            and len(i[2]) == 2
+            and i[2][0] == "literal"
+            and isinstance(i[2][1], str)
+        }
+        for k, p in linked.items()
+    }
     requirements = {}
     for k, p in linked.items():
         reachable = set()
@@ -378,6 +423,7 @@ def project(module, artifacts, files):
             "host": hosts,
             "intrinsics": sorted(symbols & BUILTINS),
             "state": requires_state,
+            "receiverFields": sorted(set().union(*(reads[key] for key in reachable))),
         }
         if "body" in p:
             p["mode"] = "linked" if hosts else "local"

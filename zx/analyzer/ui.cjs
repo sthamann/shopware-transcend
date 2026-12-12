@@ -4,8 +4,46 @@ const ts = require("./node_modules/typescript");
 const fs = require("node:fs");
 const zlib = require("node:zlib");
 const out = { procedures: [], bindings: [], trees: {}, errors: [] };
+// Only regenerated linked modules opt in. Keep legacy capsule syntax and IDs stable.
+const project = process.argv.includes("--project");
 const unsupported = n => { throw Error(ts.SyntaxKind[n.kind]); };
+function collection(n) {
+  const prop = n.expression;
+  const name = prop.name.text;
+  const reduce = name === "reduce";
+  if (!["filter","map","some","every","reduce"].includes(name) ||
+      n.arguments.length !== (reduce ? 2 : 1) || !ts.isArrowFunction(n.arguments[0])) return null;
+  const callback = n.arguments[0];
+  if (ts.getCombinedModifierFlags(callback)&ts.ModifierFlags.Async ||
+      callback.parameters.length > (reduce ? 3 : 2)) unsupported(callback);
+  const params = callback.parameters.map(a => {
+    if (!ts.isIdentifier(a.name) || a.initializer || a.dotDotDotToken) unsupported(a);
+    return a.name.text;
+  });
+  let expression = callback.body;
+  if (ts.isBlock(expression)) {
+    if (expression.statements.length!==1 || !ts.isReturnStatement(expression.statements[0]) ||
+        !expression.statements[0].expression) unsupported(expression);
+    expression = expression.statements[0].expression;
+  }
+  return ["sequence",name,lower(prop.expression),params,lower(expression),reduce?lower(n.arguments[1]):null];
+}
+function unpack(name, value) {
+  if (ts.isIdentifier(name)) return [["set",name.text,value]];
+  if (!ts.isObjectBindingPattern(name) && !ts.isArrayBindingPattern(name)) unsupported(name);
+  return name.elements.flatMap((e,i)=>{
+    if (ts.isOmittedExpression(e)) return [];
+    if (e.dotDotDotToken || e.initializer) unsupported(e);
+    const property=e.propertyName||e.name;
+    if (ts.isObjectBindingPattern(name) && !(ts.isIdentifier(property)||ts.isStringLiteral(property))) unsupported(e);
+    const k=ts.isArrayBindingPattern(name)?i:property.text;
+    return unpack(e.name,["index",value,["literal",k]]);
+  });
+}
 function lower(n) {
+  if (project && ts.isTemplateExpression(n)) {
+    return ["template",[["literal",n.head.text],...n.templateSpans.flatMap(x=>[lower(x.expression),["literal",x.literal.text]])]];
+  }
   if (ts.isIdentifier(n)) return ["local", n.text];
   if (n.kind === ts.SyntaxKind.ThisKeyword) return ["local","this"];
   if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n))
@@ -33,6 +71,10 @@ function lower(n) {
   if (ts.isPrefixUnaryExpression(n) && n.operator===ts.SyntaxKind.ExclamationToken) return ["not",lower(n.operand)];
   if (ts.isConditionalExpression(n)) return ["select",lower(n.condition),lower(n.whenTrue),lower(n.whenFalse)];
   if (ts.isCallExpression(n)) {
+    if (project && ts.isPropertyAccessExpression(n.expression) && !n.expression.questionDotToken) {
+      const sequence=collection(n);
+      if (sequence) return sequence;
+    }
     const args = n.arguments.map(lower);
     if (ts.isIdentifier(n.expression)) return ["import","js:function:"+n.expression.text,args];
     if (ts.isPropertyAccessExpression(n.expression) && !n.expression.questionDotToken)
@@ -43,6 +85,12 @@ function lower(n) {
 function block(n) {
   if (ts.isBlock(n)) return n.statements.flatMap(block);
   if (ts.isReturnStatement(n) && n.expression) return [["return",lower(n.expression)]];
+  if (project && ts.isVariableStatement(n)) return n.declarationList.declarations.flatMap(d => {
+    if (!d.initializer) unsupported(d);
+    if (ts.isIdentifier(d.name)) return [["set",d.name.text,lower(d.initializer)]];
+    const temp="@binding"+d.pos;
+    return [["set",temp,lower(d.initializer)],...unpack(d.name,["local",temp])];
+  });
   if (ts.isVariableStatement(n)) return n.declarationList.declarations.map(d => {
     if (!ts.isIdentifier(d.name) || !d.initializer) unsupported(d);
     return ["set",d.name.text,lower(d.initializer)];
@@ -50,6 +98,16 @@ function block(n) {
   if (ts.isIfStatement(n)) return [["if",lower(n.expression),block(n.thenStatement),n.elseStatement ? block(n.elseStatement):[]]];
   if (ts.isExpressionStatement(n)) {
     const e = n.expression;
+    if (project && ts.isBinaryExpression(e) && ["=","+=","-=","*="].includes(e.operatorToken.getText())) {
+      const op=e.operatorToken.getText();
+      const prop=ts.isPropertyAccessExpression(e.left) && e.left.expression.kind===ts.SyntaxKind.ThisKeyword &&
+        ts.isIdentifier(e.left.name) && !e.left.questionDotToken;
+      if (prop || (ts.isIdentifier(e.left) && op!=="=")) {
+        const value=op==="="?lower(e.right):["binary",op[0],lower(e.left),lower(e.right)];
+        if (prop) return [["eval",["write","this",[["literal",e.left.name.text]],value]]];
+        return [["set",e.left.text,value]];
+      }
+    }
     if (ts.isBinaryExpression(e) && e.operatorToken.kind===ts.SyntaxKind.EqualsToken && ts.isIdentifier(e.left))
       return [["set",e.left.text,lower(e.right)]];
     if (ts.isCallExpression(e)) return [["eval",lower(e)]];
@@ -60,14 +118,20 @@ function block(n) {
 // Ambient DOM objects and imported SDKs must be supplied by a host.
 function bindNames(p) {
   const names = new Set(["this", ...p.params]);
-  function walk(x, collect) {
+  function walk(x, collect, bound=new Set()) {
     if (!Array.isArray(x)) return;
+    if (project && x[0]==="sequence" && x.length===6) {
+      walk(x[2],collect,bound);
+      walk(x[4],collect,new Set([...bound,...x[3]]));
+      walk(x[5],collect,bound);
+      return;
+    }
     if (collect && x[0]==="set") names.add(x[1]);
-    if (!collect && x.length===2 && x[0]==="local" && typeof x[1]==="string" && !names.has(x[1])) {
+    if (!collect && x.length===2 && x[0]==="local" && typeof x[1]==="string" && !names.has(x[1]) && !bound.has(x[1])) {
       x.splice(0,2,"import","js:global:"+x[1],[]);
       return;
     }
-    for (const child of x) walk(child,collect);
+    for (const child of x) walk(child,collect,bound);
   }
   walk(p.body,true);
   walk(p.body,false);
@@ -105,14 +169,22 @@ function parse(path, code) {
           params:[],public:visible && !!name};
         try {
           if (n.asteriskToken || ts.getCombinedModifierFlags(n)&ts.ModifierFlags.Async) unsupported(n);
+          const prelude=[];
           for (const a of n.parameters) {
+            if (project && !a.dotDotDotToken && !a.initializer && !ts.isIdentifier(a.name)) {
+              const key="@arg"+p.params.length;
+              p.params.push(key);
+              prelude.push(...unpack(a.name,["local",key]));
+              continue;
+            }
             if (!ts.isIdentifier(a.name) || a.initializer || a.dotDotDotToken) unsupported(a);
             p.params.push(a.name.text);
           }
           p.body = ts.isBlock(n.body) ? block(n.body) : [["return", lower(n.body)]];
+          if (prelude.length) p.body.unshift(...prelude);
           bindNames(p);
         } catch (e) { delete p.body; p.hostReason = e.message; }
-        out.procedures.push(p);
+        if (!project || p.body?.length) out.procedures.push(p);
       }
       if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.arguments.length &&
           /^(register|override|extend|addEventListener|on|subscribe|dispatch|mount|use|addAction|addFilter|registerBlockType)$/.test(n.expression.name.text)) {
@@ -129,7 +201,7 @@ function parse(path, code) {
     }
     trees.push(visit(file));
   }
-  out.trees[path]=zlib.gzipSync(JSON.stringify(trees)).toString("base64");
+  if (!project) out.trees[path]=zlib.gzipSync(JSON.stringify(trees)).toString("base64");
 }
 
 for (const [path, data] of Object.entries(JSON.parse(fs.readFileSync(0,"utf8")))) {
