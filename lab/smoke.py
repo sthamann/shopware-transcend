@@ -112,6 +112,22 @@ def check():
     assert [row["kind"] for row in receipt["effects"]] == ["cart.fee", "record.set", "config.set"]
     print("Application transaction OK", receipt["calls"])
     row = next(r for r in together["rows"] if r["platform"] == "shopware-app")
+    template = next(v for v in row["interface"]["fragments"] if v["path"].endswith("brands.html.twig"))
+    context = template["sample"] | {"brands": [{"name": "Orchid"}, {"name": "Amber"}]}
+    page = post(
+        "run",
+        {
+            "demo": "all",
+            "interface": True,
+            "owner": row["id"],
+            "entry": template["entry"],
+            "args": {"context": context},
+        },
+    )
+    assert page["status"] == "returned" and all(
+        label in json.dumps(page["value"]) for label in ["Unsere Marken", "Orchid", "Amber"]
+    )
+    print("Rust template projection OK")
     event = row["interface"]["events"][0]
     state = {}
     for expected in [True, False]:

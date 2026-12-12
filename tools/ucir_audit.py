@@ -9,7 +9,33 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from zx.ucir import convert, link, package, replay
+from zx.ucir import application, convert, link, package, replay
+
+
+def check_views(root, owner):
+    """Run each fragment twice with the same snapshot. No external bindings or JS."""
+    base = root / "extensions" / owner
+    views = json.loads((base / "interface.json").read_bytes())["templates"]
+    module = json.loads((base / "interface.module.json").read_bytes())
+    counts = collections.Counter()
+    for view in views:
+        if "entry" not in view:
+            counts["requiresHost"] += 1
+            continue
+        entry = view["entry"]
+        args = {"context": view["sample"]}
+        direct = replay.invoke(module, entry, args, [])
+        step = {"entry": entry, "owner": owner, "args": args}
+        tx = application.dispatch(root / "application.json", {"tenant": "demo", "steps": [step]})
+        if direct["status"] != "returned" or tx["status"] != "committed":
+            counts["failed"] += 1
+        elif not isinstance(direct["value"], list) or package.encode(tx["values"]) != package.encode(
+            [direct["value"]]
+        ):
+            counts["mismatch"] += 1
+        else:
+            counts["matched"] += 1
+    return dict(counts)
 
 
 def audit(src, save=None, compare=None):
@@ -107,6 +133,7 @@ def audit(src, save=None, compare=None):
             "vmLoaded": True,
             "programs": row["linkage"],
             "interface": row["interface"],
+            "views": check_views(root, row["id"]),
             "syntaxErrors": len(row["parseErrors"]),
             "declarationDiagnostics": len(row["declarationDiagnostics"]),
             "skipped": len(row["skipped"]),

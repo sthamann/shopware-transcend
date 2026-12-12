@@ -15,7 +15,17 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from zx import logic
-from zx.ucir import application, convert, explore, infer, link, package, replay, witness
+from zx.ucir import (
+    application,
+    convert,
+    explore,
+    infer,
+    link,
+    package,
+    replay,
+    specialize,
+    witness,
+)
 from zx.ucir.assistant import DEFAULT_MODEL
 from zx.ucir.openai_api import ApiFailure, Responses
 
@@ -62,6 +72,8 @@ def status():
         "state": True,
         "application": application.SCHEMA,
         "providers": True,
+        "fragments": True,
+        "specialize": bool(KEY),
         "learn": bool(KEY),
         "calls": 4,
     }
@@ -153,6 +165,15 @@ def describe(root, row):
     module = json.loads((path / "linked.module.json").read_bytes())
     contract = json.loads((path / "contract.json").read_bytes())
     view = json.loads((path / "interface.json").read_bytes())
+    fragments = []
+    for template in view["templates"]:
+        if "entry" not in template:
+            continue
+        fragment = {k: template[k] for k in ("entry", "path", "sample", "translations", "omitted", "slots")}
+        if len(package.encode(fragment)) < 12000:
+            fragments.append(fragment)
+        if len(fragments) >= 24:
+            break
     sites = {}
     for site in contract["sites"]:
         label = site.get("receiverType", "")
@@ -205,7 +226,11 @@ def describe(root, row):
             for k in ("id", "platform", "target", "files", "areas", "capabilities", "portableDecisions", "source")
         },
         "methods": methods,
-        "interface": {**{k: view[k][:100] for k in ("fields", "screens", "events")}, "counts": row["interface"]},
+        "interface": {
+            **{k: view[k][:100] for k in ("fields", "screens", "events")},
+            "fragments": fragments,
+            "counts": row["interface"],
+        },
         "linkage": contract["summary"],
         "count": len(methods),
         "values": len(value.get("entries", [])),
@@ -253,7 +278,7 @@ def sample_program(sample, owner, program):
     return json.loads(release["extensions/" + owner + "/" + program])
 
 
-def dispatch_request(payload, paths, out, run):
+def dispatch_request(payload, paths, out, run, binary):
     frame = payload.get("transaction", {})
     if not isinstance(frame, dict) or len(application.compact(frame)) > 384000:
         raise UserError("Bitte eine gültige Transaktion unter 384 KB eingeben.")
@@ -263,6 +288,9 @@ def dispatch_request(payload, paths, out, run):
         image = bundle["application.json"]
         out.mkdir()
         (out / "catalog.json").write_bytes(bundle["catalog.json"])
+        if "rust/plan.json" in bundle:
+            (out / "rust").mkdir()
+            (out / "rust/plan.json").write_bytes(bundle["rust/plan.json"])
         path = out / "application.json"
         path.write_bytes(image)
     else:
@@ -271,6 +299,21 @@ def dispatch_request(payload, paths, out, run):
         image = path.read_bytes()
     if package.sha(image) != payload.get("pin"):
         raise UserError("Diese Transaktion gehört zu einem anderen Build.")
+    if run == "specialize":
+        if not KEY:
+            raise UserError("OpenAI ist nicht eingerichtet.")
+        try:
+            report, artifacts = specialize.specialize(
+                out, payload["pin"], payload["recordings"], Responses(KEY, MODEL, 3, timeout=30)
+            )
+        except (ValueError, TypeError, KeyError) as exc:
+            raise UserError(
+                "Bitte vier bis 32 gültige Transaktionen mit jeweils genau einem passenden Aufruf und unterschiedlichen Ergebnissen für beide Gruppen auswählen."
+            ) from exc
+        archive = package.source.zip_bytes(artifacts) if artifacts else b""
+        if len(archive) > MAX_RESULT:
+            raise UserError("Bitte für große Kandidaten die CLI verwenden.")
+        return {"report": report, "archive": archive if binary else base64.b64encode(archive).decode()}
     if run == "explore":
         if not KEY:
             raise UserError("OpenAI ist nicht eingerichtet.")
@@ -289,8 +332,8 @@ def compile_request(payload, run=False, *, binary=False):
         root = Path(directory)
         paths = inputs(payload, root)
         out = root / "result"
-        if run in ("dispatch", "explore"):
-            return dispatch_request(payload, paths, out, run)
+        if run in ("dispatch", "explore", "specialize"):
+            return dispatch_request(payload, paths, out, run, binary)
         if run:
             args = payload.get("args", {})
             if not isinstance(args, dict) or len(json.dumps(args)) > 64000:
@@ -372,6 +415,7 @@ def route(env):
         "/api/learn",
         "/api/dispatch",
         "/api/explore",
+        "/api/specialize",
     ):
         origin = env.get("HTTP_ORIGIN")
         if (
@@ -399,9 +443,13 @@ def route(env):
             return demo(payload["mode"], payload["demo"])
         return compile_request(
             payload,
-            {"/api/learn": "learn", "/api/run": "run", "/api/dispatch": "dispatch", "/api/explore": "explore"}.get(
-                path
-            ),
+            {
+                "/api/learn": "learn",
+                "/api/run": "run",
+                "/api/dispatch": "dispatch",
+                "/api/explore": "explore",
+                "/api/specialize": "specialize",
+            }.get(path),
         )
     raise UserError("Unbekannter Pfad.")
 
@@ -474,7 +522,7 @@ async def receive_files(receive):
     if (
         payload.get("demo")
         or not 1 <= len(files) <= 6
-        or payload["action"] not in ("compile", "run", "learn", "dispatch", "explore")
+        or payload["action"] not in ("compile", "run", "learn", "dispatch", "explore", "specialize")
     ):
         raise UserError("Ungültige Übertragung.")
     if (

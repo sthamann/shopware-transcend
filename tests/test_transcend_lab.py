@@ -319,3 +319,30 @@ class TestLab(unittest.TestCase):
             return result
 
         provider_test(post)
+
+    def test_fragment_and_recorded_service(self):
+        sample = server.demo("static", "all")
+        app = next(r for r in sample["rows"] if r["platform"] == "shopware-app")
+        t = next(t for t in app["interface"]["fragments"] if t["path"].endswith("brands.html.twig"))
+        data = t["sample"] | {"brands": [{"name": "Orchid"}, {"name": "Amber"}]}
+        result = request(
+            "/api/run",
+            {"demo": "all", "interface": True, "entry": t["entry"], "owner": app["id"], "args": {"context": data}},
+        )[1]
+        self.assertIn("Unsere Marken", json.dumps(result))
+        self.assertIn("Amber", json.dumps(result))
+        with patch.object(server, "KEY", ""):
+            self.assertEqual(
+                request("/api/specialize", {"demo": "all", "pin": sample["application"]["pin"]})[0], 400
+            )
+        with (
+            patch.object(server, "KEY", "mock-credential"),
+            patch.object(
+                server.specialize, "specialize", return_value=({"calls": 1}, {"application.json": b"{}"})
+            ),
+        ):
+            status, reply, _ = request(
+                "/api/specialize", {"demo": "all", "pin": sample["application"]["pin"], "recordings": {}}
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(package.archive(base64.b64decode(reply["archive"]))["application.json"], b"{}")

@@ -1,8 +1,8 @@
 FROM alpine/git AS source
 WORKDIR /repo
 RUN git init -q && git remote add origin https://github.com/sthamann/shopware-transcend.git && \
-    git fetch --depth=1 --filter=blob:none origin 05168e0cc5882e8e76b9a784f70cb4a2fde5a19a && \
-    test "$(git rev-parse FETCH_HEAD^{tree})" = e3f3bda883cd50be9a14edc15052a63c145b29ca && \
+    git fetch --depth=1 --filter=blob:none origin 2e472e798444138fa948bb5fc96b166ec36e4a62 && \
+    test "$(git rev-parse FETCH_HEAD^{tree})" = 27135ed599fcc10c17d33a930d9bb0c80c2fef6b && \
     git checkout FETCH_HEAD -- zx runtime examples/SwagCompleteApp.roundtrip.zip examples/SwagExamplePlugin.roundtrip.zip
 
 FROM rust:1.99-slim-bookworm AS engine
@@ -21,7 +21,9 @@ COPY --from=source /repo/zx/analyzer/composer.* ./
 RUN composer install --no-scripts --no-plugins --no-dev --no-interaction --prefer-dist
 
 FROM source AS demo
-RUN git checkout FETCH_HEAD -- zx examples/ucir/guarded-fee tests/test_zx.py tests/fixtures
+RUN git fetch --depth=1 --filter=blob:none origin d59aa63a0f968530a17dd3eb94bec551264c8f36 && \
+    test "$(git rev-parse FETCH_HEAD^{tree})" = d9e47072058a6242a3d07d01551660e2e3aa3027 && \
+    git checkout FETCH_HEAD -- zx examples/ucir/guarded-fee tests/test_zx.py tests/fixtures
 
 FROM python:3.12-slim-bookworm AS compiler
 ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

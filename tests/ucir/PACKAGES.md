@@ -66,41 +66,82 @@ diagnostics and unresolved application behavior require separate review.
 
 ## Recorded result
 
-Compiler revision [9a2b1279](https://github.com/sthamann/shopware-transcend/commit/9a2b1279a16d4338cd4d45d5736e01844bd94b26), Linux x86_64, static mode. Each source tree was checked independently.
+The [compiler](https://github.com/sthamann/shopware-transcend/commit/d59aa63a0f968530a17dd3eb94bec551264c8f36)
+ran in static mode on Linux x86_64. Each distribution was converted independently.
+All 4,272 files were restored byte for byte. Of 13,285 procedures, 8,618 have a
+translated body, up from 7,988. The rest still need their native environment.
+There is one declaration diagnostic in the Stripe PHPStan stub for WP CLI.
 
 | Distribution | Files | Local | With imports | Native | Returned | Import | Raised | Rejected |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Magento_SalesRule | 445 | 117 | 542 | 131 | 38 | 20 | 0 | 157 |
-| Magento_Checkout | 837 | 111 | 723 | 432 | 12 | 75 | 0 | 211 |
-| Magento_CatalogRule | 273 | 63 | 265 | 52 | 15 | 7 | 0 | 68 |
-| SwagPayPal | 1449 | 1399 | 1354 | 1028 | 279 | 157 | 8 | 672 |
-| woocommerce-gateway-stripe | 1268 | 458 | 2956 | 3654 | 120 | 456 | 0 | 177 |
-| Total | 4272 | 2148 | 5840 | 5297 | 464 | 715 | 8 | 1285 |
+| Magento_SalesRule | 445 | 117 | 556 | 117 | 38 | 20 | 0 | 159 |
+| Magento_Checkout | 837 | 113 | 742 | 411 | 12 | 76 | 0 | 212 |
+| Magento_CatalogRule | 273 | 63 | 270 | 47 | 15 | 7 | 0 | 70 |
+| SwagPayPal | 1449 | 1400 | 1503 | 878 | 279 | 169 | 8 | 682 |
+| woocommerce-gateway-stripe | 1268 | 489 | 3365 | 3214 | 122 | 531 | 0 | 181 |
+| Total | 4272 | 2182 | 6436 | 4667 | 466 | 803 | 8 | 1304 |
 
-All five source maps round trip byte for byte and all linked modules load. Of 2472 empty frames, 1285 rejected invocations have receiver dependencies. The empty frames deliberately omit that receiver. The compiler records one declaration diagnostic for the namespace in `phpstan-stubs/wp-cli.php` in the Stripe source distribution. It remains in the capsule. None of these measurements exercises a live payment.
+## Same calls across compiler revisions
 
-Interface extraction found 30 settings, 233 screen or registration records, 181 template references and 219 resources. It translated 0 static class change handlers in this cohort. Screen records are metadata. They do not measure rendered or fully functional views.
+The [baseline](https://github.com/sthamann/shopware-transcend/blob/fcccbd50348b9dea77752ec6bba4e7650719ed50/tests/ucir/package-audit.jsonl)
+had 2,472 eligible methods. To reproduce the comparison, use this revision's
+[audit driver](../../tools/ucir_audit.py) in both working trees. Put a copy in
+the baseline checkout's tools directory so it imports the baseline compiler.
+Use the same input paths and Rust binary. Add `--save-frames "$sources/frames"`
+to the baseline invocation, then `--compare-frames "$sources/frames"` to the new one.
+The source digest identifies each package. File path, source range and symbol
+identify each method. Missing or ambiguous matches fail the audit.
 
-## Application dispatch on the same calls
+| Application result | Baseline | New, same methods | New, all methods |
+| --- | ---: | ---: | ---: |
+| Committed | 622 | 634 | 636 |
+| Host import | 1033 | 1182 | 1278 |
+| Missing field | 486 | 633 | 641 |
+| Raised | 11 | 11 | 11 |
+| Rejected | 320 | 12 | 15 |
+| Total | 2472 | 2472 | 2581 |
 
-The [audit driver](../../tools/ucir_audit.py) also runs the application on the identical
-2,472 public methods with zero declared parameters. Each invocation gets fresh state.
-The stored application pin binds a result to the corresponding compiled program.
-All 5,083 public exports, including methods with parameters, are counted separately.
+On the same methods the local completion rate went from 25.2% to 25.6%.
+The main change was a net increase of 296 suspensions and 12 completions
+alongside 308 fewer rejections. An explicit dependency makes the next input
+visible. It does not complete the call. A missing field is a suspended
+`receiver.field` request, excluded from the host import column. A commitment
+includes proposed effects only. A compatible response, an installed extension
+and payment equivalence all require separate evidence.
+
+## Application dispatch on all current methods
 
 | Distribution | Calls | Committed | Host import | Missing field | Raised | Rejected | Linked service sites | Event listeners |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Magento_SalesRule | 215 | 68 | 116 | 24 | 0 | 7 | 17 | 3 |
-| Magento_Checkout | 298 | 18 | 160 | 73 | 1 | 46 | 14 | 0 |
-| Magento_CatalogRule | 90 | 23 | 49 | 18 | 0 | 0 | 12 | 0 |
-| SwagPayPal | 1116 | 355 | 168 | 325 | 8 | 260 | 160 | 24 |
-| woocommerce-gateway-stripe | 753 | 158 | 540 | 46 | 2 | 7 | 48 | 97 |
-| Total | 2472 | 622 | 1033 | 486 | 11 | 320 | 251 | 124 |
+| Magento_SalesRule | 217 | 68 | 125 | 24 | 0 | 0 | 18 | 3 |
+| Magento_Checkout | 300 | 20 | 184 | 92 | 1 | 3 | 31 | 0 |
+| Magento_CatalogRule | 92 | 23 | 51 | 18 | 0 | 0 | 12 | 0 |
+| SwagPayPal | 1138 | 358 | 309 | 460 | 8 | 3 | 342 | 41 |
+| woocommerce-gateway-stripe | 834 | 167 | 609 | 47 | 2 | 9 | 54 | 123 |
+| Total | 2581 | 636 | 1278 | 641 | 11 | 15 | 457 | 167 |
 
-The application finished 622 frames locally (25.2%), compared with 464 direct module
-returns (18.8%). That is a net gain of 158. Among methods with receiver dependencies
-the counts are 177 and 53. A missing field is a suspended `receiver.field` import.
-The host import column excludes these fields. No suspended or rejected call is counted
-as complete. A commitment returns proposed effects only. A compatible response to a
-service request, a correct return value, an installed extension and a successful payment
-all require separate evidence. A further 197 candidate event bindings are unresolved.
+Every call starts with fresh state. The additional 109 methods are included here.
+The catalogues expose 5,446 entries including parameterized methods and views.
+Linked service sites rose from 251 to 457 and listeners from 124 to 167.
+There are 154 unresolved event bindings, down from 197.
+
+## View execution
+
+| Distribution | Settings | Screen records | Resources | Templates | Matched fragment | Requires host |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Magento_SalesRule | 8 | 9 | 1 | 5 | 2 | 3 |
+| Magento_Checkout | 21 | 56 | 2 | 80 | 33 | 47 |
+| Magento_CatalogRule | 0 | 2 | 1 | 2 | 0 | 2 |
+| SwagPayPal | 0 | 140 | 93 | 94 | 4 | 90 |
+| woocommerce-gateway-stripe | 1 | 26 | 122 | 0 | 0 | 0 |
+| Total | 30 | 233 | 219 | 181 | 39 | 142 |
+
+For each compiled fragment the audit passes the generated sample to the
+standalone Rust module and then dispatches the same request through the
+application. A match requires a returned list, committed transaction and
+identical node data. Both paths use the same Rust engine. This checks linkage
+and execution, without comparing pixels, interactions or business behavior
+against the source shop. Samples can contain placeholders. Review the
+[observable inputs and omissions](../../APPLICATION.md#ui-and-host-context)
+before supplying real data. Settings, resource references and screen records
+are inventory counts. The source capsule preserves unsupported files.

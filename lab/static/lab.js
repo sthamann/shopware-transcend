@@ -277,11 +277,63 @@ function cartTest(rules){
   box.append(el("h3","Warenkorb simulieren"),el("p","Beträge in Eurocent je Position. Ändere Werte und prüfe das Ergebnis ohne weiteren Modellaufruf."),args,button,result,review);
   return box;
 }
+// Only a closed set of inert elements can be created. Neither source attributes nor raw markup are mounted.
+function fragmentPreview(row,payload,fragments){
+  const tags=new Set("article section aside header footer nav div span strong b em i p h1 h2 h3 h4 h5 h6 small label ul ol li dl dt dd table thead tbody tr th td code pre br hr figure figcaption blockquote main".split(" "));
+  const wrap=el("div",undefined,"fragment"),list=el("select"),lang=el("select"),model=el("textarea"),stage=el("div",undefined,"fragmentStage"),hint=el("p");
+  const button=el("button","Ansicht in Rust erzeugen →","primary");
+  list.setAttribute("aria-label","Vorlage");lang.setAttribute("aria-label","Sprache");model.setAttribute("aria-label","Vorschaudaten");model.rows=6;
+  const items=fragments.slice().sort((x,y)=>Object.keys(y.translations).length-Object.keys(x.translations).length);
+  items.forEach((v,i)=>{const o=el("option",v.path);o.value=String(i);list.append(o)});
+  const current=()=>items[Number(list.value)||0];
+  list.onchange=()=>{
+    const v=current();
+    model.value=JSON.stringify(v.sample,null,2);stage.replaceChildren();stage.hidden=true;
+    lang.replaceChildren();
+    const locales=Object.keys(v.translations);
+    lang.hidden=!locales.length;
+    for(const l of locales){const o=el("option",l);o.value=l;o.selected=JSON.stringify(v.sample["@translations"])===JSON.stringify(v.translations[l]);lang.append(o)}
+    hint.textContent="Daten im Editor ändern und neu ausführen. Die Vorschau zeigt den Inhalt der Vorlage. "+(v.omitted.length?"Ausgelassen · "+v.omitted.join(", "):"");
+  };
+  lang.onchange=()=>{
+    try{const data=JSON.parse(model.value);data["@translations"]=current().translations[lang.value];model.value=JSON.stringify(data,null,2);stage.hidden=true}
+    catch{stage.hidden=false;stage.textContent="Bitte zuerst die Daten prüfen."}
+  };
+  model.oninput=()=>{stage.hidden=true};
+  button.onclick=async()=>{
+    wrap.inert=true;stage.hidden=false;stage.textContent="Rust rendert die Vorlage …";
+    try{
+      const answer=await execute("run",{...payload,mode:"static",owner:row.id,source:row.source,interface:true,entry:current().entry,args:{context:JSON.parse(model.value)}});
+      if(answer.status!=="returned")throw Error("Daten und Vorlage passen nicht zusammen.");
+      let count=0;
+      function mount(parent,nodes){
+        if(!Array.isArray(nodes))throw Error("Ungültige Ansicht.");
+        for(const n of nodes){
+          if(++count>3000)throw Error("Zu viele Elemente für die Vorschau.");
+          if(Array.isArray(n)){mount(parent,n);continue}
+          if(Object.hasOwn(n,"text")){
+            parent.append(document.createTextNode(n.text==null?"":String(n.text)));continue;
+          }
+          const child=el(tags.has(n.tag)?n.tag:"span");
+          mount(child,n.children);parent.append(child);
+        }
+      }
+      stage.replaceChildren();mount(stage,answer.value);
+      if(!stage.textContent.trim())stage.textContent="Kein sichtbarer Inhalt für diese Daten.";
+    }catch(e){stage.textContent=e.message}
+    finally{wrap.inert=false}
+  };
+  list.onchange();
+  wrap.append(el("strong","Vorlagen in Rust · "+row.interface.counts.fragments+" von "+row.interface.counts.templates),list,lang,hint,model,button,stage);
+  return wrap;
+}
+
 function interfacePreview(row,payload,workspace){
   const view=row.interface;
   if(!view||!Object.values(view.counts).some(Boolean))return null;
   const box=fold("Oberfläche · "+view.counts.fields+" Einstellungen · "+view.counts.events+" ausführbare Ereignisse",view.events.length>0);
   box.append(el("p",view.counts.screens+" Registrierungen · "+view.counts.templates+" Templates · "+view.counts.resources+" Ressourcen. Vorschau ohne fremde Skripte oder externe Seiten."));
+  if(view.fragments?.length)box.append(fragmentPreview(row,payload,view.fragments));
   const state=new Map();
   for(const event of view.events){
     const sample=el("div",undefined,"eventSample"),button=el("button",event.on+" auslösen"),result=el("output","Ausgangszustand");
@@ -351,6 +403,67 @@ function interfacePreview(row,payload,workspace){
   }
   if(["events","screens","fields"].some(k=>view.counts[k]>view[k].length))box.append(el("p","Weitere Einträge stehen in interface.json."));
   return box;
+}
+
+function recordingsPanel(payload,pin,panel){
+  const area=fold("Dienst aus Testläufen übersetzen"),choose=el("select"),records=el("div"),submit=el("button","Mit OpenAI übersetzen und prüfen"),result=el("div");
+  const groups=new Map(),pure=el("input"),approval=el("label");
+  pure.type="checkbox";approval.append(pure,document.createTextNode(" Ich habe geprüft, dass diese Funktion ausschließlich von den Eingaben abhängt und keine Nebenwirkungen hat."));
+  choose.setAttribute("aria-label","Aufgezeichneter Dienst");
+  const group=()=>groups.get(choose.value)||groups.values().next().value;
+  function refresh(){
+    result.replaceChildren();records.replaceChildren();
+    const g=group();if(!g)return;
+    for(const [i,sample] of g.samples.entries()){
+      const line=el("div",undefined,"transactionActions"),kind=el("button",sample.holdout?"Blindtest":"Lernfall"),del=el("button","Entfernen");
+      kind.onclick=()=>{sample.holdout=!sample.holdout;refresh()};
+      del.onclick=()=>{g.samples.splice(i,1);refresh()};
+      const detail=fold("Lauf "+(i+1));detail.append(el("pre",JSON.stringify(sample.transaction,null,2)));
+      line.append(detail,kind,del);records.append(line);
+    }
+    const blind=g.samples.filter(x=>x.holdout).length;
+    submit.disabled=!pure.checked||blind<2||g.samples.length-blind<2;
+  }
+  choose.onchange=()=>{pure.checked=false;refresh()};
+  pure.onchange=refresh;
+  submit.onclick=async()=>{
+    if(submit.disabled)return;
+    const recordings={...group(),pure:true,pin};
+    panel.inert=true;result.replaceChildren(el("p","OpenAI leitet die Funktion ab. Rust prüft die Ergebnisse und spielt alle Transaktionen erneut ab …"));
+    try{
+      const answer=await execute("specialize",{...payload,mode:"static",pin,recordings}),r=answer.report;
+      result.replaceChildren(el("p",r.model+" · "+r.calls+" Anfragen · "+r.status),downloadButton("Prüfprotokoll ↓","evidence.json",r));
+      if(r.status==="matched_transactions"){
+        const bytes=answer.binary||Uint8Array.from(atob(answer.archive),c=>c.charCodeAt(0));
+        const get=el("button","Kandidat und Shopware Plugin laden ↓");
+        get.onclick=()=>{const a=el("a");a.href=URL.createObjectURL(new Blob([bytes],{type:"application/zip"}));a.download="candidate.zip";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)};
+        result.append(el("p",r.replayed+" Durchläufe mit identischen Ergebnissen, Zuständen und Effekten. Der Kandidat gilt für die getesteten Daten und bleibt getrennt vom Ausgangspaket."),get);
+      }
+    }catch(error){result.textContent=error.message}
+    finally{panel.inert=false}
+  };
+  area.append(el("p","Erfasse nach einem erfolgreichen Durchlauf die Antwort eines reinen Rechendienstes. Nutze mindestens zwei unterschiedliche Lernfälle und zwei Blindtests. Klicke auf Lernfall, um die Gruppe zu wechseln. Die Prüfung umfasst alle Schritte."),choose,records,el("p","Nur synthetische Daten verwenden. OpenAI erhält die Struktur, Zahlen und maskierte Texte der ausgewählten Lernfälle. Blindtests bleiben im Lab. Maximal drei Anfragen. Keine Zahlungen, Schreibvorgänge oder externen Dienste mit wechselndem Zustand."),approval,submit,result);
+  area.hidden=true;panel.append(area);
+  return (frame,out)=>{
+    for(const {call} of frame.answers||[]){
+      if(!/^(function:|method:|static:|js:function:|js:method:)/.test(call.symbol))continue;
+      const owner=call.owner,symbol=call.symbol;
+      if(frame.answers.filter(a=>a.call.owner===owner&&a.call.symbol===symbol).length!==1)continue;
+      const capture=el("button",symbol+" als Testfall erfassen");
+      capture.onclick=()=>{
+        const key=JSON.stringify([owner,symbol]);
+        if(!groups.has(key)){
+          groups.set(key,{owner,symbol,samples:[]});
+          const o=el("option",owner+" · "+symbol);o.value=key;choose.append(o);
+        }
+        const g=groups.get(key);
+        if(g.samples.length>=32)return;
+        g.samples.push({transaction:JSON.parse(JSON.stringify(frame)),holdout:false});
+        choose.value=key;pure.checked=false;area.hidden=false;area.open=true;capture.disabled=true;refresh();area.scrollIntoView?.({block:"center"});
+      };
+      out.append(capture);
+    }
+  };
 }
 
 function applicationTest(data,payload,workspace,restore){
@@ -485,6 +598,7 @@ function applicationTest(data,payload,workspace,restore){
       finally{panel.inert=false}
     };
   }
+  const capture=canLearn?recordingsPanel(payload,app.pin,panel):null;
   actions.prepend(start);
   panel.append(actions,editor,routes,out);
   let frame;
@@ -528,6 +642,7 @@ function applicationTest(data,payload,workspace,restore){
           out.append(el("p",e.owner+" · "+text,"change"));
         }
         if(preset&&frame.steps.some(s=>s.event==="cart.fees")&&!reply.effects.some(e=>e.kind==="cart.fee"))out.append(el("p","Keine Bearbeitungsgebühr."));
+        if(!preset)capture?.(frame,out);
         if(Object.keys(reply.state).length){
           const keep=el("button","Mit diesem Zustand weiterarbeiten");
           keep.onclick=()=>{const next=JSON.parse(input.value);next.state=reply.state;delete next.answers;resetFrame(next);editor.open=true};

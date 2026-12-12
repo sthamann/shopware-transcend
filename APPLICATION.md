@@ -88,6 +88,37 @@ snapshot operations take priority. Duplicate providers and nonpublic targets
 are rejected. An inactive provider cannot be invoked. Both routes become part
 of the pinned release. Dynamic platform registration still requires review.
 
+## UI and host context
+
+The same catalogue contains `View::V…` exports for supported template fragments.
+Read their paths, parameters and omissions in the package's `interface.json`.
+Supply the model through `args.context`. Render the returned nodes as inert data.
+The Lab mounts an allowlist of elements, sets text nodes and drops source attributes.
+Compiled Vue receivers are scoped to a file and object. State can be reused across
+requests by explicitly passing the committed state to the next dispatch.
+
+Magento Checkout bindings use a snapshot of observable values. For example,
+the following context supplies the subtotal row and skips its optional subviews.
+
+```json
+{"title":"Subtotal","ko:getValue()":"€42.00","ko:elems()":[]}
+```
+
+Look at the fragment's `sample` for the exact keys and nested scopes. A plain name
+is a field. Other expressions and list sources use a `ko:` prefix. A `with` scope
+is a list of zero or one record. `i18n:` keys supply translated strings. The VM
+does not invoke observable functions. Provide fresh values after a change.
+Nested template slots and HTML become text. Click handlers, network requests
+and Knockout's reactive lifecycle are outside this projection.
+
+Pass external constants and JavaScript globals in the owning package's config,
+for example `{"config":{"MyExtension":{"@bindings":{"js:global:currency":"EUR"}}}}`.
+PHP type checks can consult an explicit list of types on a snapshot object in
+`@classes`. These declarations represent trusted host inputs. A missing dependency
+continues to require a host reply. For a pure computation, the
+[service learning workflow](OPENAI.md#specialize-an-import) can generate a separate
+candidate application from recorded calls.
+
 ## Shopware
 
 `ZxApplication.zip` contains a generated Shopware plugin. Test it in an isolated
@@ -121,7 +152,7 @@ php -d ffi.enable=1 tools/ucir_transaction_bench.php "$ZX_UCIR_LIB" \
 ```
 
 One local macOS arm64 run with PHP 8.5.6 measured 2,000 identical warm calls
-after 100 warmups. Median was 56.96 µs, p95 was 60.67 µs and p99 was 89.50 µs.
+after 100 warmups. Median was 57.21 µs, p95 was 62.33 µs and p99 was 78.25 µs.
 This includes PHP JSON encoding, the FFI call, Rust execution and PHP decoding.
 It excludes network, database, Shopware boot and rendering. The benchmark checks
 every result against the first and fails on an incomplete transaction.

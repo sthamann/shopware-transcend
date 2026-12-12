@@ -126,3 +126,47 @@ verification, with a separate 45 reserved for final evaluation. An absent rule c
 a cart where nothing should happen. Check the rule count too. The evaluation measures the selected
 pricing effect using normalized labels, not the whole plugin. Only the last command calls OpenAI
 (up to 18 requests). It exits unsuccessfully if any target fails admission or a final case differs.
+
+## Specialize an import
+
+A missing pure function can be learned from reviewed observations of an existing
+extension. The job starts from an application pin, replays all original transactions,
+asks for a bounded expression and then tries the whole application again without the
+selected host responses. This is an experimental translation path. Never mark a write,
+authorization decision, external service with changing state, payment, stock update,
+clock or random number generator as pure.
+
+Set `OPENAI_API_KEY` in the local environment and run the following command using
+a new output directory. Review the [application contract](APPLICATION.md) first.
+
+```sh
+python3 -m zx specialize "$out" recordings.json --sha256 "$pin" -o zx-out/candidate
+```
+
+The input is a JSON object with the following fields.
+
+| Field | Meaning |
+| --- | --- |
+| `pin` | SHA256 of the original application |
+| `owner` | Package ID on the suspended call |
+| `symbol` | Exact imported function, method or static symbol |
+| `pure` | Explicit assertion that the result depends only on the supplied arguments |
+| `samples` | 4 to 32 records each containing a boolean `holdout` and a complete `transaction` with its original ordered `answers` |
+
+Every sample must reach a commitment and contain exactly one selected reply.
+Use distinct arguments, with at least two different outcomes in each partition.
+The model sees only the public examples with string values and keys replaced
+by opaque identifiers. Numeric values and structure remain visible. Review data
+before sending it. The limit is three model calls, including any public repairs.
+The first candidate passing training gets one blind evaluation. A mismatch stops
+the job. Blind labels and outputs are never sent back to the model.
+
+Rust installs the inferred expression as a private build candidate for every
+unresolved call to that symbol from the owner. It then repeats all transactions,
+including blind ones. It requires the new provider to run and compares values,
+state and proposed effects to the original results. No matching candidate means
+no download. On success, inspect `evidence.json`, `application.json` and the
+freshly pinned `ZxApplication.zip`. Use the new application pin for local dispatch.
+The original release remains unchanged. This check covers the supplied examples
+only. Simulated responses establish consistency with those simulations. Compare
+against additional real traces and review all call sites before deployment.

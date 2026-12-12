@@ -234,14 +234,24 @@ capsule and the report lists skipped files.
 
 A second pass on source spans can project object and list bindings, direct
 receiver writes, scalar template strings and ordered `map`, `filter`, `some`,
-`every` and `reduce` over JSON arrays. Supported callbacks are synchronous
-arrow expressions or a single return. Reduction requires a seed. Unsupported
+`every`, `forEach`, `findIndex` and `reduce` over JSON arrays. Supported callbacks
+are synchronous arrow expressions or bounded blocks. Reduction requires a seed.
+Component methods in the same source object can share a receiver. Vue data literals
+initialize supported fields and computed reads call the corresponding procedure.
+JSX elements become inert data records and custom components require imports. Unsupported
 closures, missing fields, prototype methods and object coercion require a host.
 Destructured parameters use `@arg0`, `@arg1` and so on by position.
 
 `interface.json` lists settings, screens, templates, events and resources with
 references to the files in the source module. `interface.module.json` contains
 runnable changes to presentation state for eligible static event handlers.
+It also stores declarative view programs. Each template with status `fragment`
+has a corresponding entry that takes a single `context` object. The result is a
+tree of text, element and list records. The projection supports static markup,
+paths, conditional branches, lists, simple translations, Vue loops and conditions,
+simple PHP short echoes and [Knockout snapshots](APPLICATION.md#ui-and-host-context). Base layouts, parent slots, event actions, styling
+and external resources need separate adapters. See the recorded omissions per view.
+A template with status `requires_host` has no generated rendering procedure.
 The preview recognizes direct class additions, removals and toggles. A complete
 framework component, remote payment dialog or asynchronous application still
 requires its original rendering environment.

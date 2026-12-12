@@ -8,6 +8,14 @@ Lab compiles a Shopware app, a WooCommerce extension, a Magento observer and a S
 into a single Rust application. Change the delivery date or simulate an ERP outage. See the
 [application guide](APPLICATION.md) for the CLI, service binding and Shopware integration.
 
+**[Render templates](APPLICATION.md#ui-and-host-context)** · Select a template and edit its
+input data to run a view in Rust. Supported Twig, Vue and Magento snapshots become inert
+node trees. A fragment can omit styles, actions, parent blocks and nested templates.
+
+**[Learn a missing computation](OPENAI.md#specialize-an-import)** · Record a pure service,
+reserve blind examples and let OpenAI propose a local expression. The runtime compares
+values, state and effects before exporting a separate candidate for review.
+
 **[Transcend Lab](lab/README.md)** · Deploy a private browser workspace to compile packages,
 inspect code paths, run selected methods and simulate carts on the Rust engine.
 

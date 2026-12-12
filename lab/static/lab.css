@@ -94,3 +94,8 @@ input[type=search]{width:100%;margin:16px 0 8px;border:1px solid var(--border);b
 .outcome{padding-top:16px}.done{color:var(--green)}
 .change{font:13px/1.6 var(--mono);padding:10px 14px;background:#0d141c;border-left:2px solid #97c5eb}
 .transaction select{width:100%;margin:12px 0}
+.fragment{border:1px solid var(--border);padding:16px;border-radius:12px;margin:15px 0}
+.fragment select{display:block;width:100%;margin:12px 0}
+.fragmentStage{background:#f2f5f8;color:#15304a;padding:20px;border-radius:9px;margin-top:16px;overflow:auto;overflow-wrap:anywhere}
+.fragmentStage *{color:inherit;font-family:inherit;letter-spacing:normal}
+.fragmentStage h1,.fragmentStage h2,.fragmentStage h3{font-size:21px;line-height:1.3}

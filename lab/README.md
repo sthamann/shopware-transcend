@@ -83,6 +83,19 @@ local CLI for larger archives, hosted workers, signing and full release verifica
 
 ## Admin and storefront
 
+In **Alle Plattformen**, expand **Oberfläche** in the Shopware app section.
+Select the brands template. Change the names in `brands`, choose a translation
+and click **Ansicht in Rust erzeugen**. The VM evaluates a loop with your data.
+The original page layout, CSS and remote links are outside this preview. Up to
+24 fragments with small input models are selectable in the browser.
+
+On uploaded extensions with a pending pure dependency, provide a test answer.
+After a successful run, use **als Testfall erfassen** to retain it in the tab.
+Repeat with distinct inputs and designate at least two blind tests. The
+[OpenAI specialization workflow](../OPENAI.md#specialize-an-import) checks
+the full transactions before enabling a candidate download. Changing the release
+or closing the tab clears the recordings.
+
 In **Alle Plattformen** open **SwagCompleteApp** and **Oberfläche**.
 Select **click auslösen** twice. A regenerated Rust procedure toggles
 the projected class state and returns it to the preview on each call.
