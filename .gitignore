@@ -5,3 +5,4 @@ zx-out/
 .lean/
 zx/analyzer/vendor/
 /runtime/target/
+zx/analyzer/node_modules/

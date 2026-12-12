@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 struct Procedure {
+    #[serde(default)]
+    language: Language,
     params: Vec<String>,
     body: Option<Vec<V>>,
     #[serde(default)]
@@ -32,7 +34,15 @@ struct Answer {
     result: V,
 }
 
+#[derive(Deserialize, Clone, Copy, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+enum Language {
+    #[default]
+    Php,
+    Javascript,
+}
 struct Frame {
+    language: Language,
     vars: BTreeMap<String, V>,
     fuel: usize,
     bytes: usize,
@@ -46,13 +56,13 @@ fn list(v: &V) -> Result<&Vec<V>> {
 fn text(v: &V) -> Result<&str> {
     v.as_str().context("expected text")
 }
-fn truth(v: &V) -> bool {
+fn truth(v: &V, lang: Language) -> bool {
     match v {
         V::Null => false,
         V::Bool(b) => *b,
         V::Number(n) => n.as_f64() != Some(0.0),
-        V::String(s) => !s.is_empty() && s != "0",
-        V::Array(a) => !a.is_empty(),
+        V::String(s) => !s.is_empty() && (lang == Language::Javascript || s != "0"),
+        V::Array(a) => lang == Language::Javascript || !a.is_empty(),
         V::Object(_) => true,
     }
 }
@@ -69,7 +79,7 @@ fn binary(op: &str, a: V, b: V) -> Result<V> {
             Ok(json!((a == b) == (op == "===")))
         }
         "." => Ok(json!(format!("{}{}", text(&a)?, text(&b)?))),
-        "&&" | "||" => Ok(json!(truth(&b))),
+        "&&" | "||" => Ok(json!(truth(&b, Language::Php))),
         _ => {
             let (x, y) = (number(&a)?, number(&b)?);
             Ok(match op {
@@ -98,6 +108,7 @@ impl Frame {
     }
     fn value(&mut self, v: &V) -> Result<V> {
         self.step()?;
+        let lang = self.language;
         let out = match text(&v[0])? {
             "literal" => v[1].clone(),
             "local" => self
@@ -109,7 +120,24 @@ impl Frame {
                 let a = self.value(&v[1])?;
                 let k = self.value(&v[2])?;
                 match &k {
+                    V::String(s)
+                        if lang == Language::Javascript && s == "length" && a.is_array() =>
+                    {
+                        json!(list(&a)?.len())
+                    }
+                    V::String(s)
+                        if lang == Language::Javascript && s == "length" && a.is_string() =>
+                    {
+                        json!(text(&a)?.encode_utf16().count())
+                    }
+                    V::String(s) if lang == Language::Javascript && a.is_object() => {
+                        a.get(s).context("undefined property")?.clone()
+                    }
                     V::String(s) if a.is_object() => a.get(s).cloned().unwrap_or(V::Null),
+                    V::Number(n) if lang == Language::Javascript && a.is_array() => a
+                        .get(n.as_u64().context("invalid index")? as usize)
+                        .context("undefined item")?
+                        .clone(),
                     V::Number(n) if a.is_array() => a
                         .get(n.as_u64().context("invalid index")? as usize)
                         .cloned()
@@ -117,20 +145,37 @@ impl Frame {
                     _ => bail!("unsupported access"),
                 }
             }
-            "not" => json!(!truth(&self.value(&v[1])?)),
+            "not" => json!(!truth(&self.value(&v[1])?, lang)),
             "binary" => {
                 let op = text(&v[1])?;
                 let a = self.value(&v[2])?;
                 match op {
-                    "&&" if !truth(&a) => json!(false),
-                    "||" if truth(&a) => json!(true),
+                    "&&" if lang == Language::Javascript => {
+                        if truth(&a, lang) {
+                            self.value(&v[3])?
+                        } else {
+                            a
+                        }
+                    }
+                    "||" if lang == Language::Javascript => {
+                        if truth(&a, lang) {
+                            a
+                        } else {
+                            self.value(&v[3])?
+                        }
+                    }
+                    "+" if lang == Language::Javascript && a.is_string() => {
+                        binary(".", a, self.value(&v[3])?)?
+                    }
+                    "&&" if !truth(&a, lang) => json!(false),
+                    "||" if truth(&a, lang) => json!(true),
                     "??" if !a.is_null() => a,
                     "??" => self.value(&v[3])?,
                     _ => binary(op, a, self.value(&v[3])?)?,
                 }
             }
             "select" => {
-                if truth(&self.value(&v[1])?) {
+                if truth(&self.value(&v[1])?, lang) {
                     self.value(&v[2])?
                 } else {
                     self.value(&v[3])?
@@ -179,6 +224,12 @@ impl Frame {
             }
             _ => bail!("unsupported instruction"),
         };
+        if lang == Language::Javascript && out.is_number() {
+            ensure!(
+                number(&out)?.unsigned_abs() <= 9_007_199_254_740_991,
+                "unsafe JS integer"
+            );
+        }
         self.bytes = self
             .bytes
             .checked_sub(serde_json::to_vec(&out)?.len())
@@ -207,7 +258,11 @@ impl Frame {
                         .push(v);
                 }
                 "if" => {
-                    let i = if truth(&self.value(&s[1])?) { 2 } else { 3 };
+                    let i = if truth(&self.value(&s[1])?, self.language) {
+                        2
+                    } else {
+                        3
+                    };
                     if let Some(r) = self.block(list(&s[i])?)? {
                         return Ok(Some(r));
                     }
@@ -255,6 +310,7 @@ impl Module {
             "argument mismatch"
         );
         let mut f = Frame {
+            language: p.language,
             vars: input.args,
             fuel: 50000,
             bytes: 4 << 20,

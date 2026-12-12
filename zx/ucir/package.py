@@ -228,6 +228,10 @@ def assemble(files, descriptor, rows, cards, notes, extra, review, graph, compat
     }
     if review is not None:
         info["assistant"] = review
+    return seal(info, blobs, extra, key)
+
+
+def seal(info, blobs, extra, key):
     body = encode(info)
     members = {**blobs, **extra, "manifest.json": body}
     if key is not None:

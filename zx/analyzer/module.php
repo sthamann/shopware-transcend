@@ -4,6 +4,7 @@ use PhpParser\{Node, NodeFinder, NodeTraverser, ParserFactory};
 use PhpParser\Node\{Expr, Stmt, Scalar};
 use PhpParser\NodeVisitor\NameResolver;
 require __DIR__.'/vendor/autoload.php';
+require __DIR__.'/flow.php';
 
 function unknown(Node $n): never {
     throw new DomainException($n->getType().' at line '.$n->getStartLine());
@@ -141,6 +142,8 @@ foreach(json_decode(stream_get_contents(STDIN),true,flags:JSON_THROW_ON_ERROR) a
                 if ($m->stmts && !in_array(strtolower($m->getReturnType() instanceof Node\Identifier?(string)$m->getReturnType():''),['void','never'],true)
                     && !str_starts_with((string)$m->name,'__')) $p['offset']=$m->stmts[0]->getStartFilePos();
             } catch (DomainException $e) { $p['hostReason']=$e->getMessage(); }
+            $flow=(new ControlGraph)->lower($m);
+            if ($flow) $p['flow']=$flow;
             $out['procedures'][]=$p;
         }
     } catch (Throwable $e) {$out['errors'][]=['file'=>$path,'message'=>$e->getMessage()];}

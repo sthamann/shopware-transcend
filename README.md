@@ -1,11 +1,12 @@
 # Shopware TRANSCEND: the AI app virtualizer
 
-*Any plugin, as a cloud app, unchanged. Shopware's, WooCommerce's, and now Magento's.* Its command line and
-code are called `zx`.
+Compile Shopware, WooCommerce and Magento 2 extensions into a common package with `zx`.
+Review portable procedures, hybrid Rust execution and dependencies that still need their host.
 
 **[Convert complete extensions](CONVERT.md)** · Run `python3 -m zx convert PATH -o zx-out/release`
 to compile a plugin, an app, a ZIP or an extension collection. Open the generated `index.html`
-to review capabilities, Rust procedures, original runtime dependencies and Shopware builds.
+to review capabilities, generated bindings, native dependencies and Shopware builds. The compiler
+can combine several foreign extensions in one plugin and compare results against a trusted original.
 
 **[Portable extensions with UCIR and Rust](UCIR.md)** · Build a source capsule, link supported
 pricing and checkout decisions from different platforms, review collisions in Studio, and run

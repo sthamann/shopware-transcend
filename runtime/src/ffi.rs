@@ -58,15 +58,17 @@ pub unsafe extern "C" fn transcend_free(response: *mut c_char) {
 }
 
 thread_local! {
-    static MODULES:RefCell<std::collections::BTreeMap<[u8;32],crate::module::Module>>=const{RefCell::new(std::collections::BTreeMap::new())};
+    static MODULES:RefCell<std::collections::BTreeMap<String,crate::module::Module>>=const{RefCell::new(std::collections::BTreeMap::new())};
 }
 
-/// Invoke a compiled extension procedure through the same ABI as the pricing interpreter.
+/// Invoke by content digest. Only read and validate the supplied module on a
+/// cache miss. The digest selects immutable code, never a caller-owned pointer.
 /// # Safety
-/// Both pointers must reference valid immutable NUL-terminated strings during the call.
-/// Free the result exactly once with transcend_free.
+/// Caller provides immutable NUL-terminated strings. A null digest computes
+/// the hash on every invocation. Release a non-null result once with transcend_free.
 #[no_mangle]
-pub unsafe extern "C" fn transcend_invoke(
+pub unsafe extern "C" fn transcend_invoke_pinned(
+    digest: *const c_char,
     module: *const c_char,
     request: *const c_char,
 ) -> *mut c_char {
@@ -74,21 +76,39 @@ pub unsafe extern "C" fn transcend_invoke(
         return ptr::null_mut();
     }
     catch_unwind(|| {
-        let bytes = unsafe { CStr::from_ptr(module) }.to_bytes();
         let data = unsafe { CStr::from_ptr(request) }.to_bytes();
-        if bytes.len() > 2 << 20 || data.len() > 512 << 10 {
+        if data.len() > 512 << 10 {
             return None;
         }
-        let id: [u8; 32] = Sha256::digest(bytes).into();
+        let bytes = || {
+            let code = unsafe { CStr::from_ptr(module) }.to_bytes();
+            (code.len() <= 2 << 20).then_some(code)
+        };
+        let computed;
+        let id = if digest.is_null() {
+            computed = format!("{:x}", Sha256::digest(bytes()?));
+            computed.as_str()
+        } else {
+            let key = unsafe { CStr::from_ptr(digest) }.to_str().ok()?;
+            if key.len() != 64 {
+                return None;
+            }
+            key
+        };
         MODULES.with(|cache| {
             let mut store = cache.borrow_mut();
-            if !store.contains_key(&id) {
+            if !store.contains_key(id) {
+                let code = bytes()?;
+                if !digest.is_null() && format!("{:x}", Sha256::digest(code)) != id {
+                    return None;
+                }
+                let loaded = crate::module::Module::load(code).ok()?;
                 if store.len() >= 16 {
                     store.clear();
                 }
-                store.insert(id, crate::module::Module::load(bytes).ok()?);
+                store.insert(id.to_owned(), loaded);
             }
-            let answer = store.get(&id)?.invoke(data).ok()?;
+            let answer = store.get(id)?.invoke(data).ok()?;
             let result = serde_json::to_vec(&answer).ok()?;
             if result.len() > 512 << 10 {
                 return None;
@@ -99,4 +119,39 @@ pub unsafe extern "C" fn transcend_invoke(
     .ok()
     .flatten()
     .unwrap_or(ptr::null_mut())
+}
+
+/// # Safety
+/// Both pointers must reference valid immutable NUL-terminated strings during the call.
+/// Free the result exactly once with transcend_free.
+#[no_mangle]
+pub unsafe extern "C" fn transcend_invoke(
+    module: *const c_char,
+    request: *const c_char,
+) -> *mut c_char {
+    unsafe { transcend_invoke_pinned(ptr::null(), module, request) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pinned_cache_rejects_unknown_code_and_supports_legacy_abi() {
+        let m=CString::new(r#"{"schema":"transcend.module/1","procedures":{"x":{"public":true,"params":[],"body":[["return",["literal",7]]]}}}"#).unwrap();
+        let q = CString::new(r#"{"entry":"x","args":{}}"#).unwrap();
+        let key = CString::new(format!("{:x}", Sha256::digest(m.as_bytes()))).unwrap();
+        let wrong = CString::new("0".repeat(64)).unwrap();
+        unsafe {
+            assert!(transcend_invoke_pinned(wrong.as_ptr(), m.as_ptr(), q.as_ptr()).is_null());
+            for k in [key.as_ptr(), key.as_ptr(), ptr::null()] {
+                let result = transcend_invoke_pinned(k, m.as_ptr(), q.as_ptr());
+                assert!(!result.is_null());
+                assert_eq!(
+                    CStr::from_ptr(result).to_str().unwrap(),
+                    r#"{"status":"returned","value":7}"#
+                );
+                transcend_free(result);
+            }
+        }
+    }
 }

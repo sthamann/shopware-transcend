@@ -34,6 +34,9 @@ def register(sub):
     p.add_argument(
         "--translate", action="store_true", help="also use the verified OpenAI pass on eligible masked methods"
     )
+    p.add_argument(
+        "--observations", type=Path, help="directory with reviewed <id>.json public and held-out examples"
+    )
     p.add_argument("--ask-key", action="store_true")
     p.add_argument("--ai-model", default=os.getenv("ZX_OPENAI_MODEL", DEFAULT_MODEL))
     p.add_argument("--ai-calls", type=int, default=12, help="HTTP request budget shared by the batch")
@@ -191,6 +194,16 @@ def target(name, files, doc, base, module):
         if base:
             try:
                 products, info = hosted(g, facts, base + "/" + owner)
+                if variant:
+                    from .virtualize import bind
+
+                    worker = package.archive(products["host.zip"])
+                    root = info["app"] + "/"
+                    bound = bind(module, {p[len(root) :]: v for p, v in worker.items() if p.startswith(root)})
+                    if bound:
+                        patched, meta = bound
+                        products["virtualized-host.zip"] = source.zip_bytes(patched, info["app"])
+                        info["virtualized"] = meta
             except (
                 ValueError,
                 TypeError,
@@ -207,7 +220,7 @@ def target(name, files, doc, base, module):
     return artifacts, result
 
 
-def compile_one(path, dest, key, base, client, preview, translate):
+def compile_one(path, dest, key, base, client, preview, translate, observations=None):
     if path.is_symlink():
         raise ValueError("linked extension")
     if path.suffix.lower() == ".ucir" and path.is_file():
@@ -239,10 +252,48 @@ def compile_one(path, dest, key, base, client, preview, translate):
         from .module import compile_module
 
         # Always regenerate code and byte offsets. Never trust a supplied executable projection.
-        compiled = compile_module(files, doc["source"], artifacts={})
-        if compiled["procedures"] != module["procedures"] or compiled["files"] != module["files"]:
+        syntax = {}
+        graph = json.loads(artifacts["shopware/graph.json"]) if "shopware/graph.json" in artifacts else None
+        compiled = compile_module(files, doc["source"], graph, artifacts=syntax)
+        if "languages" not in module:
+            # Older capsules retain their authenticated value program. Only upgrade
+            # after checking the old projection against the actual source.
+            old = {
+                k: {n: v for n, v in p.items() if n != "flow"}
+                for k, p in compiled["procedures"].items()
+                if "language" not in p
+            }
+            if old == module["procedures"]:
+                # Preserve authored settings, evidence, and previously reviewed decisions.
+                artifacts.update(syntax)
+                artifacts["module.json"] = encode(compiled)
+                doc["artifacts"] = {p: sha(b) for p, b in artifacts.items()}
+                doc["module"].update(
+                    areas=compiled["areas"], modes=compiled["modes"], parseErrors=compiled["parseErrors"]
+                )
+                blob = package.seal(doc, {"blobs/" + sha(b): b for b in files.values()}, artifacts, key)
+                doc, files, artifacts = package.unpack(blob, key)
+                module = json.loads(artifacts["module.json"])
+        if compiled != module or any(artifacts.get(p) != b for p, b in syntax.items()):
             raise ValueError("stale or modified procedure graph")
     products, report = target(name, files, doc, base, module)
+    if observations and (observations / (owner + ".json")).is_file():
+        from .infer import learn
+
+        observed = observations / (owner + ".json")
+        if observed.is_symlink() or observed.stat().st_size > 8 << 20:
+            raise ValueError("invalid observations file")
+        trace = json.loads(observed.read_bytes())
+        if not isinstance(trace, dict):
+            raise ValueError("expected observation object")
+        learned, evidence = learn(module, trace, client)
+        products["inference.json"] = encode(evidence)
+        report["inferred"] = list(learned["procedures"])
+        if report["inferred"]:
+            products["inferred.module.json"] = encode(learned)
+        for label, item in evidence["entries"].items():
+            if item["status"] not in ("matched_cases", "preview"):
+                report["gaps"].append({"why": f"Observation {label}: {item['status']}"})
     if preview:
         products["preview.json"] = encode(discovery.catalogue(module))
     if client:
@@ -261,14 +312,18 @@ def compile_one(path, dest, key, base, client, preview, translate):
         source=module["sourceDigest"],
         areas=module["areas"],
         procedures=module["modes"],
+        languages=module["languages"],
+        skipped=module["skipped"],
         parseErrors=module["parseErrors"],
         bindings=len(module["bindings"]),
         capabilities=len(module["capabilities"]),
         portableDecisions=len(doc["behavior"]),
         coverage=doc["coverage"],
     )
+    if report["skipped"]:
+        report["gaps"].append({"why": "UI source retained without parsing. Run npm ci in zx/analyzer."})
     if report["parseErrors"]:
-        report["gaps"].append({"why": "PHP syntax could not be fully analyzed"})
+        report["gaps"].append({"why": "Source syntax could not be fully analyzed"})
     if report.get("schemas", {}).get("errors"):
         report["gaps"].append({"why": "Shopware XML failed schema checks", "paths": report["schemas"]["errors"]})
     if report["target"] == "bridge":
@@ -284,9 +339,58 @@ def compile_one(path, dest, key, base, client, preview, translate):
     return report, blob
 
 
+def collection(stage, results, key):
+    """Compile a single switchable bridge, sharing one runtime per foreign platform."""
+    from .virtualize import bind
+
+    packages, modules = [], []
+    for row in results:
+        if row["target"] != "bridge":
+            continue
+        base = stage / "extensions" / row["id"]
+        doc, files, extra = package.unpack((base / "extension.ucir").read_bytes(), key)
+        packages.append((doc["root"], files))
+        modules.append(json.loads(extra["module.json"]))
+    if len(packages) < 2:
+        return None
+    name, bridge = platforms.bundle(packages)
+    for path in bridge:
+        safe(path)
+    config = json.loads(bridge["port/ports.json"])
+    members = {}
+    patched = bridge
+    if len(modules) != len(config["extensions"]):
+        raise ValueError("unexpected extension count")
+    for module, ext in zip(modules, config["extensions"]):
+        if module["id"] != ext["id"]:
+            raise ValueError("unexpected extension order")
+        record = {"configPrefix": ext["configPrefix"], "platform": ext["platform"]}
+        variant = bind(module, patched)
+        if variant:
+            patched, record["virtualized"] = variant
+        members[module["id"]] = record
+    info = {"installRoot": name, "members": members, "schemas": checks(bridge, "src/Resources/")}
+    products = {"shopware.zip": source.zip_bytes(bridge, name), "bundle.json": encode(info)}
+    if patched is not bridge:
+        products["virtualized.zip"] = source.zip_bytes(patched, name)
+    output(stage / "bundle", products)
+    return info
+
+
 def convert(
-    paths, directory, *, key=None, host_base=None, client=None, preview=False, tenant="demo", translate=False
+    paths,
+    directory,
+    *,
+    key=None,
+    host_base=None,
+    client=None,
+    preview=False,
+    tenant="demo",
+    translate=False,
+    observations=None,
 ):
+    if observations and (not observations.is_dir() or not (preview or client)):
+        raise ValueError("--observations requires a directory and --preview or --openai")
     if directory.exists():
         raise ValueError("use a new output directory")
     if host_base:
@@ -315,7 +419,7 @@ def convert(
         for i, path in enumerate(selection):
             dest = stage / f"unit{i + 1}"
             try:
-                report, blob = compile_one(path, dest, key, host_base, client, preview, translate)
+                report, blob = compile_one(path, dest, key, host_base, client, preview, translate, observations)
                 owner = report["id"]
                 if owner.casefold() in owners:
                     raise ValueError("duplicate extension id " + owner)
@@ -348,6 +452,10 @@ def convert(
         # Directory traversal, CLI argument order and ZIP order must yield one release.
         results.sort(key=lambda r: r["id"])
         blobs = [blob for _, blob in sorted(blobs)]
+        if observations:
+            unused = {f.stem for f in observations.glob("*.json")} - {r["id"] for r in results if "inferred" in r}
+            if unused:
+                issues.append({"source": "observations", "detail": "unmatched extension observations"})
         if blobs:
             try:
                 output(stage / "rust", link.build(blobs, tenant, "review", key))
@@ -356,7 +464,12 @@ def convert(
         if host_base and any(r.get("hosted") for r in results):
             bus = package.inputs(Path(__file__).parents[1] / "buskit/ZxBus")[1]
             output(stage, {"ZxBus.zip": source.zip_bytes(bus, "ZxBus")})
-        output(stage, {"index.html": overview.render(results,issues)})
+        try:
+            bundle = collection(stage, results, key)
+        except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            issues.append({"source": "bundle", "detail": str(exc)[:250]})
+            bundle = None
+        output(stage, {"index.html": overview.render(results, issues, bundle)})
         index = {
             "schema": "transcend.release/1",
             "extensions": results,
@@ -367,6 +480,8 @@ def convert(
                 if f.is_file()
             },
         }
+        if bundle:
+            index["bundle"] = bundle
         if client:
             index["openai"] = {"calls": client.calls, "model": client.model, "usage": client.usage}
         output(stage, {"release.json": encode(index)})
@@ -399,6 +514,7 @@ def command(a):
             preview=a.preview,
             tenant=a.tenant,
             translate=a.translate,
+            observations=a.observations,
             host_base=a.host_base,
         )
         for r in result["extensions"]:
@@ -416,13 +532,17 @@ def command(a):
         for failure in result["failed"]:
             print(failure, file=sys.stderr)
         print("Release SHA256", sha(encode(result)))
-        if result["failed"] or any(
-            r["target"] == "unresolved"
-            or r["parseErrors"]
-            or r.get("hostFailed")
-            or r.get("schemas", {}).get("errors")
-            or r.get("hosted", {}).get("schemas", {}).get("errors")
-            for r in result["extensions"]
+        if (
+            result["failed"]
+            or result.get("bundle", {}).get("schemas", {}).get("errors")
+            or any(
+                r["target"] == "unresolved"
+                or r["parseErrors"]
+                or r.get("hostFailed")
+                or r.get("schemas", {}).get("errors")
+                or r.get("hosted", {}).get("schemas", {}).get("errors")
+                for r in result["extensions"]
+            )
         ):
             return 2
         if a.strict and any(

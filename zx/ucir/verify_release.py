@@ -19,6 +19,25 @@ def register(sub):
     p.set_defaults(fn=command)
 
 
+def rebind(directory, root, modules, hosted=False):
+    from .virtualize import bind
+
+    original = "host.zip" if hosted else "shopware.zip"
+    variant = "virtualized-host.zip" if hosted else "virtualized.zip"
+    prefix = root + "/"
+    files = package.archive((directory / original).read_bytes())
+    if not all(name.startswith(prefix) for name in files):
+        raise ValueError("unexpected archive root")
+    bridge = {name[len(prefix) :]: data for name, data in files.items()}
+    for module, meta in modules:
+        bound = bind(module, bridge)
+        if not bound or meta != bound[1]:
+            raise ValueError("inconsistent binding metadata")
+        bridge = bound[0]
+    if package.archive((directory / variant).read_bytes()) != {prefix + p: v for p, v in bridge.items()}:
+        raise ValueError("generated archive binding mismatch")
+
+
 def verify(directory, pin=None, key=None):
     raw = (directory / "release.json").read_bytes()
     if pin and pin != sha(raw):
@@ -42,6 +61,7 @@ def verify(directory, pin=None, key=None):
         "schemaErrors": 0,
         "failures": len(index["failed"]),
     }
+    modules = {}
     for r in index["extensions"]:
         owner = safe(r["id"])
         base = directory / "extensions" / owner
@@ -56,6 +76,23 @@ def verify(directory, pin=None, key=None):
         ) != r:
             raise ValueError("stale manifest or report")
         subprocess.run([link.binary(), "invoke", base / "module.json"], input=b"", check=True, timeout=30)
+        modules[owner] = module
+        if r.get("virtualized"):
+            rebind(base, r["installRoot"], [(module, r["virtualized"])])
+        worker = r.get("hosted", {})
+        if worker.get("virtualized"):
+            rebind(base / "hosted", worker["app"], [(module, worker["virtualized"])], hosted=True)
+        if r.get("inferred"):
+            path = base / "inferred.module.json"
+            executable = json.loads(path.read_bytes())
+            proof = json.loads((base / "inference.json").read_bytes())
+            if (
+                executable["sourceDigest"] != module["sourceDigest"]
+                or set(executable["procedures"]) != set(r["inferred"])
+                or any(proof["entries"][k]["status"] != "matched_cases" for k in r["inferred"])
+            ):
+                raise ValueError("inconsistent observation module")
+            subprocess.run([link.binary(), "invoke", path], input=b"", check=True, timeout=30)
         counts["extensions"] += 1
         counts["files"] += len(files)
         counts["schemaErrors"] += sum(
@@ -67,6 +104,15 @@ def verify(directory, pin=None, key=None):
             native = package.archive((base / "shopware.zip").read_bytes())
             if native != {r["installRoot"] + "/" + p: data for p, data in files.items()}:
                 raise ValueError("native source mismatch")
+    if "bundle" in index:
+        bundle = index["bundle"]
+        folder = directory / "bundle"
+        counts["schemaErrors"] += len(bundle["schemas"]["errors"])
+        if json.loads((folder / "bundle.json").read_bytes()) != bundle:
+            raise ValueError("stale bundle description")
+        members = [(modules[k], v["virtualized"]) for k, v in bundle["members"].items() if "virtualized" in v]
+        if members:
+            rebind(folder, bundle["installRoot"], members)
     for path in sorted(directory.rglob("*.zip")):
         members = package.archive(path.read_bytes())
         counts["archives"] += 1

@@ -12,6 +12,7 @@ Build in a private directory on macOS or Linux. Use clean distribution sources.
 
 ```sh
 composer install --working-dir=zx/analyzer --no-dev
+npm ci --prefix zx/analyzer --ignore-scripts
 cargo build --manifest-path runtime/Cargo.toml --release --locked
 python3 -m zx convert tests/fixtures/SwagCompleteApp tests/fixtures/ZxExtensions \
   tests/fixtures/magento tests/fixtures/woocommerce --preview -o zx-out/whole
@@ -37,7 +38,7 @@ source hashes, module load in Rust, the linked plan, native round trips, ZIP saf
 It also reports the Shopware schema results recorded at build time. It does not install extensions,
 run migrations, call external APIs or establish semantic equivalence.
 
-Conversion returns 2 on failed units, unresolved frameworks, PHP parse errors, schema errors or
+Conversion returns 2 on failed units, unresolved frameworks, source parse errors, schema errors or
 failed hosted projections. Inspect the report even after a nonzero exit. Other units are retained.
 `--strict` additionally returns 1 for review gaps or unvisited model inputs. A clean report
 alone cannot certify compatibility. Use the same compiler, platform schemas and flags to rebuild
@@ -49,7 +50,7 @@ Use the separate UCIR linker for explicitly ordered decisions.
 | Artifact | Execution path |
 | --- | --- |
 | `extension.ucir` | Portable, authenticated when signed. Includes original bytes and structural projections. |
-| `module.json` and `syntax/` | File graph, XML trees, UI references, PHP declarations and procedure code. Local analysis inputs only. |
+| `module.json` and `syntax/` | File graph, XML trees, UI references, PHP and UI declarations and procedure code. Local analysis inputs only. |
 | `shopware.zip` | Original Shopware app or plugin, or a Shopware plugin with WooCommerce or Magento compatibility services. |
 | `virtualized.zip` | Optional variant with automatically generated PHP entry points to the Rust interpreter. |
 | `hosted/app.zip` and `hosted/host.zip` | Optional Shopware app and separate PHP worker generated with `--host-base`. |
@@ -93,14 +94,94 @@ symbol and arguments. Replay with an ordered `answers` array of objects containi
 to arbitrary callables. Replay is deterministic for the supplied answers. Additional or mismatched
 answers are rejected. The interpreter limits operations, serialized value bytes and imports.
 
-The PHP variant uses the `transcend_invoke` FFI entry point. Set `ZX_UCIR_LIB` to the absolute
-path of the trusted release library and `ZX_UCIR_MODULES` to the comma-separated reviewed
-`virtualized.pin` values from release reports. Leave it empty to keep PHP behavior. Only
-selected public procedures without external calls receive wrappers. They can still delegate to
-PHP for incompatible values or unsupported runtime operations. The FFI bridge handles a JSON
-value subset. Object identity, numeric coercion, exception behavior, property access and array
-semantics can differ. The generated bridge is experimental. Run differential tests before
-enabling any module. Calls crossing FFI can cost more than native PHP for small functions.
+### PHP bindings and the control graph
+
+Set `ZX_UCIR_LIB` to the absolute path of the trusted release library. Set
+`ZX_UCIR_MODULES` to the comma separated reviewed `virtualized.pin` values
+from the release reports. Leave it empty for original PHP behavior. Enable FFI
+only in a trusted process. The generated bridge is experimental.
+
+The report separates three kinds of PHP method binding.
+
+| Field in `virtualized` | Execution |
+| --- | --- |
+| `entries` | Public value program. The Rust interpreter can return a result for compatible JSON arguments and object fields. Otherwise the original method handles the call. |
+| `hybrid` | Additional opt in via `ZX_UCIR_FLOWS=1`. Rust schedules a graph of two or more blocks. PHP executes bindings in the original method scope. |
+| `native` | Procedures without a generated PHP entry point, including UI functions. They remain with their host. |
+
+The separate `expressions` list names scalar programs inside hybrid methods.
+Those are parts of the method and do not increase method counts. A generated
+entry is a candidate for execution. Check actual use through the counters in
+the generated class named by the report. The pin covers source identity, plans,
+procedure bindings and the PHP helper template. Independently check the release
+digest to validate the generated files.
+
+Each `flow` has an entry and one based blocks. Address zero ends the call.
+`run` advances to `next` after a host action. `branch` selects `next` or
+`otherwise` after a condition. `exit` returns or throws from PHP. Byte spans in
+the original file identify the fixed bindings. The Rust cursor API accepts
+only an integer reply for each step. Objects, callbacks and service instances
+stay in PHP. Every invocation, including recursive callbacks, has its own cursor.
+The wrapper closes it in a finally block. Failure to start can select the original
+body. Once a block runs there is no restart or replay of effects. An exception
+can still leave partial writes. Transaction boundaries remain the host's responsibility.
+
+Rust caches the immutable value programs by content digest and the control plans
+by bytes on the calling thread. The limits are 4096 blocks per graph, 256 live
+frames per thread and one million steps per invocation. A native block such as
+a foreach, switch or try statement can itself run arbitrary PHP. These limits
+do not sandbox it. Object identity, numeric coercion, exception behavior,
+property access and array semantics can differ. Calls crossing FFI can cost
+more than native PHP for small functions.
+
+### One shared plugin and hosted workers
+
+With at least two foreign extensions, `bundle/shopware.zip` contains one
+compatibility runtime for each source platform. Each extension has a switch
+and a configuration prefix in `bundle/bundle.json`. The ID order determines
+these prefixes. Reconcile settings when changing membership. Use
+`bundle/virtualized.zip` as the alternative build with Rust bindings when
+available. Choose either this bundle or the individual bridges for those owners.
+For separate hosted deployments, choose `hosted/virtualized-host.zip` instead
+of `hosted/host.zip` with the same generated app. Each worker needs its own
+runtime configuration. Do not install multiple projections of the same handler.
+
+### UI programs
+
+The TypeScript parser reads JS, JSX, TS, TSX, module files and inline Vue
+scripts without loading project configuration, resolving imports or executing
+the project. The syntax index stores UTF8 byte spans. Registration calls,
+event names and functions are recorded in the same graph as PHP. Use the same
+Rust `invoke` protocol for public JS procedures. The interpreter supports a
+JSON subset with safe integer arithmetic, string concatenation, lists, records,
+branching and local variables. External SDK calls and globals are imports.
+JavaScript truthiness and short circuit operators use the JavaScript profile.
+This is experimental extraction. Closures, async execution, arbitrary coercion,
+reactivity and DOM operations still need a native frontend. The browser keeps
+its original assets. If the optional parser is absent, sources remain in the
+capsule and the report lists skipped files.
+
+### Compare with a trusted original
+
+`tools/ucir_compare.py` runs each selected plugin build in a separate PHP CLI
+process per variant. It requires the release hash, checks the selected archives,
+compares JSON observations and rejects inactive or unclosed bindings. Use only
+trusted probes and trusted extensions in a disposable environment. The probe
+runs twice. Replace external writes with test doubles. A PHP probe receives
+a directory containing selected plugin roots as its first argument. It must
+write a nonempty JSON array to stdout in a deterministic order.
+
+For example, the optional integration probe uses the SwagUcp and AcpShopwarePlugin
+sources and a Shopware autoloader with Symfony HttpFoundation. It calls capability
+negotiation, version checks and response formatting. The repository object is
+constructed without a database connection. Set `ZX_PROBE_BENCH=1` for an extra
+2000 timed negotiations after warmup.
+
+```sh
+SHOPWARE_AUTOLOAD=/absolute/path/vendor/autoload.php \
+  python3 tools/ucir_compare.py zx-out/release SwagUcp AcpShopwarePlugin \
+    --probe tests/ucir/services_probe.php --trusted-sha256 "$RELEASE_SHA"
+```
 
 ## Optional model pass
 
@@ -113,6 +194,50 @@ eligible PHP methods. That option also sends masked method bodies. Review them i
 `ucir ai-preview`. A shared budget of 12 HTTP attempts applies to the whole conversion by default.
 Use `--ai-calls` to set the budget. The model cannot install code or grant permissions.
 All deployment targets work without OpenAI.
+
+### Learning from observed behavior in any language
+
+An extension may use a language without a static analyzer. Supply input and
+output examples from a trusted harness to learn pure functions. For each
+extension put a file named `<extension-id>.json` in a separate directory
+outside the source. Copy `sourceDigest` from the generated `module.json`.
+Each function needs distinct inputs and at least two distinct outputs in
+each partition. Use synthetic, nonpersonal examples.
+
+```json
+{
+  "schema": "transcend.observations/1",
+  "source": "<sourceDigest>",
+  "entries": {
+    "available": [
+      {"args":{"stock":8,"reserved":2},"expected":6,"holdout":false},
+      {"args":{"stock":5,"reserved":3},"expected":2,"holdout":false},
+      {"args":{"stock":3,"reserved":3},"expected":0,"holdout":true},
+      {"args":{"stock":7,"reserved":2},"expected":5,"holdout":true}
+    ]
+  }
+}
+```
+
+```sh
+python3 -m zx convert ./extension --observations ./cases --preview -o zx-out/inspect
+python3 -m zx convert ./extension --observations ./cases --openai --ask-key -o zx-out/assisted
+```
+
+Review `inference.json` in the preview. The observation prompt uses opaque
+argument and string IDs. Numbers, booleans, structure and equality patterns
+of public examples are visible. Normal metadata discovery still applies.
+No withheld example is used to construct the prompt or repair suggestions.
+The model can propose a bounded expression over arguments, records, lists,
+arithmetic and conditions. No arbitrary code or external imports are allowed.
+Rust compares the candidate with the public partition. The agent can correct
+it within three rounds and the shared request budget. After public agreement
+the local verifier evaluates the private partition once. A mismatch excludes
+the function. `inferred.module.json` contains only functions that matched the
+supplied observations. Invoke it with the original argument names and function
+ID. It is an independent review artifact and never replaces an existing method.
+Case agreement does not prove equivalence, recreate a remote service, authorize
+side effects or add a Shopware adapter for an unresolved platform.
 
 ## Verification
 

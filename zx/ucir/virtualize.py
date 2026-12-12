@@ -1,4 +1,4 @@
-"""Produce a separate opt-in Shopware build with pure method bodies dispatched to Rust."""
+"""Bind value programs and control graphs to the exact original lexical scope."""
 
 import base64
 import re
@@ -21,69 +21,185 @@ def state(expr):
     return set().union(*(state(e) for e in expr))
 
 
-def instrument(module, bridge, folder):
+def pure(p):
+    if p["mode"] != "local" or not p["public"] or "offset" not in p or not p["body"]:
+        return None
+    if p["body"][-1][0] != "return":
+        return None
+    try:
+        props = sorted(state(p["body"]))
+    except ValueError:
+        return None
+    if not all(re.fullmatch(r"[a-zA-Z_]\w*", v) for v in [*props, *p["params"]]):
+        return None
+    return props
+
+
+def scalar_inputs(value):
+    """Only total reads of scalar locals. No property getters, service calls or aliases."""
+    op = value[0]
+    if op == "literal" and not isinstance(value[1], float):
+        return set()
+    if op == "local" and value[1] != "this" and re.fullmatch(r"[a-zA-Z_]\w*", value[1]):
+        return {value[1]}
+    if op in ("binary", "not", "select"):
+        return set().union(*(scalar_inputs(v) for v in value[2 if op == "binary" else 1 :]))
+    raise ValueError("host expression")
+
+
+def plan(flow, key, values):
+    blocks = []
+    for i, block in enumerate(flow["blocks"], 1):
+        blocks.append({k: block[k] for k in ("op", "next", "otherwise") if k in block})
+        value = block.get("value")
+        if not value or value[0] not in ("binary", "not", "select"):
+            continue
+        try:
+            params = sorted(scalar_inputs(value))
+        except ValueError:
+            continue
+        if "store" in block and not re.fullmatch(r"[a-zA-Z_]\w*", block["store"]):
+            continue
+        values[f"{key}_{i}"] = {"body": [["return", value]], "params": params, "public": True}
+    return encode({"entry": flow["entry"], "blocks": blocks}).decode()
+
+
+def invoke(cls, key, params, props):
+    args = ",".join(f"'{v}'=>${v}" for v in params)
+    receiver = r"\get_object_vars($this)" if props else "[]"
+    names = ",".join(f"'{s}'" for s in props)
+    return f"{cls}::invoke('{key}',[{args}],{receiver},[{names}])"
+
+
+def dispatch(data, flow, key, cls, values):
+    cases = []
+    for i, block in enumerate(flow["blocks"], 1):
+        start, end = block["span"]
+        code = data[start:end]
+        if block["op"] == "branch":
+            code = b"$__transcendReply=(" + code + b")?1:2;"
+        part = f"{key}_{i}"
+        if part in values:
+            params = values[part]["params"]
+            check = "".join(f"isset(${v})&&\\is_scalar(${v})&&" for v in params)
+            cond = check + "($__transcendResult=" + invoke(cls, part, params, []) + ")!==null"
+            if block["op"] == "branch":
+                action = "$__transcendReply=$__transcendResult[0]?1:2;"
+            elif block["op"] == "exit":
+                action = "return $__transcendResult[0];"
+            else:
+                action = "$" + block["store"] + "=$__transcendResult[0];"
+            code = f"if({cond}){{{action}}}else{{".encode() + code + b"}"
+        cases.append(f"case {i}:".encode() + code + b" break;")
+    return (
+        (
+            f"try{{$__transcendReply=0;while(($__transcendPc={cls}::step($__transcendFrame,$__transcendReply))!==0)"
+            "{$__transcendReply=0;switch($__transcendPc){"
+        ).encode()
+        + b"".join(cases)
+        + rb"default:throw new \RuntimeException('Unknown UCIR block');}}}"
+        + f"finally{{{cls}::close($__transcendFrame);}}".encode()
+    )
+
+
+def bind(module, bridge):
     sources = defaultdict(list)
     for path, body in bridge.items():
-        if path.endswith(".php"):
+        if path.endswith(".php") and not re.search(
+            rb"\$__transcend|__LINE__|__halt_compiler", body, re.IGNORECASE
+        ):
             sources[sha(body)].append(path)
-    enabled = {}
+    enabled, flows, values = {}, {}, {}
     offsets = defaultdict(list)
     for key, p in module["procedures"].items():
-        if p["mode"] != "local" or not p["public"] or "offset" not in p or not p["body"]:
+        if not re.fullmatch(r"P\d+", key):
             continue
         origin = module["files"][p["file"]]
         paths = [s for s in sources[origin["sha256"]] if s == origin["path"] or s.endswith("/" + origin["path"])]
         if len(paths) != 1:
             continue
         path = paths[0]
-        if b"$__transcendResult" in bridge[path] or p["body"][-1][0] != "return":
-            continue
-        try:
-            props = sorted(state(p["body"]))
-        except ValueError:
-            continue
-        if not all(re.fullmatch(r"[a-zA-Z_]\w*", v) for v in [*props, *p["params"]]):
-            continue
-        if not re.fullmatch(r"P\d+", key):
-            continue
-        enabled[key] = {k: p[k] for k in ("body", "params", "public")}
-        offsets[path].append((p["offset"], key, props))
-    if not enabled:
+        props = pure(p)
+        if props is not None:
+            enabled[key] = {k: p[k] for k in ("body", "params", "public")}
+            offsets[path].append((p["offset"], p["offset"], key, props))
+        elif "flow" in p and len(p["flow"]["blocks"]) > 1:
+            flows[key] = plan(p["flow"], key, values)
+            offsets[path].append((*p["flow"]["span"], key, None))
+    if not (enabled or flows):
         return None
-    code = encode({"schema": "transcend.module/1", "procedures": enabled, "id": module["id"]})
+    code = encode({"schema": "transcend.module/1", "procedures": {**enabled, **values}, "id": module["id"]})
     if len(code) > 2 << 20:
-        return None
-    digest = sha(code)
+        raise ValueError("value module too large for native binding")
+    template = Path(__file__).with_name("Procedure.php").read_text()
+    payload = encode(
+        {
+            "module": code.decode(),
+            "flows": flows,
+            "source": module["sourceDigest"],
+            "bindings": sha(encode(module["procedures"])),
+            "adapter": sha(template.encode()),
+        }
+    )
+    digest = sha(payload)
     ident = digest[:24]
     helper = "Transcend" + ident + ".php"
     if helper in bridge:
         raise ValueError("module helper collision")
-    template = Path(__file__).with_name("Procedure.php").read_text()
     result = dict(bridge)
     result[helper] = (
         template.replace("__ID__", ident)
         .replace("__DIGEST__", digest)
-        .replace("__CODE__", base64.b64encode(code).decode())
+        .replace("__CODE__", base64.b64encode(payload).decode())
         .encode()
     )
+    cls = r"\Transcend\Generated\Module" + ident
     for path, entries in offsets.items():
         prefix = "../" * (len(PurePosixPath(path).parts) - 1)
-        for offset, k, props in sorted(entries, reverse=True):
-            params = ",".join(f"'{v}'=>${v}" for v in enabled[k]["params"])
-            receiver = r"\get_object_vars($this)" if props else "[]"
-            names = ",".join(f"'{s}'" for s in props)
-            patch = (
-                r"if (\in_array('" + digest + r"',\explode(',',(string)\getenv('ZX_UCIR_MODULES')),true)){"
-                f"require_once __DIR__.'/{prefix}{helper}';"
-                r"$__transcendResult=\Transcend\Generated\Module"
-                + ident
-                + f"::invoke('{k}',[{params}],{receiver},[{names}]);"
-                "if ($__transcendResult!==null) return $__transcendResult[0];unset($__transcendResult);}"
-            )
-            data = result[path]
-            result[path] = data[:offset] + patch.encode() + data[offset:]
-    return source.zip_bytes(result, folder), {
+        guard = r"\in_array('" + digest + r"',\explode(',',(string)\getenv('ZX_UCIR_MODULES')),true)"
+        load = f"require_once __DIR__.'/{prefix}{helper}';"
+        data = bridge[path]
+        pieces = []
+        prev = 0
+        for start, end, k, props in sorted(entries):
+            if not prev <= start <= end <= len(data):
+                raise ValueError("overlapping or invalid method spans")
+            pieces.append(data[prev:start])
+            if props is not None:
+                call = invoke(cls, k, enabled[k]["params"], props)
+                pieces.append(
+                    (
+                        f"if ({guard}){{{load}$__transcendResult={call};"
+                        "if ($__transcendResult!==null) return $__transcendResult[0];unset($__transcendResult);}"
+                    ).encode()
+                )
+            else:
+                flow = module["procedures"][k]["flow"]
+                pieces.append(
+                    (
+                        f"if ({guard} && \\getenv('ZX_UCIR_FLOWS')==='1'){{{load}"
+                        f"$__transcendFrame={cls}::begin('{k}');}}else{{$__transcendFrame=0;}}"
+                        "if($__transcendFrame!==0){"
+                    ).encode()
+                )
+                pieces.append(dispatch(data, flow, k, cls, values))
+                pieces.extend([b"}else{", data[start:end], b"\n}"])
+            prev = end
+        pieces.append(data[prev:])
+        result[path] = b"".join(pieces)
+    return result, {
         "pin": digest,
         "entries": list(enabled),
-        "class": "Transcend\\Generated\\Module" + ident,
+        "hybrid": list(flows),
+        "expressions": list(values),
+        "native": sorted(set(module["procedures"]) - set(enabled) - set(flows)),
+        "class": cls[1:],
     }
+
+
+def instrument(module, bridge, folder):
+    variant = bind(module, bridge)
+    if variant:
+        result, info = variant
+        return source.zip_bytes(result, folder), info
+    return None

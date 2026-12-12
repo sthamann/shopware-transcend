@@ -9,6 +9,56 @@ final class Module__ID__
     public static int $fallback = 0;
     private static ?\FFI $ffi = null;
     private static ?string $code = null;
+    private static string $hash;
+
+    private static ?\FFI $control = null;
+    private static ?array $plans = null;
+    public static int $started = 0;
+    public static int $steps = 0;
+    public static int $closed = 0;
+
+    private static function init(): void
+    {
+        if (self::$plans !== null) return;
+        $payload = base64_decode('__CODE__', true);
+        if (!hash_equals(self::DIGEST, hash('sha256', $payload))) throw new \RuntimeException('UCIR digest mismatch');
+        $meta = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
+        self::$code = $meta['module'];
+        self::$hash = hash('sha256', self::$code);
+        self::$plans = $meta['flows'];
+    }
+
+    public static function begin(string $key): int
+    {
+        try {
+            $lib = getenv('ZX_UCIR_LIB');
+            if (!$lib || !str_starts_with($lib, '/')) return 0;
+            self::init();
+            if (!isset(self::$plans[$key])) return 0;
+            self::$control ??= \FFI::cdef('long long transcend_flow_begin(const char *);
+                int transcend_flow_step(long long, int); void transcend_flow_close(long long);', $lib);
+            $frame = self::$control->transcend_flow_begin(self::$plans[$key]);
+            if ($frame) ++self::$started;
+            return $frame;
+        } catch (\Throwable) {
+            // No host instruction has executed yet.
+            return 0;
+        }
+    }
+
+    public static function step(int $frame, int $reply): int
+    {
+        $pc = self::$control->transcend_flow_step($frame, $reply);
+        if ($pc < 0) throw new \RuntimeException('UCIR control flow stopped');
+        if ($pc) ++self::$steps;
+        return $pc;
+    }
+
+    public static function close(int $frame): void
+    {
+        self::$control->transcend_flow_close($frame);
+        ++self::$closed;
+    }
 
     private static function plain(mixed $v, int &$left, int $depth = 0): bool
     {
@@ -35,13 +85,13 @@ final class Module__ID__
             if (!self::plain($args, $left)) return null;
             $lib = getenv('ZX_UCIR_LIB');
             if (!$lib || !str_starts_with($lib, '/')) return null;
-            $code = self::$code ??= base64_decode('__CODE__', true);
+            self::init();
+            $code = self::$code;
             if (self::$ffi === null) {
-                if (!hash_equals(self::DIGEST, hash('sha256', $code))) return null;
-                self::$ffi = \FFI::cdef('char *transcend_invoke(const char *, const char *); void transcend_free(char *);', $lib);
+                self::$ffi = \FFI::cdef('char *transcend_invoke_pinned(const char *, const char *, const char *); void transcend_free(char *);', $lib);
             }
             $wire = json_encode(['entry'=>$entry,'args'=>(object)$args], JSON_THROW_ON_ERROR);
-            $result = self::$ffi->transcend_invoke($code, $wire);
+            $result = self::$ffi->transcend_invoke_pinned(self::$hash, $code, $wire);
             if ($result === null || \FFI::isNull($result)) return null;
             try {
                 $reply = json_decode(\FFI::string($result), true, flags: JSON_THROW_ON_ERROR);

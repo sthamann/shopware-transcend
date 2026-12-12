@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+import shutil
 import subprocess
 from collections import Counter
 from pathlib import Path, PurePosixPath
@@ -113,10 +114,10 @@ def area(path):
     return "unknown"
 
 
-def procedures(files):
+def php_procedures(files):
     inputs = {
         k: base64.b64encode(v).decode()
-        for k, v in files.items()
+        for k, v in sorted(files.items())
         if k.lower().endswith(".php") and area(k) not in ("dependencies", "tests")
     }
     if not inputs:
@@ -136,6 +137,29 @@ def procedures(files):
         timeout=180,
     )
     return json.loads(result)
+
+
+def procedures(files):
+    facts = php_procedures(files)
+    sources = {
+        k: base64.b64encode(v).decode()
+        for k, v in sorted(files.items())
+        if k.lower().endswith((".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue"))
+        and area(k) not in ("dependencies", "tests")
+    }
+    if sources:
+        analyzer = Path(logic.ANALYZER)
+        if not (analyzer / "node_modules/typescript/lib/typescript.js").is_file() or not shutil.which("node"):
+            facts["skipped"] = [{"file": p, "reason": "UI parser unavailable"} for p in sources]
+        else:
+            data = subprocess.check_output(
+                ["node", str(analyzer / "ui.cjs")], input=json.dumps(sources).encode(), timeout=180
+            )
+            ui = json.loads(data)
+            for k in ("procedures", "bindings", "errors"):
+                facts[k].extend(ui[k])
+            facts.setdefault("trees", {}).update(ui["trees"])
+    return facts
 
 
 def imports(item):
@@ -247,6 +271,8 @@ def compile_module(files, descriptor, platform_graph=None, artifacts=None):
         "procedures": procs,
         "registrations": facts["bindings"],
         "parseErrors": facts["errors"],
+        "skipped": facts.get("skipped", []),
+        "languages": dict(Counter(p.get("language", "php") for p in procs.values())),
         "bindings": descriptor.get("hooks", []),
         "areas": dict(Counter(n["area"] for n in nodes.values())),
         "modes": dict(Counter(p["mode"] for p in procs.values())),

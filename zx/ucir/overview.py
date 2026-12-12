@@ -3,7 +3,7 @@
 from html import escape
 
 
-def render(results, issues):
+def render(results, issues, bundle=None):
     parts = [
         """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -29,9 +29,20 @@ Select an extension to inspect its surfaces, available targets and unresolved be
         ("Source files", sum(x["files"] for x in results)),
         ("Capabilities", sum(x["capabilities"] for x in results)),
         ("Procedures", sum(sum(x["procedures"].values()) for x in results)),
-        ("Rust entry points", sum(len(x.get("virtualized", {}).get("entries", [])) for x in results)),
+        ("Value programs", sum(len(x.get("virtualized", {}).get("entries", [])) for x in results)),
+        ("Hybrid methods", sum(len(x.get("virtualized", {}).get("hybrid", [])) for x in results)),
     ]
     parts.append("<section>" + "".join(f"<div><b>{v}</b>{k}</div>" for k, v in stats) + "</section>")
+    if bundle:
+        links = '<a href="bundle/shopware.zip">Shopware</a><a href="bundle/bundle.json">Settings and pins</a>'
+        if any("virtualized" in v for v in bundle["members"].values()):
+            links += '<a href="bundle/virtualized.zip">Rust variant</a>'
+        parts.append(f"<h2>Shared Shopware plugin · {escape(bundle['installRoot'])}</h2><p>{links}</p>")
+        parts.append(
+            "<p>"
+            + " · ".join(escape(k + " (" + v["configPrefix"] + ")") for k, v in bundle["members"].items())
+            + "</p>"
+        )
     if issues:
         parts.append("<h2>Failed inputs</h2>")
         for issue in issues:
@@ -39,7 +50,7 @@ Select an extension to inspect its surfaces, available targets and unresolved be
                 "<p>" + escape(issue["source"]) + " · " + escape(issue.get("error", "build failure")) + "</p>"
             )
     parts.append(
-        """<h2>Execution by extension</h2><p>Local procedures have a translated body. Linked procedures also need external calls. Host procedures retain their original implementation. Only selected public procedures have an automatic Rust entry point.</p><article>"""
+        """<h2>Execution by extension</h2><p>Local procedures have a translated body. Linked procedures also need external calls. Host procedures retain their original implementation. Value programs can return directly from Rust. In hybrid methods Rust controls branches and execution order while PHP retains service calls and objects. Counts describe generated code, not observed traffic.</p><article>"""
     )
     for row in results:
         ident = escape(row["id"])
@@ -66,7 +77,14 @@ Select an extension to inspect its surfaces, available targets and unresolved be
         )
         parts.append("<p>" + " · ".join(f"{escape(k)} ({v})" for k, v in sorted(row["areas"].items())) + "</p>")
         parts.append(
-            f"<p>{row['bindings']} platform bindings · {len(row.get('virtualized', {}).get('entries', []))} Rust entry points</p>"
+            f"<p>{row['bindings']} platform bindings · {len(row.get('virtualized', {}).get('entries', []))} value programs · "
+            f"{len(row.get('virtualized', {}).get('hybrid', []))} hybrid methods · "
+            f"{len(row.get('virtualized', {}).get('expressions', []))} embedded expressions</p>"
+        )
+        parts.append(
+            "<p>Procedures by language · "
+            + " · ".join(f"{escape(k)} ({v})" for k, v in row.get("languages", {}).items())
+            + "</p>"
         )
         notes = []
         for g in row["gaps"]:
@@ -94,6 +112,12 @@ Select an extension to inspect its surfaces, available targets and unresolved be
             links["Rust variant"] = "virtualized.zip"
         if row.get("hosted"):
             links.update({"Hosted app": "hosted/app.zip", "Worker": "hosted/host.zip"})
+            if row["hosted"].get("virtualized"):
+                links["Rust worker"] = "hosted/virtualized-host.zip"
+        if "inferred" in row:
+            links["Inference checks"] = "inference.json"
+            if row["inferred"]:
+                links["Inferred functions"] = "inferred.module.json"
         if "features" in row:
             links["Feature proposals"] = "features.json"
         parts.append("<p>" + "".join(f'<a href="{base}{v}">{k}</a>' for k, v in links.items()) + "</p></details>")
