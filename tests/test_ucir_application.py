@@ -173,3 +173,65 @@ class Application(unittest.TestCase):
                 convert.convert([a, b], root / "bad", routes=[provider, provider])
             with self.assertRaisesRegex(ValueError, "unresolved import"):
                 convert.convert([a, b], root / "missing", routes=[provider | {"import": "invented"}])
+
+    def test_fragment_in_shared_transaction(self):
+        catalog = json.loads((self.build / "catalog.json").read_bytes())
+        base = self.build / "extensions/SwagCompleteApp"
+        view = json.loads((base / "interface.json").read_bytes())
+        listing = next(f for f in view["templates"] if "brands.html.twig" in f["path"])
+        self.assertIn(listing["entry"], catalog["packages"]["SwagCompleteApp"]["exports"])
+        context = listing["sample"] | {"brands": [{"name": "Orchid"}, {"name": "Amber"}]}
+        frame = {"owner": "SwagCompleteApp", "entry": listing["entry"], "args": {"context": context}}
+        reply = self.dispatch(steps=[*self.tx["steps"], frame])
+        self.assertEqual(reply["status"], "committed")
+        rendered = json.dumps(reply["values"][-1])
+        self.assertIn("Unsere Marken", rendered)
+        self.assertLess(rendered.index("Orchid"), rendered.index("Amber"))
+        self.assertNotIn("href", rendered)
+
+    def test_components_and_callbacks_and_typed_receivers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            ui = root / "UI"
+            ui.mkdir()
+            (ui / "cart.vue").write_text("""
+            <template><div><p v-for="line in lines">{{line.name}}</p></div></template><script>
+            export default {data(){return {n:5}},computed:{total(){return this.n*2;}},
+               methods:{increment(){this.n++;},change(){this.increment();return this.total;}}}
+            </script>""")
+            (ui / "payment.php").write_text("""<?php class Payment {
+                function get($x){return $x?->getId();}
+                function is($x){return $x instanceof Payment;}
+                function name(){return __METHOD__;}
+            }""")
+            (ui / "entry.tsx").write_text("""
+            export function card(user){return <div><b>{user.name}</b></div>}
+            export function map(xs){let n=1; xs.forEach(x=>{const y=x*3; n+=y;});return n}
+            """)
+            out = root / "out"
+            convert.convert([ui], out)
+            cat = json.loads((out / "catalog.json").read_bytes())["packages"]["UI"]
+            entries = {p["name"]: k for k, p in cat["exports"].items()}
+
+            def step(name, **args):
+                return {"entry": entries[name], "owner": "UI", "args": args}
+
+            steps = [
+                step("change"),
+                step("change"),
+                step("map", xs=[2, 3]),
+                step("Payment::get", x=None),
+                step("Payment::is", x={"@classes": ["Payment"]}),
+                step("Payment::name"),
+                step("card", user={"name": "Test"}),
+                step("View::V0", context={"lines": [{"name": "Book"}]}),
+            ]
+            result = application.dispatch(out / "application.json", {"tenant": "demo", "steps": steps})
+            self.assertEqual(result["status"], "committed")
+            self.assertEqual(result["values"][:6], [12, 14, 16, None, True, "Payment::name"])
+            self.assertEqual(result["values"][6]["children"][0]["children"], ["Test"])
+            self.assertIn("Book", json.dumps(result["values"][7]))
+            pending = application.dispatch(
+                out / "application.json", {"tenant": "demo", "steps": [step("Payment::is", x={})]}
+            )
+            self.assertEqual(pending["call"]["symbol"], "instanceof:Payment")

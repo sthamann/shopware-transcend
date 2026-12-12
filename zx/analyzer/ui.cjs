@@ -11,7 +11,7 @@ function collection(n) {
   const prop = n.expression;
   const name = prop.name.text;
   const reduce = name === "reduce";
-  if (!["filter","map","some","every","reduce"].includes(name) ||
+  if (!["filter","map","some","every","reduce","forEach","findIndex"].includes(name) ||
       n.arguments.length !== (reduce ? 2 : 1) || !ts.isArrowFunction(n.arguments[0])) return null;
   const callback = n.arguments[0];
   if (ts.getCombinedModifierFlags(callback)&ts.ModifierFlags.Async ||
@@ -23,7 +23,19 @@ function collection(n) {
   let expression = callback.body;
   if (ts.isBlock(expression)) {
     if (expression.statements.length!==1 || !ts.isReturnStatement(expression.statements[0]) ||
-        !expression.statements[0].expression) unsupported(expression);
+        !expression.statements[0].expression) {
+      const locals=new Set();
+      function declarations(node){
+        if (ts.isFunctionLike(node))return;
+        if(ts.isVariableDeclaration(node)){
+          if(!ts.isIdentifier(node.name)||locals.has(node.name.text)||params.includes(node.name.text))unsupported(node);
+          locals.add(node.name.text);
+        }
+        ts.forEachChild(node,declarations);
+      }
+      declarations(expression);
+      return ["sequence",name,lower(prop.expression),params,["callback",[...locals],block(expression)],reduce?lower(n.arguments[1]):null];
+    }
     expression = expression.statements[0].expression;
   }
   return ["sequence",name,lower(prop.expression),params,lower(expression),reduce?lower(n.arguments[1]):null];
@@ -40,10 +52,45 @@ function unpack(name, value) {
     return unpack(e.name,["index",value,["literal",k]]);
   });
 }
+// Identify the source container, without constructing a Vue instance or running data().
+function receiver(n,span){
+  if(ts.isArrowFunction(n))return;
+  let obj=ts.isPropertyAssignment(n.parent)?n.parent.parent:n.parent;
+  if(ts.isClassLike(obj))return {key:"class@"+span(obj)[0],kind:"class"};
+  if(!ts.isObjectLiteralExpression(obj))return;
+  let kind="method";
+  if(ts.isPropertyAssignment(obj.parent)&&ts.isObjectLiteralExpression(obj.parent.parent)&&
+    ["methods","computed"].includes(obj.parent.name.getText())){
+    if(obj.parent.name.getText()==="computed")kind="computed";
+    obj=obj.parent.parent;
+  }
+  return {key:"object@"+span(obj)[0],kind};
+}
+
+function jsx(n){
+  if(ts.isJsxText(n))return ["literal",n.text];
+  if(ts.isJsxExpression(n))return n.expression?lower(n.expression):["literal",null];
+  const attributes=ts.isJsxElement(n)?n.openingElement:n;
+  const children=["list",(n.children||[]).map(jsx)];
+  if(ts.isJsxFragment(n))return children;
+  const props=attributes.attributes.properties.map(p=>{
+    if(!ts.isJsxAttribute(p)||!ts.isIdentifier(p.name))unsupported(p);
+    const val=p.initializer;
+    return [p.name.text,!val?["literal",true]:ts.isJsxExpression(val)?jsx(val):lower(val)];
+  });
+  const name=attributes.tagName.getText();
+  if(!/^[a-z][a-z0-9-]*$/.test(name))return ["import","js:component:"+name,[["object",props],children]];
+  return ["object",[["tag",["literal",name]],["props",["object",props]],["children",children]]];
+}
 function lower(n) {
+  if(project && (ts.isJsxElement(n)||ts.isJsxFragment(n)||ts.isJsxSelfClosingElement(n)))return jsx(n);
   if (project && ts.isTemplateExpression(n)) {
     return ["template",[["literal",n.head.text],...n.templateSpans.flatMap(x=>[lower(x.expression),["literal",x.literal.text]])]];
   }
+  if (project && ts.isNewExpression(n) && ts.isIdentifier(n.expression))
+    return ["import","js:new:"+n.expression.text,(n.arguments||[]).map(lower)];
+  if (project && ts.isPrefixUnaryExpression(n) && n.operator===ts.SyntaxKind.MinusToken)
+    return ["binary","-",["literal",0],lower(n.operand)];
   if (ts.isIdentifier(n)) return ["local", n.text];
   if (n.kind === ts.SyntaxKind.ThisKeyword) return ["local","this"];
   if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n))
@@ -84,6 +131,11 @@ function lower(n) {
 }
 function block(n) {
   if (ts.isBlock(n)) return n.statements.flatMap(block);
+  if (project && ts.isReturnStatement(n) && !n.expression) return [["return",["literal",null]]];
+  if (project && ts.isForOfStatement(n) && !n.awaitModifier && ts.isVariableDeclarationList(n.initializer) && n.initializer.declarations.length===1){
+    const it=n.initializer.declarations[0].name;
+    if(ts.isIdentifier(it))return [["each",it.text,lower(n.expression),block(n.statement)]];
+  }
   if (ts.isReturnStatement(n) && n.expression) return [["return",lower(n.expression)]];
   if (project && ts.isVariableStatement(n)) return n.declarationList.declarations.flatMap(d => {
     if (!d.initializer) unsupported(d);
@@ -110,6 +162,13 @@ function block(n) {
     }
     if (ts.isBinaryExpression(e) && e.operatorToken.kind===ts.SyntaxKind.EqualsToken && ts.isIdentifier(e.left))
       return [["set",e.left.text,lower(e.right)]];
+    if(project && (ts.isPostfixUnaryExpression(e)||ts.isPrefixUnaryExpression(e)) &&
+       [ts.SyntaxKind.PlusPlusToken,ts.SyntaxKind.MinusMinusToken].includes(e.operator)){
+       const val=["binary",e.operator===ts.SyntaxKind.PlusPlusToken?"+":"-",lower(e.operand),["literal",1]];
+       if(ts.isIdentifier(e.operand))return [["set",e.operand.text,val]];
+       if(ts.isPropertyAccessExpression(e.operand)&&e.operand.expression.kind===ts.SyntaxKind.ThisKeyword)
+          return [["eval",["write","this",[["literal",e.operand.name.text]],val]]];
+    }
     if (ts.isCallExpression(e)) return [["eval",lower(e)]];
   }
   unsupported(n);
@@ -169,6 +228,7 @@ function parse(path, code) {
           params:[],public:visible && !!name};
         try {
           if (n.asteriskToken || ts.getCombinedModifierFlags(n)&ts.ModifierFlags.Async) unsupported(n);
+          if(project)p.receiver=receiver(n,span);
           const prelude=[];
           for (const a of n.parameters) {
             if (project && !a.dotDotDotToken && !a.initializer && !ts.isIdentifier(a.name)) {

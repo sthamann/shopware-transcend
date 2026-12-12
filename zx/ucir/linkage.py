@@ -231,7 +231,7 @@ def project_ui(module, files, procs):
     pending = {}
     sources = {}
     for k, p in procs.items():
-        if p.get("language") != "javascript" or "body" in p:
+        if p.get("language") != "javascript":
             continue
         path = module["files"][p["file"]]["path"]
         pending[(path, tuple(p["range"]), p["symbol"])] = k
@@ -248,7 +248,11 @@ def project_ui(module, files, procs):
         k = pending.get((found["file"], tuple(found["range"]), found["symbol"]))
         if k is None:
             continue
-        p = dict(procs[k], body=found["body"], params=found["params"], projection="ui")
+        p = dict(procs[k])
+        if "body" not in p:
+            p.update(body=found["body"], params=found["params"], projection="ui")
+        if found.get("receiver"):
+            p["receiver"] = found["receiver"]
         p.pop("hostReason", None)
         procs[k] = p
 

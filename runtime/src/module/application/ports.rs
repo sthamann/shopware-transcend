@@ -23,6 +23,57 @@ impl Transaction<'_> {
     pub(super) fn port(&mut self, symbol: &str, args: &[V]) -> Result<Option<V>> {
         let setting = |key: &str| self.config.get(&self.owner)?.get(key).cloned();
         let data = match (symbol, args) {
+            (name, []) if name.starts_with("js:global:") || name.starts_with("constant:") => {
+                return Ok(setting("@bindings").and_then(|values| values.get(name).cloned()));
+            }
+            ("function:is_string", [v]) => json!(v.is_string()),
+            ("function:is_null", [v]) => json!(v.is_null()),
+            ("function:is_bool", [v]) => json!(v.is_boolean()),
+            ("function:is_int", [v]) => json!(v.is_i64()),
+            ("function:is_array", [v]) if !v.is_object() => json!(v.is_array()),
+            ("function:array_values", [V::Array(values)]) => json!(values),
+            ("function:array_keys", [V::Array(values)]) => {
+                json!((0..values.len()).collect::<Vec<_>>())
+            }
+            ("function:in_array", [needle, V::Array(values), V::Bool(true)])
+                if !needle.is_object() && !needle.is_array() =>
+            {
+                json!(values.contains(needle))
+            }
+            ("function:array_key_exists", [V::String(key), V::Object(values)]) => {
+                json!(values.contains_key(key))
+            }
+            ("function:str_starts_with", [V::String(s), V::String(part)]) => {
+                json!(s.starts_with(part))
+            }
+            ("function:str_ends_with", [V::String(s), V::String(part)]) => json!(s.ends_with(part)),
+            ("function:str_contains", [V::String(s), V::String(part)]) => json!(s.contains(part)),
+            ("js:method:includes", [V::String(s), V::String(part)]) => json!(s.contains(part)),
+            ("js:method:includes", [V::Array(values), needle])
+                if !needle.is_array() && !needle.is_object() =>
+            {
+                json!(values.contains(needle))
+            }
+            ("js:method:toUpperCase", [V::String(s)]) if s.is_ascii() => {
+                json!(s.to_ascii_uppercase())
+            }
+            ("js:method:toLowerCase", [V::String(s)]) if s.is_ascii() => {
+                json!(s.to_ascii_lowercase())
+            }
+            ("method:_get", [V::Object(values), V::String(key)]) if values.contains_key(key) => {
+                values[key].clone()
+            }
+            (name, [obj]) if name.starts_with("instanceof:") => {
+                if obj.is_null() || !obj.is_object() {
+                    json!(false)
+                } else if let Some(classes) = obj.get("@classes").and_then(V::as_array) {
+                    json!(classes.iter().any(|c| c
+                        .as_str()
+                        .is_some_and(|s| s.eq_ignore_ascii_case(&name[11..]))))
+                } else {
+                    return Ok(None);
+                }
+            }
             ("function:is_admin", []) => setting("@admin").unwrap_or(json!(false)),
             ("function:defined", [V::String(name)]) if name == "DOING_AJAX" => {
                 setting("@ajax").unwrap_or(json!(false))

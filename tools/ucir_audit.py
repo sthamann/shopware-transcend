@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from zx.ucir import convert, link, package, replay
 
 
-def audit(src):
+def audit(src, save=None, compare=None):
     """Report one independent distribution, including all failed and suspended frames."""
     with tempfile.TemporaryDirectory() as d:
         root = Path(d) / "out"
@@ -36,6 +36,24 @@ def audit(src):
             and not p["params"]
             and module["files"][p["file"]]["area"] not in ("tests", "dependencies")
         ]
+        keys = {}
+        for case in cases:
+            proc = module["procedures"][case["entry"]]
+            keys[case["entry"]] = package.sha(
+                package.encode([module["files"][proc["file"]]["path"], proc["range"], proc["symbol"]])
+            )
+        if len(set(keys.values())) != len(keys):
+            raise ValueError("ambiguous frame identity")
+        if save is not None:
+            save.mkdir(parents=True, exist_ok=True)
+            (save / (row["source"] + ".json")).write_bytes(package.encode(sorted(keys.values())))
+        previous = None
+        if compare is not None:
+            previous = set(json.loads((compare / (row["source"] + ".json")).read_bytes()))
+            if not previous.issubset(keys.values()):
+                raise ValueError("baseline frame is no longer available")
+        paired = collections.Counter()
+        misses = collections.Counter()
         outcomes = collections.Counter()
         state = collections.Counter()
         for start in range(0, len(cases), 32):
@@ -64,6 +82,10 @@ def audit(src):
             status = reply["status"]
             if status == "import" and reply["call"]["symbol"] == "receiver.field":
                 status = "needsField"
+            if status == "import":
+                misses[reply["call"]["symbol"]] += 1
+            if previous is not None and keys[case["entry"]] in previous:
+                paired[status] += 1
             actions[status] += 1
             if requirements[case["entry"]]["state"]:
                 transitions[status] += 1
@@ -73,6 +95,8 @@ def audit(src):
                 **{k: info[k] for k in ("exports", "events", "listeners", "services", "unresolved", "pin")},
                 "outcomes": dict(actions),
                 "receiverSubset": dict(transitions),
+                "topImports": misses.most_common(10),
+                **({"baselineFrames": dict(paired)} if previous is not None else {}),
             },
             "id": row["id"],
             "platform": row["platform"],
@@ -95,10 +119,15 @@ def audit(src):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", type=Path, nargs="+")
+    parser.add_argument("--save-frames", type=Path)
+    parser.add_argument("--compare-frames", type=Path)
+    args = parser.parse_args()
+    if args.save_frames and args.compare_frames:
+        parser.error("Choose either --save-frames or --compare-frames")
     failed = False
-    for path in parser.parse_args().paths:
+    for path in args.paths:
         try:
-            row = audit(path)
+            row = audit(path, args.save_frames, args.compare_frames)
             failed |= bool(row["syntaxErrors"] or row["skipped"])
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             row = {"id": path.name, "checkFailed": type(exc).__name__, "reason": str(exc)[:240]}

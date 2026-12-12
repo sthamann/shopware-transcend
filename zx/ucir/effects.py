@@ -126,6 +126,8 @@ def expr(n):
     c = n.get("children", {})
     if kind in ("Scalar_Int", "Scalar_Float", "Scalar_String", "InterpolatedStringPart"):
         return lit(c["value"])
+    if kind in ("Scalar_MagicConst_Method", "Scalar_MagicConst_Function", "Scalar_MagicConst_Class"):
+        return ["@magic", kind]
     if kind == "Expr_Variable":
         return ["local", variable(n)]
     if kind == "Expr_ConstFetch":
@@ -141,6 +143,19 @@ def expr(n):
         return ["index", expr(c["var"]), expr(c["dim"])]
     if kind == "Expr_PropertyFetch" and c["name"]["type"] == "Identifier":
         return ["index", expr(c["var"]), lit(identifier(c["name"]))]
+    if kind == "Expr_Instanceof" and c["class"]["type"] in ("Name", "Name_FullyQualified"):
+        label = identifier(c["class"])
+        if label.lower() not in ("self", "parent", "static"):
+            return ["import", "instanceof:" + label, [expr(c["expr"])]]
+    if kind in ("Expr_NullsafePropertyFetch", "Expr_NullsafeMethodCall") and c["name"]["type"] == "Identifier":
+        name = identifier(c["name"])
+        receiver = ["local", "@receiver"]
+        inner = (
+            ["import", "method:" + name, [receiver, *args(c)]]
+            if kind == "Expr_NullsafeMethodCall"
+            else ["index", receiver, lit(name)]
+        )
+        return ["if-present", expr(c["var"]), inner]
     if kind == "Expr_Assign":
         return assignment(c["var"], expr(c["expr"]))
     if kind.startswith("Expr_AssignOp_") and kind[14:] in OPERATORS:
@@ -278,6 +293,20 @@ def lower(node, proc):
         if constructor and a.get("flags"):
             body.append(["eval", ["write", "this", [lit(key)], ["local", key]]])
     body.extend(block(c))
+
+    def materialize(x):
+        if not isinstance(x, list):
+            return x
+        if len(x) == 2 and x[0] == "@magic":
+            owner, _, method = proc["symbol"].rpartition("::")
+            if x[1] == "Scalar_MagicConst_Class":
+                return lit(owner)
+            if owner and x[1] == "Scalar_MagicConst_Function":
+                return lit(method)
+            return lit(proc["symbol"])
+        return [materialize(y) for y in x]
+
+    body = materialize(body)
     if not body:
         raise Native("empty declaration")
     out = {**proc, "params": params, "body": body, "projection": "effects/1"}

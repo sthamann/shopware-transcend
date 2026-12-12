@@ -7,7 +7,10 @@ impl Frame<'_> {
     pub(super) fn sequence(&mut self, n: &V) -> Result<V> {
         let op = text(&n[1])?;
         ensure!(
-            matches!(op, "map" | "filter" | "some" | "every" | "reduce"),
+            matches!(
+                op,
+                "map" | "filter" | "some" | "every" | "reduce" | "forEach" | "findIndex"
+            ),
             "unknown sequence operation"
         );
         let elements = self.value(&n[2])?;
@@ -49,11 +52,14 @@ impl Frame<'_> {
                 "filter" if truth(&value, self.language) => results.push(item.clone()),
                 "some" if truth(&value, self.language) => return Ok(json!(true)),
                 "every" if !truth(&value, self.language) => return Ok(json!(false)),
+                "findIndex" if truth(&value, self.language) => return Ok(json!(index)),
                 "reduce" => acc = value,
                 _ => {}
             }
         }
         Ok(match op {
+            "forEach" => V::Null,
+            "findIndex" => json!(-1),
             "reduce" => acc,
             "some" => json!(false),
             "every" => json!(true),

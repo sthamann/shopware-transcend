@@ -195,9 +195,52 @@ def component(base, key):
     exported = {}
     links = []
 
+    # Component receivers are scoped by the source object, including Vue methods and computed fields.
+    members = defaultdict(list)
+    for k, p in procs.items():
+        if p.get("language") != "javascript" or not p.get("body"):
+            continue
+        spec = p.get("receiver")
+        if not spec:
+            continue
+        slot = p["file"] + "/" + spec["key"]
+        scopes[k] = slot
+        members[(slot, p["symbol"].split("::")[-1])].append(k)
+        if p["symbol"] == "data" and not p["params"] and len(p["body"]) == 1:
+            stmt = p["body"][0]
+            if stmt[0] == "return" and stmt[1][0] == "object":
+                for field, value in stmt[1][1]:
+                    if value[0] == "literal":
+                        initial.setdefault(slot, {})[field] = value[1]
+
+    def local_call(entry, label, params, computed):
+        src = scopes.get(entry)
+        matches = members.get((src, label), [])
+        if len(matches) == 1:
+            key = matches[0]
+            method = procs[key]
+            if (method["receiver"]["kind"] == "computed") == computed and len(method["params"]) == len(params):
+                links.append({"from": entry, "field": label, "to": key})
+                return ["call", key, True, rewrite(params, src, entry)]
+        return None
+
     def rewrite(x, scope, entry):
         if not isinstance(x, list):
             return x
+        if entry in scopes and procs[entry].get("language") == "javascript" and len(x) == 3:
+            if (
+                x[0] == "import"
+                and isinstance(x[1], str)
+                and x[1].startswith("js:method:")
+                and x[2][:1] == [["local", "this"]]
+            ):
+                call = local_call(entry, x[1][10:], x[2][1:], False)
+                if call:
+                    return call
+            if x[:2] == ["index", ["local", "this"]] and x[2][0] == "literal" and isinstance(x[2][1], str):
+                call = local_call(entry, x[2][1], [], True)
+                if call:
+                    return call
         if len(x) == 3 and x[0] == "import" and x[1].startswith("method:") and x[2]:
             obj = x[2][0]
             if (
@@ -220,7 +263,7 @@ def component(base, key):
         if "body" not in p:
             continue
         scope = p["symbol"].rpartition("::")[0]
-        if scope:
+        if scope and k not in scopes:
             scopes[k] = scope if p.get("language") != "javascript" else p["file"] + "/" + scope
         methods[k] = {n: p[n] for n in ("language", "public", "params", "signature") if n in p}
         methods[k]["body"] = rewrite(p["body"], scope, k)

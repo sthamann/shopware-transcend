@@ -208,6 +208,38 @@ impl Frame<'_> {
         let lang = self.language;
         let out = match text(&v[0])? {
             "sequence" => self.sequence(v)?,
+            "if-present" => {
+                let target = self.value(&v[1])?;
+                if target.is_null() {
+                    V::Null
+                } else {
+                    let old = self.vars.insert("@receiver".into(), target);
+                    let value = self.value(&v[2]);
+                    if let Some(previous) = old {
+                        self.vars.insert("@receiver".into(), previous);
+                    } else {
+                        self.vars.remove("@receiver");
+                    }
+                    value?
+                }
+            }
+            "callback" => {
+                let mut saved = Vec::new();
+                for name in list(&v[1])? {
+                    let key = text(name)?;
+                    ensure!(key != "this", "callback scope");
+                    saved.push((key, self.vars.remove(key)));
+                }
+                let result = self.block(list(&v[2])?);
+                for (key, old) in saved {
+                    if let Some(value) = old {
+                        self.vars.insert(key.into(), value);
+                    } else {
+                        self.vars.remove(key);
+                    }
+                }
+                result?.unwrap_or(V::Null)
+            }
             "template" => self.template(v)?,
             "write" => self.write(v)?,
             "cast" => effects::cast(text(&v[1])?, self.value(&v[2])?)?,

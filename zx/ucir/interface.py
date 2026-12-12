@@ -6,6 +6,7 @@ import re
 
 from .linkage import walk
 from .package import encode
+from .views import View, translations
 
 PRIVATE = re.compile(r"(?i)pass(word|wd)?|token|key|secret|auth|credential|signature|encrypt|certificat")
 
@@ -141,6 +142,8 @@ def build(module, artifacts, files, doc):
     events = []
     templates = []
     resources = []
+    renders = {}
+    snippets = translations(files)
 
     def field(origin, key, kind, label, default=None, options=None):
         if not isinstance(key, str) or not key or len(key) > 240 or key in fields:
@@ -164,7 +167,35 @@ def build(module, artifacts, files, doc):
         if n["area"] in ("assets", "translations") or path.endswith((".css", ".scss", ".less")):
             resources.append(fid)
         if path.endswith((".twig", ".html", ".phtml", ".vue")):
-            templates.append({"file": fid, "blocks": n.get("symbols", []), "references": n.get("references", [])})
+            view = {
+                "file": fid,
+                "path": path,
+                "blocks": n.get("symbols", []),
+                "references": n.get("references", []),
+            }
+            templates.append(view)
+            parser = View(snippets)
+            try:
+                code = parser.compile(path, files[path])
+            except (TypeError, ValueError, RecursionError, AssertionError):
+                view["status"] = "requires_host"
+            else:
+                entry = "V" + str(len(renders))
+                renders[entry] = {
+                    "symbol": "View::" + entry,
+                    "file": fid,
+                    "public": True,
+                    "params": ["context"],
+                    "body": [["return", code]],
+                }
+                view.update(
+                    status="fragment",
+                    entry=entry,
+                    sample=parser.sample,
+                    translations=parser.strings,
+                    omitted=sorted(parser.omitted),
+                    slots=parser.blocks,
+                )
         if "tree" in n and path.endswith(("manifest.xml", "admin-ui.xml", "config.xml", "menu.xml")):
             for node in xml_nodes(n["tree"]):
                 t = tag(node)
@@ -241,9 +272,12 @@ def build(module, artifacts, files, doc):
         "sourceDigest": module["sourceDigest"],
         "procedures": {event["entry"]: event_program(event) for event in events},
     }
+    program["procedures"].update(renders)
     return {"interface.json": encode(view), "interface.module.json": encode(program)}
 
 
 def counts(products):
     view = json.loads(products["interface.json"])
-    return {k: len(view[k]) for k in ("fields", "screens", "events", "templates", "resources")}
+    return {k: len(view[k]) for k in ("fields", "screens", "events", "templates", "resources")} | {
+        "fragments": sum("entry" in t for t in view["templates"])
+    }
