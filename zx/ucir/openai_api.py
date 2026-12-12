@@ -49,6 +49,12 @@ Use inspect for helper IDs in the provided catalogue when dependencies matter, t
 decisions for this entry or abstain and explain missing information. Do not guess missing settings.
 One predicate list is AND. Multiple decisions fire independently, not first-match: do not duplicate fees.
 Profile: nonempty customer cart in storefront, all shipping items present, EUR, integer cents per row.
+Source monetary literals in currency units must be multiplied by 100 for BOTH comparison values and fees.
+If money_flow is present it shows source control flow already normalized to cents. Never scale cents again.
+In money_flow, net is get_subtotal() excluding tax. tax is get_subtotal_tax(). net plus tax is gross.
+set assigns a local read by read. if contains the test then the true and false blocks. A return ends that path.
+A fee has its display handle, net cents expression and tax mode. Preserve the handle exactly in label.
+Derive predicates for paths that reach each effect. Negate guards of earlier returns when necessary.
 Each method has its own S0, S1 etc. setting values apply to this build, and supersede defaults.
 For an unavailable setting inspect related helpers. Request at most four new helpers per step.
 Use repeated inspect for further dependencies (eight methods total). gross = total of goods including tax, net = base subtotal without tax,

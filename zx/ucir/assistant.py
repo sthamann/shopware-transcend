@@ -89,6 +89,42 @@ def view(method, options):
     return {"body": body, "public_constants": facts}
 
 
+def money_view(method):
+    """Supply units and control flow without exposing strings or verifier outcomes."""
+    names = {}
+    handles = {v: k for k, v in (method["literals"] or {}).items() if re.fullmatch(r"S[0-9]+", k)}
+
+    def local(value):
+        return names.setdefault(value, f"V{len(names)}")
+
+    def expression(e):
+        op, *args = e
+        if op == "var":
+            return ["read", local(args[0])]
+        if op == "amount" and type(args[0]) is int:
+            return ["cents", args[0]]
+        if op not in ("net", "tax", "+", "-", "<", ">", "<=", ">=", "&&", "||", "not"):
+            raise ValueError("unrecognized operation")
+        return [op, *(expression(a) for a in args)]
+
+    def statements(block):
+        result = []
+        for op, *args in block:
+            if op == "set":
+                result.append(["set", local(args[0]), expression(args[1])])
+            elif op == "if":
+                result.append(["if", expression(args[0]), statements(args[1]), statements(args[2])])
+            elif op == "return":
+                result.append(["return"])
+            elif op == "fee" and args[0] in handles and args[2] in ("goods", "none"):
+                result.append(["fee", handles[args[0]], expression(args[1]), args[2]])
+            else:
+                raise ValueError("unrecognized statement")
+        return result
+
+    return statements(method["witness"])
+
+
 def inventory(files, descriptor, options, rows):
     ast = syntax(files, inspect=True)
     by_name = Counter(m["name"] for m in ast["methods"])
@@ -117,6 +153,11 @@ def inventory(files, descriptor, options, rows):
                 or ast["errors"]
             ):
                 m["witness"] = None
+        if m.get("witness") and place == "cart.totals" and descriptor["platform"] == "woocommerce":
+            try:
+                safe["money_flow"] = money_view(m)
+            except ValueError:
+                pass
         previous = [r for r in rows if location(r["evidence"]) == location(m)]
         key = f"M{idx}"
         methods[key] = {
@@ -205,7 +246,7 @@ def candidate(step, entry, owner, mid):
                 labels = entry["displays"].get(e["op"], set())
                 if len(labels) != 1:
                     raise ValueError("no unambiguous original label")
-                val = labels.pop()
+                val = next(iter(labels))
             elif re.fullmatch("S[0-9]+", val):
                 if e["op"] != "fee" or not re.search(r"->add_fee\(\s*'" + val + "'", entry["view"]["body"]):
                     raise ValueError("only a direct fee label handle or original is supported")
@@ -243,7 +284,7 @@ def payload(descriptor, entry, mid, methods, opened):
         "hook": entry["place"],
         "original_display_available_for": sorted(k for k, v in entry["displays"].items() if len(v) == 1),
         "date_keys": entry["fields"],
-        "profile": "gross EUR, before discounts, base currency EUR",
+        "profile": "EUR, before discounts. All monetary predicates and effects use integer cents.",
         "catalogue": {k: methods[k]["name"][:110] for k in ordered[:80]},
         "opened": {k: methods[k]["view"] for k in opened},
     }
@@ -338,6 +379,7 @@ def compile_entry(client, descriptor, methods, mid, examples, rounds):
             # Only local, static validation messages are suitable feedback.
             event["status"] = "invalid"
             record["outcome"] = "invalid"
+            record["reason"] = str(ex)[:160]
             hint = {"message": str(ex)[:160]}
     return event, []
 

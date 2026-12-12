@@ -151,6 +151,9 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(ai["usage"]["input_tokens"], 108)
         self.assertEqual(peer.requests[2]["repair"]["synthetic"]["net"], 4500)
         self.assertIn("M1", peer.requests[1]["opened"])
+        flow = peer.requests[0]["opened"]["M0"]["money_flow"]
+        self.assertEqual(flow[0], ["if", [">=", ["net"], ["cents", 4500]], [["return"]], []])
+        self.assertEqual(flow[1], ["fee", "S0", ["cents", 250], "goods"])
         for secret in ["Handling", "sensitive text", "SENTINEL_COMMENT", "password", "wc-guard.php", KEY]:
             self.assertNotIn(secret, json.dumps([peer.requests, preview["methods"]]))
         result = link.build([blob], "demo", "review", key)
