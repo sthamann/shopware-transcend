@@ -9,6 +9,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from . import link, linkage, package
+from .module import imports
 
 SCHEMA = "transcend.application/1"
 HERE = Path(__file__).parent
@@ -315,23 +316,48 @@ def assemble(root, rows, key, tenant, routes):
             events[listener.pop("event")].append(listener)
     if not isinstance(routes, list) or len(routes) > 2048:
         raise ValueError("invalid route set")
+    available = {}
     for route in routes:
-        if not isinstance(route, dict) or set(route) - {"owner", "event", "name", "inputs", "filter", "priority"}:
+        if not isinstance(route, dict) or not route:
             raise ValueError("invalid listener")
-        topic, owner, name = route.get("event"), route.get("owner"), route.get("name")
-        ids = [k for k, p in catalog.get(owner, {}).get("exports", {}).items() if p["name"] == name]
-        if not isinstance(topic, str) or not topic or len(ids) != 1:
+        service = "import" in route
+        keys = {"import", "provider"} if service else {"event", "filter", "priority"}
+        if set(route) - (keys | {"owner", "name", "inputs"}):
+            raise ValueError("invalid route keys")
+        owner, name = route.get("owner"), route.get("name")
+        target = route.get("provider") if service else owner
+        topic = route.get("import" if service else "event")
+        if not all(isinstance(s, str) and s for s in [owner, target, name, topic]) or owner not in packages:
+            raise ValueError("invalid route endpoint")
+        ids = [k for k, p in catalog.get(target, {}).get("exports", {}).items() if p["name"] == name]
+        if len(ids) != 1:
             raise ValueError("route requires a unique public executable method and event")
         entry = ids[0]
         inputs = route.get("inputs", [])
         if (
             not isinstance(inputs, list)
-            or len(inputs) != len(catalog[owner]["exports"][entry]["params"])
-            or any(not isinstance(x, str) or (x and not x.startswith("/")) for x in inputs)
-            or not isinstance(route.get("priority", 0), int)
+            or len(inputs) != len(catalog[target]["exports"][entry]["params"])
+            or any(
+                not isinstance(x, str)
+                or len(x) > 512
+                or (x and not x.startswith("/"))
+                or re.search("~(?![01])", x)
+                for x in inputs
+            )
+            or type(route.get("priority", 0)) is not int
             or not isinstance(route.get("filter", False), bool)
         ):
-            raise ValueError("map each argument to an event JSON pointer")
+            raise ValueError("map each argument to a JSON pointer")
+        if service:
+            if owner not in available:
+                available[owner] = set(imports(packages[owner]["module"]["procedures"]))
+            if topic.startswith("service:") or topic not in available[owner] or target == owner:
+                raise ValueError("expected an unresolved import and a different provider")
+            providers = packages[owner].setdefault("providers", {})
+            if topic in providers:
+                raise ValueError("ambiguous service route")
+            providers[topic] = {"owner": target, "entry": entry, "inputs": inputs}
+            continue
         events[topic].append(
             {
                 "owner": owner,
@@ -357,6 +383,8 @@ def assemble(root, rows, key, tenant, routes):
         "services": sum(len(c["links"]) for c in catalog.values()),
         "unresolved": sum(len(c["gaps"]) for c in catalog.values()),
     }
+    if providers_count := sum(len(p.get("providers", {})) for p in packages.values()):
+        summary["providers"] = providers_count
     registry = {**summary, "routes": routes, "bindings": events, "packages": catalog}
     return {
         "application.json": image,
@@ -424,10 +452,13 @@ def plugin(root, image, registry):
     for name in ("Dispatcher.php", "Client.php"):
         out["src/" + name] = (HERE / "shop" / name).read_bytes()
     out["src/Resources/application.json"] = image
+    # A provider needs an event grant in the shop, even when it is reached only by another owner.
+    providers = sorted({r["provider"] for r in registry["routes"] if "provider" in r})
     out["src/Resources/manifest.json"] = compact(
         {
             "tenant": registry["tenant"],
             "pin": registry["pin"],
+            **({"providers": providers} if providers else {}),
             "topics": {key: sorted({x["owner"] for x in group}) for key, group in registry["bindings"].items()},
         }
     )

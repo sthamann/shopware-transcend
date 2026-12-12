@@ -10,6 +10,7 @@ final class Dispatcher
     private readonly string $tenant;
     private readonly array $topics;
     private readonly array $policy;
+    private readonly array $providers;
     private ?\FFI $ffi = null;
 
     public function __construct()
@@ -19,6 +20,7 @@ final class Dispatcher
         $info = json_decode(file_get_contents(__DIR__.'/Resources/manifest.json'), true, flags: JSON_THROW_ON_ERROR);
         $this->tenant = $info['tenant'];
         $this->topics = $info['topics'];
+        $this->providers = $info['providers'] ?? [];
         $this->policy = json_decode(getenv('ZX_UCIR_GRANTS') ?: '{}', true, flags: JSON_THROW_ON_ERROR);
         if (!hash_equals($this->pin, $info['pin'])) throw new \RuntimeException('Application revision mismatch');
     }
@@ -40,6 +42,11 @@ final class Dispatcher
     {
         $owners = $this->owners($topic);
         if (!$owners) throw new \RuntimeException('Application event not granted');
+        foreach ($this->providers as $id) {
+            if (in_array($topic, $this->policy[$id]['events'] ?? [], true) && !in_array($id, $owners, true)) {
+                $owners[] = $id;
+            }
+        }
         $config = [];
         foreach ($owners as $id) $config[$id] = (object) ($this->policy[$id]['config'] ?? []);
         $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));

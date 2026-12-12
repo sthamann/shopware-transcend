@@ -40,7 +40,7 @@ def register(sub):
         "--host-stamp", type=int, help="reuse the hostStamp from release.json for reproducible hosted app versions"
     )
     p.add_argument("--host-base", help="also project plugins to apps and PHP hosts below this URL")
-    p.add_argument("--routes", type=Path, help="reviewed event bindings in JSON")
+    p.add_argument("--routes", type=Path, help="reviewed event and cross-package import bindings in JSON")
     p.add_argument("--tenant", default="demo")
     p.add_argument("--openai", action="store_true", help="map capabilities using filtered metadata")
     p.add_argument(

@@ -18,6 +18,14 @@ struct Package {
     scopes: BTreeMap<String, String>,
     initial: BTreeMap<String, Record>,
     defaults: BTreeMap<String, Record>,
+    #[serde(default)]
+    providers: BTreeMap<String, Provider>,
+}
+#[derive(Deserialize)]
+struct Provider {
+    owner: String,
+    entry: String,
+    inputs: Vec<String>,
 }
 #[derive(Deserialize)]
 struct Listener {
@@ -318,6 +326,34 @@ impl Host for Transaction<'_> {
         if let Some(value) = self.port(symbol, args)? {
             return Ok(value);
         }
+        // Bind only explicit unresolved imports. Never replace a VM instruction or a snapshot port.
+        if let Some(binding) = self.app.packages[&self.owner].providers.get(symbol) {
+            let provider = self
+                .app
+                .packages
+                .get(&binding.owner)
+                .context("missing provider")?;
+            let method = provider
+                .module
+                .procedures
+                .get(&binding.entry)
+                .context("missing provider method")?;
+            ensure!(
+                method.params.len() == binding.inputs.len(),
+                "provider arity"
+            );
+            let input = V::Array(args.to_vec());
+            self.charge(&input)?;
+            let mut named = Record::new();
+            for (name, pointer) in method.params.iter().zip(&binding.inputs) {
+                let arg = input
+                    .pointer(pointer)
+                    .context("missing provider argument")?;
+                self.charge(arg)?;
+                named.insert(name.clone(), arg.clone());
+            }
+            return self.invoke(&binding.owner, &binding.entry, named);
+        }
         let call = json!({"seq":self.calls-1,"owner":self.owner,"entry":self.entry,"symbol":symbol,"args":args});
         self.charge(&call)?;
         match self.answers.next() {
@@ -357,6 +393,30 @@ mod tests {
         Application::load(&serde_json::to_vec(&json!({"schema":"transcend.application/1","tenant":"lab","packages":{"A":pkg,"B":pkg},"events":{
           "add":[{"owner":"A","entry":"change","inputs":[""],"filter":true},{"owner":"B","entry":"change","inputs":[""],"filter":true}]
         }})).unwrap()).unwrap()
+    }
+    #[test]
+    fn explicit_import_provider_obeys_activation_and_preserves_receiver_ownership() {
+        let mut application = app();
+        application.packages.get_mut("A").unwrap().providers.insert(
+            "method:send".into(),
+            Provider {
+                owner: "B".into(),
+                entry: "change".into(),
+                inputs: vec!["/0/value".into()],
+            },
+        );
+        let mut request =
+            json!({"tenant":"lab","steps":[{"owner":"A","entry":"send","args":{"n":{"value":3}}}]});
+        let run = |r: &V| application.dispatch(&serde_json::to_vec(r).unwrap());
+        let reply = run(&request).unwrap();
+        assert_eq!(reply["values"], json!([4]));
+        assert_eq!(reply["state"]["B"]["Counter"]["n"], 4);
+        assert_eq!(reply["trace"][1]["owner"], "B");
+        request["active"] = json!(["A"]);
+        assert!(run(&request).is_err());
+        request["active"] = json!(["A", "B"]);
+        request["steps"][0]["args"]["n"] = json!({});
+        assert!(run(&request).is_err());
     }
     #[test]
     fn filter_pipeline_uses_isolated_state() {
