@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transcend · Portable application</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#14243a;background:#f4f6f9;font:16px/1.5 system-ui,sans-serif}
+header{background:#10233b;color:#f8fbff;padding:32px 5%}header b{color:#8ce5ce;letter-spacing:2px;font-size:13px}
+h1{font-size:clamp(28px,5vw,47px);line-height:1.15;letter-spacing:-.04em;margin:16px 0}
+main{width:min(1100px,90%);margin:32px auto;display:grid;grid-template-columns:1fr 1fr;gap:22px}
+section{min-width:0;background:white;border:1px solid #d5dfeb;border-radius:12px;padding:24px}
+select,input,button,textarea{width:100%;font:inherit;padding:12px;border:1px solid #9faec2;background:#fff;border-radius:7px;display:block}
+label{display:block;margin-bottom:16px;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+button{color:white;background:#154bc2;font-weight:650;cursor:pointer}h2{font-size:18px;margin-top:0}output{color:#09584a;font-size:24px;font-weight:650}
+.wide{grid-column:1/-1}#map{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+article{border-top:3px solid #158471;background:#f2f7f8;padding:14px;overflow-wrap:anywhere}
+article b,small{display:block}small,#coverage{color:#486076;font-size:14px;margin:6px 0 16px}
+#coverage{margin-bottom:0}#route{color:#184eb3;font-weight:600}#info{overflow-wrap:anywhere}
+@media(max-width:720px){main{grid-template-columns:1fr}}
+</style>
+<header><b>TRANSCEND / PORTABLE APP</b><h1>One app across hosts</h1><div id="info"></div></header>
+<main><section class="wide"><h2>Application map</h2><div id="map"></div><p id="coverage"></p></section>
+<section><form><label>Action<select id="action"></select></label><div id="fields"></div><small id="route"></small><button>Simulate</button></form>
+<p>No order is placed. Fee proposals are net amounts before the shop calculates tax.</p></section>
+<section aria-live="polite"><h2>Decision</h2><output id="summary">Waiting for input</output><pre></pre></section></main>
+<script nonce="__NONCE__">
+const pick = document.querySelector.bind(document), select=pick('#action'), fields=pick('#fields');
+let model;
+async function request(data) {
+ const result=await fetch('/preview',{method:'POST',headers:{'Content-Type':'application/json','X-Session':'__NONCE__'},body:JSON.stringify(data)});
+ const r=await result.json(); if(r.error) throw Error(r.error); return r;
+}
+function clear(){pick('pre').textContent='';pick('output').textContent='Waiting for input'}
+function error(e){clear();pick('output').textContent=e.message}
+function render(){
+ clear();fields.replaceChildren();
+ const schema=model.actions[select.value];
+ const cap=model.graph.capabilities[select.value];
+ pick('#route').textContent=[cap.mode,...cap.events,cap.stateful?'State preview':'Read only'].join(' · ');
+ for(const [key,f] of Object.entries(schema.properties)){
+  const label=document.createElement('label');label.textContent=key;
+  const input=document.createElement(['object','array'].includes(f.type)?'textarea':'input');
+  input.name=key;input.required=schema.required.includes(key);
+  if(f.type==='boolean'){input.type='checkbox';input.required=false}
+  if(f.type==='integer') input.type='number';
+  if(f.format==='date') input.type='date';
+  label.append(input);fields.append(label);
+ }
+}
+select.onchange=render;fields.oninput=clear;
+pick('form').onsubmit=async e=>{
+ e.preventDefault();clear();const args=Object.create(null),action=select.value;
+ try{
+ for(const input of fields.querySelectorAll('input,textarea')){
+   if(input.type==='checkbox')args[input.name]=input.checked;
+   else if(input.value!==''||input.required)args[input.name]=input.type==='number'||input.tagName==='TEXTAREA'?JSON.parse(input.value):input.value;
+ }
+ const r=await request({action,args});
+ if(action!==select.value)return;
+ pick('pre').textContent=JSON.stringify(r,null,2);
+ pick('output').textContent=action!=='preview_checkout'?'Simulation complete':r.value.accepted?
+ 'Net fee '+new Intl.NumberFormat('en',{style:'currency',currency:'EUR'}).format(r.value.fees.reduce((s,f)=>s+f.net,0)/100):'Checkout blocked';
+ }catch(e){error(e)}
+};
+request({}).then(r=>{model=r;pick('#info').textContent=[r.tenant,r.subject,r.cartRevision||r.scope,r.binding.slice(0,12)].join(' · ');
+ for(const [owner,p] of Object.entries(r.graph.packages)){
+    const card=document.createElement('article');
+    for(const [tag,text] of [['b',owner],['small',p.platform],[ 'div',p.events.length+' events · '+p.gaps+' gaps']]){
+       const node=document.createElement(tag);node.textContent=text;card.append(node)
+    }
+    pick('#map').append(card)
+ }
+ pick('#coverage').textContent=[Object.keys(r.actions).length+' approved previews',r.graph.unselectedEvents.length+' unselected events',
+    r.graph.declarations.length+' blocked declarations',r.graph.specialization?'Verified on recorded cases · '+r.graph.specialization.symbol:''].filter(Boolean).join(' · ');
+ for(const action of Object.keys(r.actions))select.add(new Option(action,action));render()}).catch(error)
+</script></html>

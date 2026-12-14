@@ -1,0 +1,8 @@
+{
+  "tenant": "demo", "subject": "editor",
+  "grants": {"Documents":{"events":["document.publish.check"]}},
+  "context": {"quota": 50},
+  "actions": {
+    "can_publish": {"event":"document.publish.check","inputs":{"pages":"integer","reviewed":"boolean"},"context":["quota"],"output":"boolean"}
+  }
+}

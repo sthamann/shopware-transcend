@@ -30,7 +30,16 @@ final class Fields
             return;
         }
         $set = $fields[0]['set'];
-        $id = $sets->searchIds((new Criteria())->addFilter(new EqualsFilter('name', $set)), $context)->firstId() ?? Uuid::randomHex();
+        $criteria = (new Criteria())->addFilter(new EqualsFilter('name', $set))->addAssociation('relations');
+        $existing = $sets->search($criteria, $context)->first();
+        $id = $existing?->getId() ?? Uuid::randomHex();
+        $relation = ['entityName' => 'order'];
+        foreach ($existing?->getRelations() ?? [] as $item) {
+            if ($item->getEntityName() === 'order') {
+                $relation['id'] = $item->getId();
+                break;
+            }
+        }
         $known = [];
         foreach ($customFields->search((new Criteria())->addFilter(new EqualsAnyFilter('name', array_column($fields, 'name'))), $context) as $field) {
             $known[$field->getName()] = $field->getId();
@@ -44,7 +53,7 @@ final class Fields
                 'config' => $config + ['label' => ['en-GB' => $label], 'customFieldPosition' => $i + 1, 'componentName' => 'sw-field']];
         }
         $sets->upsert([['id' => $id, 'name' => $set, 'config' => ['label' => ['en-GB' => 'Checkout', 'de-DE' => 'Checkout']],
-            'relations' => [['entityName' => 'order']], 'customFields' => $rows]], $context);
+            'relations' => [$relation], 'customFields' => $rows]], $context);
     }
 
     /** checkout.fields of an order: its custom fields zx_checkout_<plugin>__<key> (and an object zx_checkout). */

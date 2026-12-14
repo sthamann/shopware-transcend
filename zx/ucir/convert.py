@@ -522,6 +522,8 @@ def convert(
             products, assembled = application.assemble(
                 stage, results, key, tenant, [] if routes is None else routes
             )
+            from ..apps import catalog
+            products["profile.json"] = catalog.project(stage, results, key, products)
             output(stage, products)
         output(stage, {"index.html": overview.render(results, issues, bundle)})
         index = {

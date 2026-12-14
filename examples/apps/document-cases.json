@@ -1,0 +1,7 @@
+[
+  {"action":"can_publish","args":{"pages":1,"reviewed":true},"expected":{"value":true,"state":{},"effects":[]}},
+  {"action":"can_publish","args":{"pages":0,"reviewed":true},"expected":{"value":false,"state":{},"effects":[]}},
+  {"action":"can_publish","args":{"pages":50,"reviewed":true},"expected":{"value":true,"state":{},"effects":[]}},
+  {"action":"can_publish","args":{"pages":51,"reviewed":true},"expected":{"value":false,"state":{},"effects":[]}},
+  {"action":"can_publish","args":{"pages":3,"reviewed":false},"expected":{"value":false,"state":{},"effects":[]}}
+]

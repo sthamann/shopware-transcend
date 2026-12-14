@@ -115,7 +115,12 @@ final class Processor implements CartProcessorInterface, EventSubscriberInterfac
         $posted = $request?->getPayload()->all('ucir') ?? [];
         $checkout = ['today' => (new \DateTimeImmutable('today', new \DateTimeZone('UTC')))->format('Y-m-d'), 'fields' => (object) $posted];
         $cart = $event->getCart();
-        $result = $this->client->decide($this->snapshot($cart, $event->getSalesChannelContext()), $checkout);
+        try {
+            $result = $this->client->decide($this->snapshot($cart, $event->getSalesChannelContext()), $checkout);
+        } catch (\UnexpectedValueException $error) {
+            throw new \Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException(
+                'Check your checkout fields and delivery date.', $error);
+        }
         $expected = [];
         foreach ($this->pricedLines($cart, $event->getSalesChannelContext(), $result) as $line) {
             $expected[] = $this->fingerprint($line);

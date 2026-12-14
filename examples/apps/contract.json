@@ -1,0 +1,8 @@
+{
+  "schema": "transcend.contract/1",
+  "actions": {
+    "can_publish": {"inputs":{"pages":"integer","reviewed":"boolean"},"output":"boolean","events":["document.publish.check"],"stateful":false},
+    "storage_cost": {"inputs":{"pages":"integer"},"output":"integer","events":["document.storage"],"stateful":false},
+    "toggle_follow": {"inputs":{},"output":"boolean","events":["ui.SwagCompleteApp.E0"],"stateful":true}
+  }
+}

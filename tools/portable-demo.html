@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>Transcend · Eine App, mehrere Laufzeiten</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f4ef;color:#122f32;font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1070px;margin:auto;padding:36px 5%}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:44px}header b,small{font:600 12px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.1em}header b{letter-spacing:.16em;font-size:15px}header span{font-size:13px;border:1px solid #9db8a8;border-radius:20px;padding:6px 12px}
+h1{font-size:clamp(35px,5vw,62px);letter-spacing:-.055em;line-height:1.04;margin:16px 0}p{color:#486160;margin:12px 0 24px;max-width:720px}
+section{display:grid;grid-template-columns:1fr 1fr;border-radius:20px;overflow:hidden;background:white;margin:32px 0;border:1px solid #dce5dd}
+article,aside{padding:30px;min-width:0}aside{background:#123d3c;color:#fff;display:flex;flex-direction:column;justify-content:space-between}aside small{color:#a1e4be}aside p{color:#d8e6e1;margin:6px 0 20px;font-size:14px}output{display:block;font-weight:600;letter-spacing:-.04em;font-size:clamp(23px,3vw,34px);line-height:1.2;margin:8px 0}label{display:block;margin:20px 0 8px}input{accent-color:#14785a}input[type=range]{width:100%;margin:12px 0}input[type=checkbox]{width:18px;height:18px;vertical-align:-3px;margin:0 10px 0 0}
+button{color:#104943;background:#e6f4ea;padding:9px 14px;border:0;border-radius:7px;cursor:pointer;font:inherit;font-weight:600;margin-right:6px}button:hover,button:focus{background:#b3e8c3}h2{font-size:24px;letter-spacing:-.04em;margin:28px 0 6px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:10px 8px;border-bottom:1px solid #cad7cf}th:first-child,td:first-child{text-align:left}th{font-size:13px}td:last-child{color:#12684f;font-weight:600}
+details{margin-top:24px}summary{cursor:pointer}pre{padding:18px;border-radius:12px;background:white;white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto}footer{margin-top:26px;font:12px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;color:#536c68}
+@media(max-width:670px){section{grid-template-columns:1fr}article,aside{padding:22px}header{margin-bottom:26px}header b{font-size:12px}th,td{padding:9px 4px}}
+</style>
+<main>
+<header><b>Transcend / 01</b><span>● Lokal im Browser</span></header>
+<small>Ausführbares App Format · Entwurf 1</small>
+<h1>Eine App, mehrere Laufzeiten.</h1>
+<p>Eine Regel aus TypeScript entscheidet über die Freigabe. PHP berechnet die Kosten und ruft dabei einen Dienst auf. Der Browser führt beide Funktionen aus dem kompilierten Paket aus. Für den Dienst verwendet er eine aus Beispielen gelernte Formel.</p>
+<section><article>
+<small>01 &nbsp; Dokument bearbeiten</small>
+<label for="pages">Umfang &nbsp; <b id="count"></b></label>
+<input type="range" min="0" max="200" value="10" id="pages">
+<div><button>10</button><button>50</button><button>51</button><button>200</button></div>
+<label><input type="checkbox" id="reviewed" checked>Inhalt geprüft</label>
+<p>Die Organisation erlaubt bis zu 50 Seiten. Der Benutzer kann diese Vorgabe im Formular nicht ändern.</p>
+</article><aside aria-live="polite">
+<div><small>02 &nbsp; TypeScript aus dem Paket</small><output id="decision"></output><p id="reason"></p></div>
+<div><small>03 &nbsp; PHP mit lokaler Formel</small><output id="cost"></output><p>Recheneinheiten für die Speicherung. Es wird nichts gebucht.</p></div>
+</aside></section>
+<h2>Was wurde tatsächlich verglichen?</h2>
+<p>Vier Aufzeichnungen dienten zum Lernen, zwei weitere blieben bis zur Prüfung verborgen. Die Tabelle zeigt vier zusätzliche Messungen. Die letzte Spalte berechnet der Browser bei jedem Öffnen neu.</p>
+<table><thead><tr><th>Seiten</th><th>PHP Original</th><th>Rust</th><th>Browser</th></tr></thead><tbody></tbody></table>
+<h2>Wie weit trägt das?</h2>
+<p>Das Paket enthält fünf Module. Diese Ansicht lädt ausschließlich den Abschnitt für Dokumente. Die beiden Funktionen brauchen hier weder Shopware noch Rust. Die Ausführung im Browser ist auf reine Ausdrücke mit einfachen Werten beschränkt.</p>
+<details><summary>Kompilierten Programmcode ansehen</summary><pre></pre></details>
+<footer id="hash"></footer>
+</main>
+<script>
+/*CORE*/
+const data=/*PAYLOAD*/;
+const get=s=>document.querySelector(s);
+const calc=(event,payload)=>evaluate(data.image,'Documents',event,payload);
+const cost=n=>calc('document.storage',{pages:n});
+function update(){
+ const pages=Number(get('#pages').value),reviewed=get('#reviewed').checked;
+ const result=calc('document.publish.check',{pages,reviewed,quota:data.quota});
+ get('#count').textContent=pages+' Seiten';
+ get('#decision').textContent=result?'Freigabe möglich':'Freigabe gesperrt';
+ get('#reason').textContent=result?'Beide Bedingungen sind erfüllt.':!reviewed?'Die Prüfung fehlt.':pages===0?'Das Dokument ist leer.':'Das Dokument überschreitet das Seitenlimit.';
+ get('#cost').textContent=cost(pages)+' Einheiten';
+}
+for(const button of document.querySelectorAll('button'))button.onclick=()=>{get('#pages').value=button.textContent;update()};
+get('#reviewed').oninput=get('#pages').oninput=update;
+for(const row of data.cases){
+ const tr=get('tbody').insertRow();
+ for(const v of [row.pages,row.original,row.rust,cost(row.pages)])tr.insertCell().textContent=v
+}
+get('#hash').textContent='local.tapp · SHA256 '+data.digest;
+get('pre').textContent=JSON.stringify(data.image,null,2);update()
+</script></html>

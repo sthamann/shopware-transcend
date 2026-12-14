@@ -1,0 +1,47 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Transcend portable application manifest v1",
+  "type":"object",
+  "additionalProperties":false,
+  "required":["schema","release","contract","sources","profile","files"],
+  "properties":{
+    "schema":{"const":"transcend.app/1"},
+    "release":{"$ref":"#/$defs/digest"},
+    "profile":{"const":"profile.json"},
+    "sources":{"type":"boolean"},
+    "files":{
+      "type":"object",
+      "required":["profile.json","application.json","catalog.json","ZxApplication.zip"],
+      "additionalProperties":{"$ref":"#/$defs/digest"},
+      "propertyNames":{"pattern":"^(?!/)(?!.*[.][.]/)(?!app[.]json$)[a-zA-Z0-9_./-]+$"}
+    },
+    "contract":{
+      "type":"object",
+      "additionalProperties":false,
+      "required":["schema","actions"],
+      "properties":{
+        "schema":{"const":"transcend.contract/1"},
+        "actions":{
+          "type":"object",
+          "propertyNames":{"$ref":"#/$defs/name"},
+          "additionalProperties":{
+            "type":"object",
+            "required":["events","inputs","output","stateful"],
+            "additionalProperties":false,
+            "properties":{
+              "events":{"type":"array","items":{"type":"string"}},
+              "inputs":{"type":"object","propertyNames":{"$ref":"#/$defs/name"},"additionalProperties":{"$ref":"#/$defs/type"}},
+              "output":{"$ref":"#/$defs/type"},
+              "stateful":{"type":"boolean"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs":{
+    "name":{"type":"string","pattern":"^[a-zA-Z][a-zA-Z0-9._-]{0,62}$"},
+    "type":{"enum":["integer","boolean","string","object","array","date"]},
+    "digest":{"type":"string","pattern":"^[0-9a-f]{64}$"}
+  }
+}

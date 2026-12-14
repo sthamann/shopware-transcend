@@ -38,14 +38,27 @@ final class Client
         if ($checkout && $this->dispatcher->owners('checkout.order.before')) {
             $reply = $this->dispatcher->event('checkout.order.before',
                 ['quote'=>$checkout['fields'], 'order'=>(object)[], 'items'=>array_values($items)]);
+            if ($reply->status === 'raised' && ($reply->error->type ?? '') === 'Magento\\Framework\\Exception\\LocalizedException') {
+                throw new \UnexpectedValueException('Check your checkout fields and delivery date.');
+            }
             if ($reply->status !== 'committed') throw new \RuntimeException('Incomplete checkout event');
+            $seen = [];
+            $submitted = (array) $checkout['fields'];
             foreach ($reply->effects as $effect) {
                 $field = $effect->data;
                 $allowed = $this->dispatcher->grant($effect->owner)['dateFields'] ?? [];
                 if ($effect->kind !== 'record.set' || !in_array($field->key, $allowed, true)
                     || !preg_match('/^[a-z][a-z0-9_]{0,47}$/D', $field->key)
-                    || array_key_exists($field->key, $result['order_fields'])
-                    || !is_string($field->value) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $field->value)
+                    || isset($seen[$field->key]) || !is_string($field->value)) {
+                    throw new \RuntimeException('Unapproved field');
+                }
+                $seen[$field->key] = true;
+                // For new orders only. An absent optional input must not write an empty date.
+                if ($field->value === '' && $this->dispatcher->optionalDate($effect->owner, $field->key)
+                    && (!array_key_exists($field->key, $submitted) || $submitted[$field->key] === '')) {
+                    continue;
+                }
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $field->value)
                     || !checkdate((int)substr($field->value,5,2), (int)substr($field->value,8,2), (int)substr($field->value,0,4))) {
                     throw new \RuntimeException('Unapproved field');
                 }

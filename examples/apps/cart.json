@@ -1,0 +1,14 @@
+{
+  "tenant": "demo",
+  "currency": "EUR",
+  "revision": "cart-1",
+  "items": [
+    {
+      "id": "product1",
+      "net": 3000,
+      "gross": 3570,
+      "qty": 1,
+      "topseller": false
+    }
+  ]
+}

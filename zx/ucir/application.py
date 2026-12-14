@@ -501,6 +501,12 @@ def plugin(root, image, registry):
         {
             "tenant": registry["tenant"],
             "pin": registry["pin"],
+            "adapterFiles": {name: package.sha(data) for name, data in out.items()
+                             if name != "src/Resources/application.json"},
+            "optionalDates": [
+                [r["owner"], r["emit"]["key"]] for r in rules
+                if r["emit"]["op"] == "date" and r["emit"].get("required") is False
+            ],
             **({"providers": providers} if providers else {}),
             "topics": {key: sorted({x["owner"] for x in group}) for key, group in registry["bindings"].items()},
         }

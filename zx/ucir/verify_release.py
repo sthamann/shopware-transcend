@@ -38,7 +38,7 @@ def rebind(directory, root, modules, hosted=False):
         raise ValueError("generated archive binding mismatch")
 
 
-def verify(directory, pin=None, key=None):
+def verify(directory, pin=None, key=None, *, portable=False):
     raw = (directory / "release.json").read_bytes()
     if pin and pin != sha(raw):
         raise ValueError("wrong release digest")
@@ -115,7 +115,7 @@ def verify(directory, pin=None, key=None):
         counts["schemaErrors"] += sum(
             len(x.get("schemas", {}).get("errors", [])) for x in (r, r.get("hosted", {}))
         )
-        if r["target"] == "unresolved" or r.get("hostFailed") or r["parseErrors"]:
+        if (r["target"] == "unresolved" and not portable) or r.get("hostFailed") or r["parseErrors"]:
             counts["failures"] += 1
         if r["target"] in ("app", "plugin"):
             native = package.archive((base / "shopware.zip").read_bytes())
@@ -126,6 +126,9 @@ def verify(directory, pin=None, key=None):
         products, summary = application.assemble(
             directory, index["extensions"], key, catalog["tenant"], catalog["routes"]
         )
+        if "profile.json" in index["files"]:
+            from ..apps import catalog as profiles
+            products["profile.json"] = profiles.project(directory, index["extensions"], key, products)
         if summary != index["application"] or any(
             (directory / k).read_bytes() != data for k, data in products.items()
         ):
@@ -142,7 +145,10 @@ def verify(directory, pin=None, key=None):
         members = [(modules[k], v["virtualized"]) for k, v in bundle["members"].items() if "virtualized" in v]
         if members:
             rebind(folder, bundle["installRoot"], members)
-    for path in sorted(directory.rglob("*.zip")):
+    # The portable artifact ships only the generated adapter. Original distributions,
+    # including PHPStan stubs, stay inert inside optional source capsules.
+    archives = [directory / "ZxApplication.zip"] if portable else sorted(directory.rglob("*.zip"))
+    for path in archives:
         members = package.archive(path.read_bytes())
         counts["archives"] += 1
         for member, data in members.items():

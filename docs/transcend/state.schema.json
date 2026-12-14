@@ -1,0 +1,23 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Transcend portable state v1",
+  "type":"object",
+  "additionalProperties":false,
+  "required":["schema","tenant","subject","application","epoch","objects"],
+  "properties":{
+    "schema":{"const":"transcend.state/1"},
+    "tenant":{"type":"string"},
+    "subject":{"type":"string"},
+    "application":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+    "epoch":{"type":"integer","minimum":1},
+    "objects":{"type":"array","items":{
+      "type":"object","additionalProperties":false,
+      "required":["scope","version","state"],
+      "properties":{
+        "scope":{"type":"string","pattern":"^[a-zA-Z][a-zA-Z0-9._-]{0,62}$"},
+        "version":{"type":"integer","minimum":1},
+        "state":{"type":"object"}
+      }
+    }}
+  }
+}

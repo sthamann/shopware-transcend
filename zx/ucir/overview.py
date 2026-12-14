@@ -22,7 +22,7 @@ details small{display:block}details p{margin:14px 0 0}a{margin-right:18px}i{font
 li{margin:5px 0}footer{margin-top:24px;color:#526373;font-size:14px}
 @media(max-width:760px){summary{grid-template-columns:repeat(4,1fr)}strong,summary em{grid-column:span 4}details{padding:14px}}
 </style><header><p>TRANSCEND &nbsp; / &nbsp; UCIR</p><h1>Extension conversion</h1>
-Select an extension to inspect its surfaces, available targets and unresolved behavior.</header>"""
+Select an extension to inspect its surfaces, available targets and unresolved behavior. <a href="profile.json">Open the application profile</a></header>"""
     ]
     stats = [
         ("Extensions", len(results)),

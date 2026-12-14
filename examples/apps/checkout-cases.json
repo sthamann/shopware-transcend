@@ -1,0 +1,6 @@
+[
+  {"action":"preview_checkout","args":{},"cart":{"tenant":"demo","currency":"EUR","revision":"cart-1","items":[{"id":"product1","net":3000,"gross":3570,"qty":1,"topseller":false}]},"expected":{"value":{"accepted":true,"fees":[{"id":"guarded-fee.P0.0","op":"fee","label":"Handling","net":250,"tax":"goods"}],"fields":{}},"effects":[],"state":{}}},
+  {"action":"preview_checkout","args":{"acme_delivery_date":"2099-12-19"},"cart":{"tenant":"demo","currency":"EUR","revision":"cart-1","items":[{"id":"product1","net":3000,"gross":3570,"qty":1,"topseller":false}]},"expected":{"value":{"accepted":true,"fees":[{"id":"guarded-fee.P0.0","op":"fee","label":"Handling","net":250,"tax":"goods"}],"fields":{"acme_delivery_date":"2099-12-19"}},"effects":[],"state":{}}},
+  {"action":"preview_checkout","args":{},"cart":{"tenant":"demo","currency":"EUR","revision":"cart-1","items":[{"id":"product1","net":4499,"gross":5354,"qty":1,"topseller":false}]},"expected":{"value":{"accepted":true,"fees":[{"id":"guarded-fee.P0.0","op":"fee","label":"Handling","net":250,"tax":"goods"}],"fields":{}},"effects":[],"state":{}}},
+  {"action":"preview_checkout","args":{},"cart":{"tenant":"demo","currency":"EUR","revision":"cart-1","items":[{"id":"product1","net":4500,"gross":5355,"qty":1,"topseller":false}]},"expected":{"value":{"accepted":true,"fees":[],"fields":{}},"effects":[],"state":{}}}
+]

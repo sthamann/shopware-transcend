@@ -18,6 +18,7 @@ def register(sub):
     p.add_argument("release", type=Path)
     p.add_argument("recordings", type=Path)
     p.add_argument("--sha256", required=True)
+    p.add_argument("--offline", action="store_true", help="try a local integer affine expression without network access")
     p.add_argument("--ai-model", default=os.getenv("ZX_OPENAI_MODEL", DEFAULT_MODEL))
     p.add_argument("-o", "--out", required=True, type=Path)
     p.set_defaults(fn=command)
@@ -137,7 +138,10 @@ def command(args):
         if args.out.exists():
             raise ValueError("use a new output directory")
         recordings = json.loads(args.recordings.read_bytes())
-        report, artifacts = specialize(args.release, args.sha256, recordings, Responses(key, args.ai_model, 3))
+        from ..apps.offline import Affine
+
+        client = Affine() if args.offline else Responses(key, args.ai_model, 3)
+        report, artifacts = specialize(args.release, args.sha256, recordings, client)
         print(package.encode(report).decode())
         if not artifacts:
             return 2

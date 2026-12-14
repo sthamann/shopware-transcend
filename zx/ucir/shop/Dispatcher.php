@@ -9,6 +9,7 @@ final class Dispatcher
     private readonly string $pin;
     private readonly string $tenant;
     private readonly array $topics;
+    private readonly array $optionalDates;
     private readonly array $policy;
     private readonly array $providers;
     private ?\FFI $ffi = null;
@@ -20,8 +21,26 @@ final class Dispatcher
         $info = json_decode(file_get_contents(__DIR__.'/Resources/manifest.json'), true, flags: JSON_THROW_ON_ERROR);
         $this->tenant = $info['tenant'];
         $this->topics = $info['topics'];
+        $this->optionalDates = $info['optionalDates'] ?? [];
         $this->providers = $info['providers'] ?? [];
-        $this->policy = json_decode(getenv('ZX_UCIR_GRANTS') ?: '{}', true, flags: JSON_THROW_ON_ERROR);
+        $grants = getenv('ZX_UCIR_GRANTS') ?: '{}';
+        $this->policy = json_decode($grants, true, flags: JSON_THROW_ON_ERROR);
+        // Existing installs can keep the image pin during migration. Profile installs also bind
+        // adapter code, manifest, native runtime and exact grants with an operator supplied pin.
+        $expected = getenv('ZX_UCIR_EXECUTION');
+        if ($expected !== false) {
+            $library = getenv('ZX_UCIR_LIB');
+            if (!$library || !is_file($library)) throw new \RuntimeException('Missing runtime');
+            $binding = implode("\n", ['transcend.execution/1', $this->pin, hash_file('sha256', __FILE__),
+                hash_file('sha256', __DIR__.'/Client.php'), hash_file('sha256', __DIR__.'/Resources/manifest.json'),
+                hash_file('sha256', $library), hash('sha256', $grants)]);
+            if (!hash_equals($expected, hash('sha256', $binding))) throw new \RuntimeException('Execution binding changed');
+            foreach ($info['adapterFiles'] ?? [] as $name=>$digest) {
+                if (!hash_equals($digest, hash_file('sha256', dirname(__DIR__).'/'.$name))) {
+                    throw new \RuntimeException('Adapter file changed');
+                }
+            }
+        }
         if (!hash_equals($this->pin, $info['pin'])) throw new \RuntimeException('Application revision mismatch');
     }
 
@@ -29,6 +48,11 @@ final class Dispatcher
     {
         return array_values(array_filter($this->topics[$topic] ?? [], fn ($id) =>
             in_array($topic, $this->policy[$id]['events'] ?? [], true)));
+    }
+
+    public function optionalDate(string $owner, string $key): bool
+    {
+        return in_array([$owner, $key], $this->optionalDates, true);
     }
 
     public function grant(string $owner): array

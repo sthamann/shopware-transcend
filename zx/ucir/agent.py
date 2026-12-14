@@ -16,6 +16,7 @@ def main():
     raw = path.read_bytes()
     plan = json.loads(raw)
     tool = json.loads((directory / "checkout.tool.json").read_bytes())
+    tool["description"] = "Partial rule plan only. Use zx app mcp for the installed checkout preview."
     # Freeze the tenant and cart at launch. A caller supplies only the checkout values.
     cart = json.loads(Path(sys.argv[2]).read_bytes())
     if cart["tenant"] != plan["tenant"] or cart["currency"] != plan["currency"]:
@@ -57,6 +58,8 @@ def main():
                 )
                 if out["plan"] != sha(raw):
                     raise ValueError("plan changed during evaluation")
+                out["scope"] = "partial-plan"
+                out["canCommit"] = False
                 result = {"content": [{"type": "text", "text": json.dumps(out)}], "isError": bool(out["errors"])}
             else:
                 print(

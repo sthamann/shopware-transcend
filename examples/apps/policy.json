@@ -1,0 +1,13 @@
+{
+  "tenant": "demo",
+  "subject": "operator",
+  "checkout": true,
+  "grants": {
+    "guarded-fee": {"events": ["cart.fees"], "maxFeeCents": 250},
+    "Acme_GiftRule": {"events": ["checkout.order.before"], "dateFields": ["acme_delivery_date"]},
+    "SwagCompleteApp": {"events": ["ui.SwagCompleteApp.E0"]}
+  },
+  "actions": {
+    "toggle_follow": {"event": "ui.SwagCompleteApp.E0", "inputs": {}, "output": "boolean", "stateful": true}
+  }
+}

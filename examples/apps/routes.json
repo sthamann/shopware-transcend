@@ -1,0 +1,4 @@
+[
+  {"owner":"Documents","name":"canPublish","event":"document.publish.check","inputs":["/pages","/reviewed","/quota"]},
+  {"owner":"Documents","name":"storageCost","event":"document.storage","inputs":["/pages"]}
+]
