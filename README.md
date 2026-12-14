@@ -1,4 +1,11 @@
-# Shopware TRANSCEND: the AI app virtualizer
+# Transcend · Executable applications for people and agents
+
+Start with the [architecture and strategic plan](STRATEGY.md) and the [kernel guide](docs/transcend/KERNEL.md).
+The new v2 draft lets an agent generate, inspect, compose and change typed applications.
+Programs travel independently of their host, permissions and live state. Run
+`python3 tests/test_transcend_kernel.py` to exercise the kernel in isolation.
+
+## Existing extension virtualizer and v1 packages
 
 Compile Shopware, WooCommerce and Magento 2 extensions into a common package with `zx`.
 Review portable procedures, hybrid Rust execution and dependencies that still need their host.

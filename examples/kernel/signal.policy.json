@@ -1,0 +1,8 @@
+{
+  "actor": "operator",
+  "instance": "local",
+  "actions": ["inspect", "toggle"],
+  "read": ["revision", "enabled"],
+  "write": ["revision", "enabled"],
+  "ports": {}
+}

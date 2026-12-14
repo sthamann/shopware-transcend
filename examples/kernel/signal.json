@@ -1,0 +1,64 @@
+{
+  "actions": {
+    "inspect": {
+      "in": {},
+      "out": {
+        "enabled": "bool",
+        "revision": "int"
+      },
+      "return": {
+        "enabled": "$state.enabled",
+        "revision": "$state.revision"
+      },
+      "steps": []
+    },
+    "toggle": {
+      "in": {},
+      "out": {
+        "enabled": "bool",
+        "revision": "int"
+      },
+      "return": {
+        "enabled": "$state.enabled",
+        "revision": "$state.revision"
+      },
+      "steps": [
+        [
+          "let",
+          "new_enabled",
+          [
+            "not",
+            "$state.enabled"
+          ]
+        ],
+        [
+          "put",
+          "enabled",
+          "$local.new_enabled"
+        ],
+        [
+          "let",
+          "new_revision",
+          [
+            "add",
+            "$state.revision",
+            1
+          ]
+        ],
+        [
+          "put",
+          "revision",
+          "$local.new_revision"
+        ]
+      ]
+    }
+  },
+  "assets": {},
+  "name": "collaboration_signal",
+  "ports": {},
+  "schema": "transcend.app/2",
+  "state": {
+    "enabled": false,
+    "revision": 0
+  }
+}

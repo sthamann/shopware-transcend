@@ -1,0 +1,22 @@
+{
+  "actions": {
+    "render": {
+      "in": {
+        "prefix": "text",
+        "value": "text"
+      },
+      "out": "text",
+      "return": [
+        "concat",
+        "$in.prefix",
+        "$in.value"
+      ],
+      "steps": []
+    }
+  },
+  "assets": {},
+  "name": "concat_tool",
+  "ports": {},
+  "schema": "transcend.app/2",
+  "state": {}
+}

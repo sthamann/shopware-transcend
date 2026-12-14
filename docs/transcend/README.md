@@ -1,4 +1,6 @@
-# Transcend portable applications
+# Transcend portable applications · v1
+
+See the [strategic plan](../../STRATEGY.md) for the next architecture and [kernel guide](KERNEL.md) for the separate v2 draft. This page covers the existing v1 pipeline.
 
 An application can outlive its original host if its public operations, dependencies, state and observable effects can be moved independently. A merchant or developer should be able to change where a capability runs while keeping the same integration for people and agents.
 

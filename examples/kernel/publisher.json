@@ -1,0 +1,25 @@
+{
+  "schema": "transcend.app/2",
+  "name": "Publisher",
+  "state": {"revision": 0},
+  "assets": {},
+  "ports": {
+    "compose": {"mode": "read", "in": {"prefix": "text", "value": "text"}, "out": "text"},
+    "updated": {"mode": "emit", "in": {"message": "text"}, "out": {}}
+  },
+  "actions": {
+    "render": {
+      "in": {"value": "text"}, "out": "text", "steps": [],
+      "return": ["read", "compose", {"prefix": "Update ", "value": "$in.value"}]
+    },
+    "publish": {
+      "in": {"value": "text"}, "out": "text",
+      "steps": [
+        ["put", "revision", ["add", "$state.revision", 1]],
+        ["let", "message", ["call", "render", {"value": "$in.value"}]],
+        ["emit", "updated", {"message": "$local.message"}]
+      ],
+      "return": "$local.message"
+    }
+  }
+}
