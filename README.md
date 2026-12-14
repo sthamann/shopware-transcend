@@ -3,6 +3,13 @@
 Compile Shopware, WooCommerce and Magento 2 extensions into a common package with `zx`.
 Review portable procedures, hybrid Rust execution and dependencies that still need their host.
 
+**[Portable apps and agent access](docs/transcend/README.md)** · Build a single .tapp from five
+modules and run it across Rust and an independent JavaScript evaluator. Switch a document
+service from original PHP to an offline learned implementation, move application state,
+and expose reviewed operations through MCP. [Download the offline demo](docs/transcend/Transcend.html)
+or run `python3 tools/transcend_demo.py zx-out/portable --serve` after installing the prerequisites.
+The format is a draft with explicit support boundaries.
+
 **[Run four extensions together](https://transcend-lab.vercel.app/?demo=all)** · The protected
 Lab compiles a Shopware app, a WooCommerce extension, a Magento observer and a Shopware plugin
 into a single Rust application. Change the delivery date or simulate an ERP outage. See the
